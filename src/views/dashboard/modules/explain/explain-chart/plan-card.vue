@@ -20,10 +20,18 @@
     .key-metrics-bar(v-else)
       .key-metrics-bar-fill(:style="{ width: `${durationPercent}%`, backgroundColor: barColor }")
     .key-rows(:title="showStrip ? rowsTitle : ''") {{ rowsText }} rows
-  .plan-metrics(v-if="metricLines.length")
-    .metric-item(v-for="line in metricLines" :key="line.key")
-      span.metric-key {{ line.label }}:
-      span.metric-value {{ line.value }}
+  .plan-metrics(v-if="metricRows.length")
+    table.metric-table
+      thead(v-if="multiNode")
+        tr
+          th
+          th {{ t('explain.max') }}
+          th {{ t('explain.median') }}
+      tbody
+        tr(v-for="row in metricRows" :key="row.key")
+          td.metric-key {{ row.label }}
+          td.metric-value {{ row.max }}
+          td.metric-value(v-if="multiNode") {{ row.median }}
 </template>
 
 <script lang="ts" setup name="PlanCard">
@@ -100,8 +108,8 @@
     return { height: `${height}%`, opacity }
   }
 
-  // Same rule as a table cell: the selected metric is one extra line, Expand lists every metric that is not
-  // Rows / Duration. Several nodes are summarised as max and median.
+  // Same rule as a table cell: the selected metric is one extra row, Expand lists every metric that is not
+  // Rows / Duration. Several nodes are summarised as max and median columns, as on the Duration line.
   const metricKeys = computed(() => {
     if (props.metricsExpanded) {
       const keys = new Set<string>()
@@ -116,19 +124,20 @@
     return key && !FIXED_EXPLAIN_METRICS.includes(key) ? [key] : []
   })
 
-  const metricLines = computed(() =>
+  const multiNode = computed(() => reported.value.length > 1)
+
+  const metricRows = computed(() =>
     metricKeys.value.flatMap((key) => {
       const metric = summarizeOperator(props.operator.byNode, { nodes: props.nodes, metric: key })
-      const values = metric.values.filter((item) => item.value !== null)
-      if (!values.length) return []
-      const value =
-        values.length === 1
-          ? formatMetricValue(key, values[0].value)
-          : `${t('explain.max')} ${formatMetricValue(key, metric.max)} · ${t('explain.median')} ${formatMetricValue(
-              key,
-              metric.median
-            )}`
-      return [{ key, label: formatMetricName(key), value }]
+      if (!metric.values.some((item) => item.value !== null)) return []
+      return [
+        {
+          key,
+          label: formatMetricName(key),
+          max: formatMetricValue(key, metric.max),
+          median: formatMetricValue(key, metric.median),
+        },
+      ]
     })
   )
 </script>

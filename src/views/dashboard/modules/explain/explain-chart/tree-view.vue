@@ -29,9 +29,10 @@
     type StageRow,
   } from '../utils'
 
-  // The chart draws every plan of the stage once (one tree per plan slot, stacked vertically), not once per
-  // node: a stage 1 "node" is one region's run of the same plan, so the trees would only repeat. What differs
-  // between nodes is shown inside each operator card as a strip with one segment per node.
+  // The chart draws every plan of the stage once (one tree per plan slot), not once per node: a stage 1 "node"
+  // is one region's run of the same plan, so the trees would only repeat. What differs between nodes is shown
+  // inside each operator card as a strip with one segment per node. The plans of a stage are usually siblings
+  // (the inputs of a join), so they are laid out left to right and wrap when the view is too narrow.
   const props = withDefaults(
     defineProps<{
       stageIndex: number
@@ -59,7 +60,10 @@
   let renderGeneration = 0
 
   const SLOT_HEADER_GAP = 10
-  const SLOT_GAP = 36
+  const SLOT_GAP_X = 48
+  const SLOT_GAP_Y = 36
+  // Margin the zoom fit keeps on each side of the drawing.
+  const VIEW_MARGIN = 20
 
   const alignment = computed(() => alignStagePlans(props.data ?? []))
   const slotTrees = computed(() =>
@@ -236,6 +240,36 @@
   }
 
   type CardEntry = { size: [number, number]; html: string }
+  type SlotBlock = { group: d3.Selection<SVGGElement, unknown, null, undefined>; width: number; height: number }
+
+  // Slot blocks of the last paint, so a width change only moves them instead of repainting the cards.
+  let paintedBlocks: SlotBlock[] = []
+  let paintedStructureKey = ''
+  let packedWidth = 0
+
+  const availableWidth = () => Math.max(0, (treeContainer.value?.clientWidth || 800) - 2 * VIEW_MARGIN)
+
+  // Place the blocks left to right, top aligned, starting a new row when the next one does not fit at scale 1.
+  // Returns the number of blocks per row, which is part of the layout key: a new arrangement refits the view.
+  function packSlots(blocks: SlotBlock[], width: number): string {
+    const rows: number[] = []
+    let x = 0
+    let y = 0
+    let rowHeight = 0
+    blocks.forEach((block) => {
+      if (!rows.length || (x > 0 && x + block.width > width)) {
+        if (rows.length) y += rowHeight + SLOT_GAP_Y
+        x = 0
+        rowHeight = 0
+        rows.push(0)
+      }
+      rows[rows.length - 1] += 1
+      block.group.attr('transform', `translate(${x}, ${y})`)
+      x += block.width + SLOT_GAP_X
+      rowHeight = Math.max(rowHeight, block.height)
+    })
+    return rows.join(',')
+  }
 
   async function redrawTree() {
     if (!treeContainer.value) return
@@ -306,33 +340,41 @@
     })
 
     zoomRoot.selectAll('g.tree-content').remove()
-    const content = zoomRoot.append('g').attr('class', 'tree-content').attr('transform', 'translate(20, 20)')
+    const content = zoomRoot
+      .append('g')
+      .attr('class', 'tree-content')
+      .attr('transform', `translate(${VIEW_MARGIN}, ${VIEW_MARGIN})`)
 
-    let top = 0
-    slotTrees.value.forEach(({ slot, tree }) => {
+    const blocks: SlotBlock[] = slotTrees.value.map(({ slot, tree }) => {
       const group = content.append('g').attr('class', 'slot-group')
-
-      const header = headers.get(slot.id)
-      if (header) {
-        group
-          .append('foreignObject')
-          .attr('class', 'slot-header-object')
-          .attr('x', 0)
-          .attr('y', top)
-          .attr('width', header.size[0] + 10)
-          .attr('height', header.size[1] + 4)
-          .html(header.html)
-        top += header.size[1] + SLOT_HEADER_GAP
-      }
 
       const root = layout(d3.hierarchy(tree, (operator) => operator.children))
       let minX = Infinity
+      let maxX = -Infinity
       let maxY = 0
       root.each((node) => {
         const [width, height] = cardSize(node.data)
         minX = Math.min(minX, node.x - width / 2)
+        maxX = Math.max(maxX, node.x + width / 2)
         maxY = Math.max(maxY, node.y + height)
       })
+      const treeWidth = maxX - minX
+
+      // A long param must not make the plan's column wider than its tree: it is cut, with the full text in
+      // the title.
+      let top = 0
+      let headerWidth = 0
+      const header = headers.get(slot.id)
+      if (header) {
+        headerWidth = Math.min(header.size[0], Math.max(treeWidth, CARD_DIMENSIONS.width))
+        group
+          .append('foreignObject')
+          .attr('class', 'slot-header-object')
+          .attr('width', headerWidth)
+          .attr('height', header.size[1] + 4)
+          .html(header.html)
+        top = header.size[1] + SLOT_HEADER_GAP
+      }
 
       const treeGroup = group.append('g').attr('class', 'slot-tree').attr('transform', `translate(${-minX}, ${top})`)
 
@@ -359,14 +401,33 @@
         .attr('height', (node) => cardSize(node.data)[1] + 10)
         .html((node) => cards.get(node.data.key)?.html ?? '')
 
-      top += maxY + SLOT_GAP
+      return { group, width: Math.max(treeWidth, headerWidth), height: top + maxY }
     })
+
+    paintedBlocks = blocks
+    paintedStructureKey = structureKey.value
+    packedWidth = availableWidth()
+    const rows = packSlots(blocks, packedWidth)
 
     paintedOperators.clear()
     summaries.forEach((value, key) => paintedOperators.set(key, value))
     tooltip.value = null
-    emit('layoutUpdated', structureKey.value)
+    emit('layoutUpdated', `${paintedStructureKey}@${rows}`)
   }
+
+  // Panels can be resized without a window resize, so the view's own width is watched.
+  function repack() {
+    const viewport = ensureViewport()
+    const width = availableWidth()
+    if (!viewport || !paintedBlocks.length || width === packedWidth) return
+    packedWidth = width
+    emit('layoutUpdated', `${paintedStructureKey}@${packSlots(paintedBlocks, width)}`)
+  }
+  const resizeObserver = new ResizeObserver(() => repack())
+
+  onMounted(() => {
+    if (treeContainer.value) resizeObserver.observe(treeContainer.value)
+  })
 
   // Redraw on new data (live ticks replace `data`), node filter or card options. The node filter is compared
   // by value because the parent builds a new array on every render.
@@ -381,6 +442,8 @@
 
   onBeforeUnmount(() => {
     renderGeneration += 1
+    resizeObserver.disconnect()
+    paintedBlocks = []
     measureContainers.forEach(removeMeasureContainer)
   })
 

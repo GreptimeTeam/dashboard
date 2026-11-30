@@ -54,7 +54,7 @@
   }
 
   // Live ticks and node filter changes keep the camera. Only a change of the plans' shape (new query, a
-  // plan that appears mid stream) fits the drawing again.
+  // plan that appears mid stream) or of how the plans wrap into rows fits the drawing again.
   let lastStructureKey: string | null = null
   function handleLayoutUpdated(structureKey: string) {
     if (structureKey === lastStructureKey) return
@@ -320,11 +320,26 @@
       color: var(--small-font-color);
     }
 
-    .metric-item {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      margin: 2px 0;
+    .metric-table {
+      width: 100%;
+      border-collapse: collapse;
+
+      th,
+      td {
+        padding: 1px 0 1px 10px;
+        vertical-align: baseline;
+      }
+
+      th:first-child,
+      td:first-child {
+        padding-left: 0;
+      }
+
+      th {
+        font-weight: 400;
+        text-align: right;
+        color: var(--third-font-color);
+      }
     }
 
     .metric-key {
@@ -332,6 +347,7 @@
     }
 
     .metric-value {
+      text-align: right;
       font-family: var(--font-mono);
       color: var(--main-font-color);
       white-space: nowrap;
