@@ -7,7 +7,7 @@ a-card.explain-grid(:bordered="false" :class="`explain-grid-${props.index}`")
     :data="tableData"
     :pagination="false"
     :bordered="false"
-    :expandable="{ expandedRowRender: expandedRowRender, rowExpandable: rowExpandable, fixed: true }"
+    :expandable="{ expandedRowRender: expandedRowRender, fixed: true }"
     :scroll="{ x: scrollWidth }"
     :row-class="getRowClass"
     @row-click="handleRowClick"
@@ -161,6 +161,8 @@ a-card.explain-grid(:bordered="false" :class="`explain-grid-${props.index}`")
   // nodes sharing a value are grouped on one line, and a single "Param" line is used only when every
   // shown node that ran this operator has the same value.
   const expandedRowRender = (record: any) => {
+    // Arco only shows the expand button when this returns something, so rows without a param get none.
+    if (!rowExpandable(record)) return null
     const shown = new Set(filteredNodeIndices.value)
     const groups = (record.paramGroups as Array<{ nodes: number[]; param: string }>)
       .map((group) => ({ ...group, nodes: group.nodes.filter((node) => shown.has(node)) }))
