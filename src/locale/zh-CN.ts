@@ -129,6 +129,7 @@ export default {
   'explain.nodesAll': '全部节点',
   'explain.nodeN': '节点 {n}',
   'explain.noPlans': '没有可显示的执行计划',
+  'explain.planAmbiguous': '与同节点上的另一个计划完全相同,且该节点执行的数量少于其他节点,无法与其他节点的计划对应。',
   'explain.metric': '指标',
   'explain.metricPlaceholder': '选择指标',
   'explain.expand': '展开',

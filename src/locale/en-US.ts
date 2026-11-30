@@ -128,6 +128,8 @@ export default {
   'explain.nodesAll': 'All nodes',
   'explain.nodeN': 'Node {n}',
   'explain.noPlans': 'No plan to display',
+  'explain.planAmbiguous':
+    'Identical to another plan on this node, and this node ran fewer of them than other nodes, so it cannot be matched with their plans.',
   'explain.metric': 'Metric',
   'explain.metricPlaceholder': 'Select metric',
   'explain.expand': 'Expand',

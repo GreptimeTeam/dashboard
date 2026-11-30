@@ -128,6 +128,8 @@ export default {
   'explain.nodesAll': 'すべてのノード',
   'explain.nodeN': 'ノード {n}',
   'explain.noPlans': '表示できる実行計画がありません',
+  'explain.planAmbiguous':
+    '同じノード上の別のプランと同一で、このノードの実行数が他のノードより少ないため、他のノードのプランと対応付けできません。',
   'explain.metric': 'メトリクス',
   'explain.metricPlaceholder': 'メトリクスを選択',
   'explain.expand': '展開',

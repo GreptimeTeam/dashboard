@@ -12,6 +12,7 @@
     NODE_INDEX_CARD,
     alignStagePlans,
     parseStagePlan,
+    planOrdinalText,
     type StagePlanSlotLabel,
     type StageRow,
   } from '../utils'
@@ -134,7 +135,7 @@
       if (!plan) return
       const item = {
         plan,
-        label: alignment.value.slotByRow.get(row as StageRow)?.label ?? { param: '', ordinal: 0 },
+        label: alignment.value.slotByRow.get(row as StageRow)?.label ?? { param: '', ordinal: 0, ambiguous: false },
       }
       const entry = nodeMap.get(nodeIdx)
       if (entry) {
@@ -153,7 +154,8 @@
     return {
       name: plan.name || 'Root',
       param: label?.param ?? '',
-      ordinal: label?.ordinal ?? 0,
+      ordinalText: label ? planOrdinalText(label) : '',
+      ambiguous: label?.ambiguous ?? false,
       nodeIndex,
       isNodeLabel: false, // Plan nodes are not node labels
       metrics: {

@@ -24,7 +24,10 @@ a-card.explain-grid(:bordered="false" :class="`explain-grid-${props.index}`")
             .step-line
               span.step-name {{ record.step }}
               template(v-if="record.root")
-                span.root-ordinal(v-if="record.root.ordinal") {{ '#' + record.root.ordinal }}
+                span.root-ordinal(
+                  v-if="record.root.ordinalText"
+                  :title="record.root.ambiguous ? $t('explain.planAmbiguous') : ''"
+                ) {{ record.root.ordinalText }}
                 span.root-coverage(v-if="record.root.coverage < record.root.total") {{ record.root.coverage }}/{{ record.root.total }} {{ $t('explain.nodes') }}
             .root-param(v-if="record.root && record.root.param" :title="record.root.param") {{ record.root.param }}
       template(v-for="nodeIndex in filteredNodeIndices" :key="nodeIndex")
@@ -62,6 +65,7 @@ a-card.explain-grid(:bordered="false" :class="`explain-grid-${props.index}`")
     alignStagePlans,
     getSlotOperators,
     groupNodeParams,
+    planOrdinalText,
   } from './utils'
 
   // Props structure:
@@ -209,7 +213,8 @@ a-card.explain-grid(:bordered="false" :class="`explain-grid-${props.index}`")
         if (operator.depth === 0) {
           record.root = {
             param: slot.label.param,
-            ordinal: slot.label.ordinal,
+            ordinalText: planOrdinalText(slot.label),
+            ambiguous: slot.label.ambiguous,
             coverage: slot.byNode.size,
             total: nodeIds.length,
           }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { alignStagePlans, getSlotOperators, groupNodeParams, parseStagePlan, type StageRow } from './utils'
+import {
+  alignStagePlans,
+  getSlotOperators,
+  groupNodeParams,
+  parseStagePlan,
+  planOrdinalText,
+  type StageRow,
+} from './utils'
 
 const op = (name: string, param = '', rows = 0, children: any[] = []) => ({
   name,
@@ -31,8 +38,8 @@ describe('alignStagePlans', () => {
     expect(slots[1].param).toBe('b IS NOT NULL')
     // Same name, different param: the param tells the roots apart, no number needed.
     expect(slots.map((slot) => slot.label)).toEqual([
-      { param: 'a IS NOT NULL', ordinal: 0 },
-      { param: 'b IS NOT NULL', ordinal: 0 },
+      { param: 'a IS NOT NULL', ordinal: 0, ambiguous: false },
+      { param: 'b IS NOT NULL', ordinal: 0, ambiguous: false },
     ])
   })
 
@@ -61,25 +68,83 @@ describe('alignStagePlans', () => {
 
     expect(slots).toHaveLength(2)
     expect(slots.map((slot) => slot.label)).toEqual([
-      { param: '', ordinal: 1 },
-      { param: '', ordinal: 2 },
+      { param: '', ordinal: 1, ambiguous: false },
+      { param: '', ordinal: 2, ambiguous: false },
     ])
     expect(slots[0].byNode.get(0).output_rows).toBe(10)
     expect(slots[1].byNode.get(1).output_rows).toBe(21)
     expect(slotByRow.get(rows[2])).toBe(slots[1])
   })
 
-  it('shifts ordinals when a node lacks an identical plan (known best-effort limit)', () => {
+  it('does not number the plan of a node that ran fewer identical plans than others', () => {
     const rows: StageRow[] = [
       row(1, 0, scanPlan('x', 10)),
       row(1, 1, scanPlan('x', 11)),
       row(1, 0, scanPlan('x', 20)),
-      // node 1 ran only one of the two identical plans: it is taken as the first one
+      // node 1 ran only one of the two identical plans: nothing says whether it is the first or the second
+    ]
+    const { slots, slotByRow } = alignStagePlans(rows)
+
+    expect(slots).toHaveLength(3)
+    // Numbered plans only hold nodes that ran all of them; the ambiguous one comes last and stands alone.
+    expect(slots.map((slot) => slot.ambiguous)).toEqual([false, false, true])
+    expect([...slots[0].byNode.keys()]).toEqual([0])
+    expect([...slots[1].byNode.keys()]).toEqual([0])
+    expect([...slots[2].byNode.keys()]).toEqual([1])
+    expect(slots.map((slot) => planOrdinalText(slot.label))).toEqual(['#1', '#2', '#?'])
+    expect(slotByRow.get(rows[1])).toBe(slots[2])
+  })
+
+  it('still numbers the nodes that ran every identical plan next to an ambiguous one', () => {
+    const rows: StageRow[] = [
+      row(1, 0, scanPlan('x', 10)),
+      row(1, 1, scanPlan('x', 11)),
+      row(1, 2, scanPlan('x', 12)),
+      row(1, 0, scanPlan('x', 20)),
+      row(1, 2, scanPlan('x', 22)),
     ]
     const { slots } = alignStagePlans(rows)
 
-    expect([...slots[0].byNode.keys()]).toEqual([0, 1])
-    expect([...slots[1].byNode.keys()]).toEqual([0])
+    expect([...slots[0].byNode.keys()]).toEqual([0, 2])
+    expect([...slots[1].byNode.keys()]).toEqual([0, 2])
+    expect(slots[2].ambiguous).toBe(true)
+    expect([...slots[2].byNode.keys()]).toEqual([1])
+  })
+
+  it('does not pair the ambiguous plans of different nodes with each other as a numbered plan', () => {
+    const rows: StageRow[] = [
+      row(1, 0, scanPlan('x', 10)),
+      row(1, 0, scanPlan('x', 20)),
+      row(1, 0, scanPlan('x', 30)),
+      row(1, 1, scanPlan('x', 11)),
+      row(1, 2, scanPlan('x', 12)),
+      row(1, 2, scanPlan('x', 22)),
+    ]
+    const { slots } = alignStagePlans(rows)
+    const ambiguous = slots.filter((slot) => slot.ambiguous)
+
+    // 3 plans really exist (node 0); nodes 1 and 2 ran fewer, so none of theirs is numbered.
+    expect(slots.filter((slot) => !slot.ambiguous).map((slot) => [...slot.byNode.keys()])).toEqual([[0], [0], [0]])
+    expect(ambiguous.map((slot) => planOrdinalText(slot.label))).toEqual(['#?', '#?'])
+  })
+
+  it('does not flag plans when every node ran the same number, or a node ran none', () => {
+    const rows: StageRow[] = [
+      row(1, 0, scanPlan('x', 10)),
+      row(1, 1, scanPlan('x', 11)),
+      row(1, 0, scanPlan('x', 20)),
+      row(1, 1, scanPlan('x', 21)),
+      row(1, 2, scanPlan('y', 5)),
+    ]
+    const { slots } = alignStagePlans(rows)
+
+    expect(slots.some((slot) => slot.ambiguous)).toBe(false)
+  })
+
+  it('formats the plan number text', () => {
+    expect(planOrdinalText({ param: '', ordinal: 0, ambiguous: false })).toBe('')
+    expect(planOrdinalText({ param: '', ordinal: 2, ambiguous: false })).toBe('#2')
+    expect(planOrdinalText({ param: '', ordinal: 0, ambiguous: true })).toBe('#?')
   })
 
   it('ignores param for a scan root so node specific regions still align', () => {
@@ -91,17 +156,17 @@ describe('alignStagePlans', () => {
 
     expect(slots).toHaveLength(1)
     expect([...slots[0].byNode.keys()]).toEqual([0, 1])
-    expect(slots[0].label).toEqual({ param: '', ordinal: 0 })
+    expect(slots[0].label).toEqual({ param: '', ordinal: 0, ambiguous: false })
   })
 
   it('needs no label for a single plan or for roots with different names', () => {
     const single = alignStagePlans([row(0, 0, op('SortExec', 'x', 1))])
-    expect(single.slots[0].label).toEqual({ param: '', ordinal: 0 })
+    expect(single.slots[0].label).toEqual({ param: '', ordinal: 0, ambiguous: false })
 
     const mixed = alignStagePlans([row(0, 0, op('SortExec', '', 1)), row(0, 0, op('FilterExec', '', 1))])
     expect(mixed.slots.map((slot) => slot.label)).toEqual([
-      { param: '', ordinal: 0 },
-      { param: '', ordinal: 0 },
+      { param: '', ordinal: 0, ambiguous: false },
+      { param: '', ordinal: 0, ambiguous: false },
     ])
   })
 

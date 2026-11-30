@@ -3,7 +3,7 @@
   .plan-header
     .plan-name
       span {{ nodeName }}
-      span.plan-ordinal(v-if="nodeData.ordinal") {{ `#${nodeData.ordinal}` }}
+      span.plan-ordinal(v-if="nodeData.ordinalText" :title="ordinalTitle") {{ nodeData.ordinalText }}
     .plan-param(v-if="nodeData.param" :title="nodeData.param") {{ nodeData.param }}
   .key-metrics
     .key-duration {{ keyMetrics.duration }}
@@ -68,6 +68,9 @@
     const key = props.cardKey || String(props.nodeData?.nodeIndex)
     return `plan-card-stage-${props.stageIndex}-${key.replace(/[^A-Za-z0-9_-]/g, '_')}`
   })
+
+  // `#?` marks a plan that cannot be told apart from an identical one on this node.
+  const ordinalTitle = computed(() => (props.nodeData.ambiguous ? i18n.global.t('explain.planAmbiguous') : ''))
 
   // Node name
   const nodeName = computed(() => {

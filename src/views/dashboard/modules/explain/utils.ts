@@ -109,7 +109,10 @@ export function getStageMetricKeys(rows: StageRow[]): string[] {
 //   slot id      = `${key}#${ordinal}`
 //
 // Plans whose root name/param differ are matched by content. Plans that are identical (e.g. a self-join)
-// can only be matched by order, which is best-effort: a node that lacks one of them shifts the ordinals.
+// can only be matched by order, and that is only trustworthy when every node that ran them ran the same
+// number. If node A has two identical plans and node B one, nothing says which of the two B's is, so B's
+// plans are NOT given an ordinal: they go to separate ambiguous slots (`${key}#?${n}`, shown as `#?`)
+// that are never lined up with the numbered plans of other nodes.
 // ---------------------------------------------------------------------------------------------
 
 // Root operators that read storage carry node specific text in `param` (region id, file list).
@@ -121,8 +124,16 @@ const slotKeyOf = (plan: any): string =>
 export interface StagePlanSlotLabel {
   // Only set when the stage has several plans whose roots share a name but differ in param.
   param: string
-  // 1-based occurrence number; 0 when the plan is not repeated and needs no number.
+  // 1-based occurrence number; 0 when the plan is not repeated and needs no number, or is ambiguous.
   ordinal: number
+  // The node ran fewer identical plans than other nodes, so the number cannot be known (shown as `#?`).
+  ambiguous: boolean
+}
+
+// `#2` for a numbered plan, `#?` for an ambiguous one, empty when no number is needed.
+export const planOrdinalText = (label: StagePlanSlotLabel): string => {
+  if (label.ambiguous) return '#?'
+  return label.ordinal > 0 ? `#${label.ordinal}` : ''
 }
 
 export interface StagePlanSlot {
@@ -130,6 +141,8 @@ export interface StagePlanSlot {
   key: string
   // 0-based occurrence among plans with the same key on one node.
   ordinal: number
+  // See StagePlanSlotLabel.ambiguous.
+  ambiguous: boolean
   name: string
   // Root param of the first plan seen in this slot (for display).
   param: string
@@ -156,14 +169,15 @@ const labelSlots = (slots: StagePlanSlot[]) => {
   slots.forEach((slot) => {
     const sameName = byName.get(slot.name) ?? []
     if (sameName.length <= 1) {
-      slot.label = { param: '', ordinal: 0 }
+      slot.label = { param: '', ordinal: 0, ambiguous: false }
       return
     }
     const distinctKeys = new Set(sameName.map((item) => item.key)).size
     const sameKey = sameName.filter((item) => item.key === slot.key).length
     slot.label = {
       param: distinctKeys > 1 ? slot.param : '',
-      ordinal: sameKey > 1 ? slot.ordinal + 1 : 0,
+      ordinal: !slot.ambiguous && sameKey > 1 ? slot.ordinal + 1 : 0,
+      ambiguous: slot.ambiguous,
     }
   })
 }
@@ -171,32 +185,46 @@ const labelSlots = (slots: StagePlanSlot[]) => {
 // Group the plans of a whole stage into slots. Always pass the whole stage, not a node or root filtered
 // subset, so that the ordinals do not change when the user filters.
 export function alignStagePlans(rows: StageRow[]): StageAlignment {
+  const parsed: Array<{ row: StageRow; node: number; key: string; plan: any }> = []
+  rows?.forEach((row) => {
+    const plan = parseStagePlan(row[2])
+    if (plan) parsed.push({ row, node: row[1], key: slotKeyOf(plan), plan })
+  })
+
+  // How many plans of each key every node ran. The most any node ran is how many there really are; a node
+  // that ran some but fewer cannot tell us which ones it ran.
+  const countByKey = new Map<string, Map<number, number>>()
+  parsed.forEach(({ node, key }) => {
+    const counts = countByKey.get(key) ?? new Map<number, number>()
+    counts.set(node, (counts.get(node) ?? 0) + 1)
+    countByKey.set(key, counts)
+  })
+  const maxByKey = new Map<string, number>()
+  countByKey.forEach((counts, key) => maxByKey.set(key, Math.max(...counts.values())))
+
   const slots = new Map<string, StagePlanSlot>()
   const slotByRow = new Map<StageRow, StagePlanSlot>()
   const seenByNode = new Map<number, Map<string, number>>()
 
-  rows?.forEach((row) => {
-    const plan = parseStagePlan(row[2])
-    if (!plan) return
-
-    const node = row[1]
-    const key = slotKeyOf(plan)
+  parsed.forEach(({ row, node, key, plan }) => {
     const seen = seenByNode.get(node) ?? new Map<string, number>()
     seenByNode.set(node, seen)
     const ordinal = seen.get(key) ?? 0
     seen.set(key, ordinal + 1)
 
-    const id = `${key}#${ordinal}`
+    const ambiguous = (countByKey.get(key)?.get(node) ?? 0) < (maxByKey.get(key) ?? 0)
+    const id = `${key}#${ambiguous ? '?' : ''}${ordinal}`
     let slot = slots.get(id)
     if (!slot) {
       slot = {
         id,
         key,
         ordinal,
+        ambiguous,
         name: plan.name ?? '',
         param: plan.param ?? '',
         byNode: new Map(),
-        label: { param: '', ordinal: 0 },
+        label: { param: '', ordinal: 0, ambiguous: false },
       }
       slots.set(id, slot)
     }
@@ -204,7 +232,13 @@ export function alignStagePlans(rows: StageRow[]): StageAlignment {
     slotByRow.set(row, slot)
   })
 
-  const slotList = [...slots.values()]
+  // Keys keep their order of first appearance; within a key the numbered plans come before the ambiguous ones.
+  const byKey = new Map<string, StagePlanSlot[]>()
+  slots.forEach((slot) => byKey.set(slot.key, [...(byKey.get(slot.key) ?? []), slot]))
+  const slotList = [...byKey.values()].flatMap((group) => [
+    ...group.filter((slot) => !slot.ambiguous),
+    ...group.filter((slot) => slot.ambiguous),
+  ])
   labelSlots(slotList)
   return { slots: slotList, slotByRow, nodeIds: getStageNodeIds(rows) }
 }
