@@ -1,293 +1,244 @@
-<template>
-  <div ref="treeContainer" class="tree-container"></div>
+<template lang="pug">
+.tree-view
+  .tree-container(ref="treeContainer")
+  .strip-tooltip(v-if="tooltip" :style="{ left: `${tooltip.left}px`, top: `${tooltip.top}px` }")
+    .strip-tooltip-line(v-for="(line, i) in tooltip.lines" :key="i" :class="{ title: i === 0 }") {{ line }}
 </template>
 
 <script lang="ts" setup>
   import * as d3 from 'd3'
   import { flextree } from 'd3-flextree'
-  import { render, h } from 'vue'
+  import { render, h, type VNode } from 'vue'
+  import i18n from '@/locale'
   import PlanCard from './plan-card.vue'
   import {
     CARD_DIMENSIONS,
-    NODE_INDEX_CARD,
+    FIXED_EXPLAIN_METRICS,
     alignStagePlans,
-    parseStagePlan,
+    formatMetricName,
+    formatMetricValue,
+    formatNumber,
+    formatTimeValue,
+    getSlotTree,
     planOrdinalText,
-    type StagePlanSlotLabel,
+    slotHasShapeDiff,
+    summarizeOperator,
+    type AlignedOperatorTree,
+    type OperatorSummary,
+    type StagePlanSlot,
     type StageRow,
   } from '../utils'
 
-  // Define interfaces (moved from parent)
-  interface FlexHierarchyPointNode extends d3.HierarchyPointNode<any> {
-    xSize: number
-    ySize: number
-  }
+  // The chart draws every plan of the stage once (one tree per plan slot, stacked vertically), not once per
+  // node: a stage 1 "node" is one region's run of the same plan, so the trees would only repeat. What differs
+  // between nodes is shown inside each operator card as a strip with one segment per node.
+  const props = withDefaults(
+    defineProps<{
+      stageIndex: number
+      // Rows of the whole stage. Plan slots and numbering always come from all of them.
+      data: StageRow[]
+      // Nodes whose values the strips and numbers use; empty means all. Never changes the trees.
+      selectedNodes?: number[]
+      selectedMetric?: string
+      metricsExpanded?: boolean
+    }>(),
+    { selectedNodes: () => [], selectedMetric: '', metricsExpanded: false }
+  )
 
-  interface FlexHierarchyPointLink {
-    source: FlexHierarchyPointNode
-    target: FlexHierarchyPointNode
-  }
+  const emit = defineEmits<{
+    (e: 'svgCreated', payload: { svg: d3.Selection<SVGSVGElement, unknown, null, undefined> }): void
+    // Emitted after each paint with a key that only changes when the plans' shape changes.
+    (e: 'layoutUpdated', structureKey: string): void
+  }>()
 
-  // Type for tree node data
-  interface TreeNodeData {
-    name: string
-    nodeIndex?: number
-    isNodeLabel?: boolean
-    children?: TreeNodeData[]
-    [key: string]: any // Allow additional properties
-  }
-
-  // Props definition
-  const props = defineProps({
-    stageIndex: {
-      type: Number,
-      required: true,
-    },
-    data: {
-      type: Array,
-      required: true,
-    },
-    activeNodeIndex: {
-      type: Number,
-      default: 0,
-    },
-    selectedMetric: {
-      type: String,
-      default: '',
-    },
-    metricsExpanded: {
-      type: Boolean,
-      default: false,
-    },
-    // Rows the bar scale is computed from. Pass the whole stage so the bars do not change
-    // when Nodes / Root Plan filters narrow `data`. Falls back to `data` when omitted.
-    scaleData: {
-      type: Array,
-      default: null,
-    },
-  })
-
-  // Emits
-  const emit = defineEmits(['update:activeNodeIndex', 'nodePositionsUpdated', 'nodesDataUpdated', 'svgCreated'])
+  const { t } = i18n.global
   const componentId = computed(() => `tree-view-stage-${props.stageIndex}`)
 
-  // Refs
   const treeContainer = ref<HTMLDivElement | null>(null)
-  const nodePositions = ref<Map<number, number>>(new Map())
-  const nodesData = ref([])
-  const backgroundMeasureContainer = ref<HTMLDivElement | null>(null)
-  const nodeTreeBoundsMap = ref<Map<number, { minX: number; maxX: number }>>(new Map())
-  const treeOffsetX = ref<number>(0)
+  const measureContainers = new Set<HTMLDivElement>()
   let renderGeneration = 0
 
-  // Single traversal for all max stats (extensible for future metrics)
-  type MaxStats = {
-    maxRows: number
-    maxDuration: number
-  }
+  const SLOT_HEADER_GAP = 10
+  const SLOT_GAP = 36
 
-  function traverseNodeForMax(node, acc: MaxStats) {
-    const outputRows = node.output_rows ?? node.outputRows ?? 0
-    const elapsedCompute = node.elapsed_compute ?? node.elapsedCompute ?? 0
-    if (typeof outputRows === 'number') acc.maxRows = Math.max(acc.maxRows, outputRows)
-    if (typeof elapsedCompute === 'number') acc.maxDuration = Math.max(acc.maxDuration, elapsedCompute)
+  const alignment = computed(() => alignStagePlans(props.data ?? []))
+  const slotTrees = computed(() =>
+    alignment.value.slots.map((slot) => ({ slot, tree: getSlotTree(slot) as AlignedOperatorTree }))
+  )
 
-    if (node.metrics) {
-      const m = node.metrics
-      const mRows = m.output_rows ?? m.outputRows
-      const mDuration = m.elapsed_compute ?? m.elapsedCompute
-      if (typeof mRows === 'number') acc.maxRows = Math.max(acc.maxRows, mRows)
-      if (typeof mDuration === 'number') acc.maxDuration = Math.max(acc.maxDuration, mDuration)
-    }
-
-    if (node.children && Array.isArray(node.children)) {
-      node.children.forEach((child) => traverseNodeForMax(child, acc))
-    }
-  }
-
-  const maxStats = computed<MaxStats>(() => {
-    const acc: MaxStats = { maxRows: 0, maxDuration: 0 }
-    const scaleRows = props.scaleData ?? props.data
-    scaleRows.forEach((row) => {
-      try {
-        const planData = JSON.parse(row[2])
-        traverseNodeForMax(planData, acc)
-      } catch {
-        // Ignore invalid JSON
-      }
-    })
-    return acc
+  const visibleNodes = computed(() => {
+    const { nodeIds } = alignment.value
+    if (!props.selectedNodes.length) return nodeIds
+    const selected = new Set(props.selectedNodes)
+    return nodeIds.filter((node) => selected.has(node))
   })
 
-  // Plan labels (param, #n) come from the whole stage, so filtering nodes or roots never renumbers them.
-  const alignment = computed(() => alignStagePlans((props.scaleData ?? props.data) as StageRow[]))
+  // A stage that ran on one node (stage 0, a single region table) has nothing to compare, so no strip.
+  const showStrip = computed(() => alignment.value.nodeIds.length > 1)
 
-  // Process raw data into node-specific data.
-  // A node can run several plans (one per branch, e.g. both inputs of a JOIN). Keep all of them,
-  // in explain order, so each one is drawn as its own plan tree under the node label.
-  function processNodesData(data) {
-    const nodeMap = new Map<number, { nodeIndex: number; plans: { plan: any; label: StagePlanSlotLabel }[] }>()
-
-    data.forEach((row) => {
-      const nodeIdx = row[1]
-      // Same rule as the table: rows that are not a plan (footer, bad import) are skipped, never thrown on.
-      const plan = parseStagePlan(row[2])
-      if (!plan) return
-      const item = {
-        plan,
-        label: alignment.value.slotByRow.get(row as StageRow)?.label ?? { param: '', ordinal: 0, ambiguous: false },
-      }
-      const entry = nodeMap.get(nodeIdx)
-      if (entry) {
-        entry.plans.push(item)
-      } else {
-        nodeMap.set(nodeIdx, { nodeIndex: nodeIdx, plans: [item] })
-      }
-    })
-
-    return Array.from(nodeMap.values())
-  }
-
-  // Only a root card shows its param and plan number (when the stage needs them to tell plans apart);
-  // an operator's own param, e.g. a scan's region and file list, never goes on a card.
-  function toHierarchy(plan, nodeIndex, label?: StagePlanSlotLabel) {
-    return {
-      name: plan.name || 'Root',
-      param: label?.param ?? '',
-      ordinalText: label ? planOrdinalText(label) : '',
-      ambiguous: label?.ambiguous ?? false,
-      nodeIndex,
-      isNodeLabel: false, // Plan nodes are not node labels
-      metrics: {
-        ...(plan.metrics || {}),
-        // Add both camelCase and snake_case for flexibility
-        outputRows: plan.output_rows,
-        output_rows: plan.output_rows,
-        elapsedCompute: plan.elapsed_compute,
-        elapsed_compute: plan.elapsed_compute,
-      },
-      children: (plan.children || []).map((child) => toHierarchy(child, nodeIndex)),
+  const stageMaxDuration = computed(() => {
+    let max = 0
+    const walk = (operator: AlignedOperatorTree) => {
+      operator.byNode.forEach((plan) => {
+        if (typeof plan?.elapsed_compute === 'number') max = Math.max(max, plan.elapsed_compute)
+      })
+      operator.children.forEach(walk)
     }
+    slotTrees.value.forEach(({ tree }) => walk(tree))
+    return max
+  })
+
+  const structureKey = computed(() =>
+    slotTrees.value
+      .map(({ slot, tree }) => {
+        const keys: string[] = []
+        const walk = (operator: AlignedOperatorTree) => {
+          keys.push(operator.key)
+          operator.children.forEach(walk)
+        }
+        walk(tree)
+        return `${slot.id}:${keys.join(',')}`
+      })
+      .join('|')
+  )
+
+  // Operators of the last paint by key, for the strip tooltip (the cards are static HTML).
+  const paintedOperators = new Map<string, { operator: AlignedOperatorTree; summary: OperatorSummary }>()
+
+  // Off screen container a paint measures its cards in. Each paint has its own, so a live update that starts
+  // a new paint cannot remove the cards an older one is still measuring.
+  function createMeasureContainer(): HTMLDivElement {
+    const container = document.createElement('div')
+    container.style.position = 'absolute'
+    container.style.visibility = 'hidden'
+    container.style.top = '-9999px'
+    container.style.left = '-9999px'
+    document.body.appendChild(container)
+    measureContainers.add(container)
+    return container
   }
 
-  // Render PlanCard in background, get size and HTML string
-  // Returns both size and innerHTML string for reuse in foreignObject
-  function renderCardInBackground(
-    nodeData: any,
-    nodeIndex: number,
-    cardKey: string
+  function removeMeasureContainer(container: HTMLDivElement) {
+    container.remove()
+    measureContainers.delete(container)
+  }
+
+  // Render a vnode off screen and keep its size and HTML for a foreignObject.
+  function renderInBackground(
+    vnode: VNode,
+    container: HTMLDivElement
   ): Promise<{ size: [number, number]; html: string }> {
-    // Create a hidden measurement container (reused for all cards)
-    if (!backgroundMeasureContainer.value) {
-      const container = document.createElement('div')
-      container.style.position = 'absolute'
-      container.style.visibility = 'hidden'
-      container.style.width = 'auto' // Let cards determine their own width
-      container.style.minWidth = `${CARD_DIMENSIONS.width}px` // Minimum width fallback
-      container.style.top = '-9999px'
-      container.style.left = '-9999px'
-      document.body.appendChild(container)
-      backgroundMeasureContainer.value = container
-    }
+    const holder = document.createElement('div')
+    holder.style.width = 'max-content'
+    container.appendChild(holder)
+    render(vnode, holder)
 
-    // Create a div for this specific card
-    const cardContainer = document.createElement('div')
-    cardContainer.style.width = 'auto' // Let card expand based on content
-    backgroundMeasureContainer.value.appendChild(cardContainer)
-
-    // Render PlanCard in the hidden container
-    render(
-      h(PlanCard, {
-        nodeData,
-        maxRows: maxStats.value.maxRows,
-        maxDuration: maxStats.value.maxDuration,
-        selectedMetric: props.selectedMetric,
-        metricsExpanded: props.metricsExpanded,
-        isActive: props.activeNodeIndex === nodeIndex,
-        stageIndex: props.stageIndex,
-        cardKey,
-      }),
-      cardContainer
-    )
-
-    // Wait for Vue to render, then get size and HTML
-    return new Promise<{ size: [number, number]; html: string }>((resolve) => {
+    return new Promise((resolve) => {
       nextTick(() => {
-        const cardElement = cardContainer.querySelector('.plan-card') as HTMLElement
-        const width = cardElement?.offsetWidth || cardElement?.scrollWidth || CARD_DIMENSIONS.width
-        const height = cardElement?.offsetHeight || CARD_DIMENSIONS.minHeight
-
-        // Get the innerHTML string from the container
-        const html = cardContainer.innerHTML
-
-        // Remove from measurement container
-        backgroundMeasureContainer.value?.removeChild(cardContainer)
-
+        const element = holder.firstElementChild as HTMLElement | null
+        const width = element?.offsetWidth || CARD_DIMENSIONS.width
+        const height = element?.offsetHeight || CARD_DIMENSIONS.minHeight
+        const html = holder.innerHTML
+        render(null, holder)
+        holder.remove()
         resolve({ size: [width, height], html })
       })
     })
   }
 
-  // Helper to create unique key for a node
-  function getNodeKey(nodeIndex: number, nodePath: string[]): string {
-    return `${nodeIndex}:${nodePath.join('/')}`
+  // Header above a plan tree: plan number, the root param that tells it apart, and correctness notes.
+  function slotHeaderVNode(slot: StagePlanSlot, tree: AlignedOperatorTree): VNode {
+    const total = alignment.value.nodeIds.length
+    const ordinal = planOrdinalText(slot.label)
+    return h('div', { class: 'slot-header' }, [
+      h('span', { class: 'slot-name' }, slot.name || t('explain.unknownOperation')),
+      ordinal
+        ? h('span', { class: 'slot-ordinal', title: slot.label.ambiguous ? t('explain.planAmbiguous') : '' }, ordinal)
+        : null,
+      slot.label.param ? h('span', { class: 'slot-param', title: slot.label.param }, slot.label.param) : null,
+      slot.byNode.size < total
+        ? h('span', { class: 'slot-coverage' }, `${slot.byNode.size}/${total} ${t('explain.nodes')}`)
+        : null,
+      slotHasShapeDiff(tree)
+        ? h('span', { class: 'slot-shape', title: t('explain.shapeDiffersHint') }, t('explain.shapeDiffers'))
+        : null,
+    ])
   }
 
-  // Helper to get node path from hierarchy node
-  // Filters out fake root and node label names, keeping only plan operator names
-  function getNodePath(node: d3.HierarchyNode<TreeNodeData>): string[] {
-    const path: string[] = []
-    let current: d3.HierarchyNode<TreeNodeData> | null = node
-    while (current) {
-      const name = current.data?.name || ''
-      // Skip fake root and node labels - only include actual plan operators
-      if (name !== 'FakeRoot' && !current.data?.isNodeLabel) {
-        // Sibling operators can share a name (e.g. both inputs of a HashJoinExec are
-        // RepartitionExec). The sibling index keeps their card, size and link keys distinct;
-        // otherwise they overwrite each other and the second card paints empty.
-        const siblingIndex = current.parent?.children?.indexOf(current) ?? 0
-        path.unshift(`${name}#${siblingIndex}`)
-      }
-      current = current.parent
+  const slotNeedsHeader = (slot: StagePlanSlot, tree: AlignedOperatorTree) =>
+    slotTrees.value.length > 1 ||
+    slot.label.ambiguous ||
+    slot.byNode.size < alignment.value.nodeIds.length ||
+    slotHasShapeDiff(tree)
+
+  // Tooltip of a strip segment: the node's exact values. Read from the last paint by `data-op` / `data-node`.
+  const tooltip = ref<{ left: number; top: number; lines: string[] } | null>(null)
+
+  function tooltipLines(opKey: string, node: number): string[] | null {
+    const painted = paintedOperators.get(opKey)
+    const item = painted?.summary.values.find((value) => value.node === node)
+    if (!painted || !item) return null
+    const lines = [`${t('explain.nodeN', { n: node })} · ${painted.operator.name}`]
+    if (!item.ran) {
+      lines.push(t('explain.notRunOnNode'))
+      return lines
     }
-    return path
+    lines.push(`${formatTimeValue(item.value ?? 0)} · ${formatNumber(item.rows ?? 0)} rows`)
+    const metric = props.selectedMetric
+    const plan = painted.operator.byNode.get(node)
+    if (metric && !FIXED_EXPLAIN_METRICS.includes(metric) && typeof plan?.metrics?.[metric] === 'number') {
+      lines.push(`${formatMetricName(metric)}: ${formatMetricValue(metric, plan.metrics[metric])}`)
+    }
+    if (item.param) lines.push(item.param.length > 200 ? `${item.param.slice(0, 200)}…` : item.param)
+    return lines
   }
 
-  // Always remeasure + flextree (no height guessing), but never tear down the
-  // zoom SVG mid-SSE — destroying it causes flicker and breaks in-progress pan.
-  // Layout: svg > g.zoom-root (d3-zoom transform, persistent) > g.tree-content (replaced).
-  function ensureViewport(): {
-    svg: d3.Selection<SVGSVGElement, unknown, null, undefined>
-    zoomRoot: d3.Selection<SVGGElement, unknown, null, undefined>
-  } | null {
+  function handlePointerMove(event: MouseEvent) {
+    const segment = (event.target as Element | null)?.closest?.('.strip-seg') as HTMLElement | null
+    const container = treeContainer.value
+    if (!segment || !container) {
+      tooltip.value = null
+      return
+    }
+    const lines = tooltipLines(segment.dataset.op ?? '', Number(segment.dataset.node))
+    if (!lines) {
+      tooltip.value = null
+      return
+    }
+    const rect = container.getBoundingClientRect()
+    tooltip.value = { left: event.clientX - rect.left + 12, top: event.clientY - rect.top + 12, lines }
+  }
+
+  function hideTooltip() {
+    tooltip.value = null
+  }
+
+  // The zoom SVG is created once and kept across live updates (re-creating it flickers and breaks a pan in
+  // progress). Layout: svg > g.zoom-root (zoom transform) > g.tree-content (replaced on every paint).
+  function ensureViewport() {
     if (!treeContainer.value) return null
 
     let svg = d3.select(treeContainer.value).select<SVGSVGElement>('svg.explain-svg')
     let zoomRoot = svg.select<SVGGElement>('g.zoom-root')
-    const isNew = svg.empty()
 
-    if (isNew) {
+    if (svg.empty()) {
       svg = d3.select(treeContainer.value).append('svg').attr('class', `explain-svg ${componentId.value}`)
       zoomRoot = svg.append('g').attr('class', `zoom-root ${componentId.value}`)
-      // Bind zoom once when the stable SVG appears.
+      svg.on('mousemove.tooltip', handlePointerMove).on('mouseleave.tooltip', hideTooltip)
       emit('svgCreated', { svg })
     }
 
-    const width = treeContainer.value.clientWidth || 800
-    const height = treeContainer.value.clientHeight || 600
-    svg.attr('width', width).attr('height', height).attr('viewBox', null)
-
+    svg
+      .attr('width', treeContainer.value.clientWidth || 800)
+      .attr('height', treeContainer.value.clientHeight || 600)
+      .attr('viewBox', null)
     return { svg, zoomRoot }
   }
 
+  type CardEntry = { size: [number, number]; html: string }
+
   async function redrawTree() {
     if (!treeContainer.value) return
-    if (!props.data || props.data.length === 0) {
-      const viewport = ensureViewport()
-      viewport?.zoomRoot.selectAll('g.tree-content').remove()
-      return
-    }
-
     renderGeneration += 1
     const generation = renderGeneration
 
@@ -295,356 +246,132 @@
     if (!viewport) return
     const { zoomRoot } = viewport
 
-    // Process all node data
-    nodesData.value = processNodesData(props.data)
-    emit('nodesDataUpdated', nodesData.value)
-
-    // If no nodes, return early
-    if (!nodesData.value.length) {
+    if (!slotTrees.value.length) {
       zoomRoot.selectAll('g.tree-content').remove()
+      emit('layoutUpdated', '')
       return
     }
 
-    // Map to store rendered HTML strings and sizes by unique key (nodeIndex + node path)
-    const renderedCardsMap = new Map<string, { size: [number, number]; html: string }>()
-    // Build merged tree structure with fake root
-    // FakeRoot -> Node Label -> Plan Tree
-    const mergedTreeData = {
-      name: 'FakeRoot',
-      nodeIndex: -1,
-      isNodeLabel: false,
-      children: nodesData.value
-        .filter((nodeData) => !Number.isNaN(nodeData.nodeIndex))
-        .map((nodeData) => {
-          const { nodeIndex, plans } = nodeData
-          return {
-            name: `Node ${nodeIndex}`,
-            nodeIndex,
-            isNodeLabel: true, // Mark as node label
-            // One plan tree per branch. Siblings under the label are laid out side by side,
-            // and each root's sibling index keeps its card keys distinct.
-            children: plans.map(({ plan, label }) => toHierarchy(plan, nodeIndex, label)),
-          }
-        }),
-    }
+    const nodes = visibleNodes.value
+    const stageMax = stageMaxDuration.value
+    const cards = new Map<string, CardEntry>()
+    const headers = new Map<string, CardEntry>()
+    const summaries = new Map<string, { operator: AlignedOperatorTree; summary: OperatorSummary }>()
+    const pending: Promise<void>[] = []
+    const measure = createMeasureContainer()
 
-    // Create hierarchy from merged tree first
-    const hierarchy = d3.hierarchy<TreeNodeData>(mergedTreeData, (d) => d.children || [])
-
-    // First pass: Render all plan cards in background and store HTML strings
-    // Use hierarchy.descendants() to get all nodes directly
-    const allRenderPromises: Promise<void>[] = []
-
-    hierarchy.descendants().forEach((d) => {
-      const node = d.data
-
-      // Skip fake root and node labels - they'll be rendered as SVG elements
-      if (node.name === 'FakeRoot' || node.isNodeLabel) {
-        return
+    slotTrees.value.forEach(({ slot, tree }) => {
+      if (slotNeedsHeader(slot, tree)) {
+        pending.push(
+          renderInBackground(slotHeaderVNode(slot, tree), measure).then((entry) => {
+            headers.set(slot.id, entry)
+          })
+        )
       }
-
-      // Render all plan nodes that have a valid nodeIndex
-      if (node.nodeIndex !== undefined && node.nodeIndex !== -1) {
-        // Get path from hierarchy node (getNodePath filters out fake root and node labels)
-        const nodePath = getNodePath(d)
-        const key = getNodeKey(node.nodeIndex, nodePath)
-        const promise = renderCardInBackground(node, node.nodeIndex, key).then(({ size, html }) => {
-          renderedCardsMap.set(key, { size, html })
+      d3.hierarchy(tree, (operator) => operator.children).each(({ data: operator }) => {
+        const summary = summarizeOperator(operator.byNode, { nodes, stageMax })
+        summaries.set(operator.key, { operator, summary })
+        const vnode = h(PlanCard, {
+          operator,
+          summary,
+          nodes,
+          slotNodeCount: slot.byNode.size,
+          showStrip: showStrip.value,
+          stageMaxDuration: stageMax,
+          selectedMetric: props.selectedMetric,
+          metricsExpanded: props.metricsExpanded,
+          stageIndex: props.stageIndex,
         })
-        allRenderPromises.push(promise)
-      }
+        pending.push(
+          renderInBackground(vnode, measure).then((entry) => {
+            cards.set(operator.key, entry)
+          })
+        )
+      })
     })
 
-    // Wait for all cards to render — keep previous tree-content visible during measure.
-    if (allRenderPromises.length > 0) {
-      await Promise.all(allRenderPromises)
-    }
+    // Keep the previous drawing on screen while the cards are measured.
+    await Promise.all(pending)
+    removeMeasureContainer(measure)
     if (generation !== renderGeneration) return
 
-    // Create the tree layout with dynamic sizing
-    const treeLayout = flextree({
-      nodeSize: (node: d3.HierarchyNode<TreeNodeData>) => {
-        const { data } = node
+    const cardSize = (operator: AlignedOperatorTree): [number, number] =>
+      cards.get(operator.key)?.size ?? [CARD_DIMENSIONS.width, CARD_DIMENSIONS.minHeight]
 
-        // Skip fake root - don't calculate size for it
-        if (data.name === 'FakeRoot') {
-          return [0, 0] // No size for fake root
-        }
-
-        // Node label nodes need special sizing
-        if (data.isNodeLabel) {
-          return [
-            NODE_INDEX_CARD.width + CARD_DIMENSIONS.horizontalPadding,
-            NODE_INDEX_CARD.height + CARD_DIMENSIONS.padding,
-          ]
-        }
-
-        // Regular plan nodes - get size from rendered map
-        if (data.nodeIndex !== undefined && data.nodeIndex !== -1) {
-          const nodePath = getNodePath(node)
-          const key = getNodeKey(data.nodeIndex, nodePath)
-          const cardData = renderedCardsMap.get(key)
-
-          if (cardData) {
-            return [cardData.size[0] + CARD_DIMENSIONS.horizontalPadding, cardData.size[1] + CARD_DIMENSIONS.padding]
-          }
-        }
-
-        // Fallback
-        return [
-          CARD_DIMENSIONS.width + CARD_DIMENSIONS.horizontalPadding,
-          CARD_DIMENSIONS.minHeight + CARD_DIMENSIONS.padding,
-        ]
+    const layout = flextree<AlignedOperatorTree>({
+      nodeSize: (node) => {
+        const [width, height] = cardSize(node.data)
+        return [width + CARD_DIMENSIONS.horizontalPadding, height + CARD_DIMENSIONS.padding]
       },
     })
 
-    // Apply layout to get positioned nodes
-    const layoutRoot = treeLayout(hierarchy) // eslint-disable-line @typescript-eslint/no-explicit-any
-
-    // Clear bounds maps only when we are about to paint the new layout.
-    nodePositions.value.clear()
-    nodeTreeBoundsMap.value.clear()
-
-    // Calculate tree bounds and nodeTree bounds in a single pass
-    // Get leftmost and rightmost edges considering node widths
-    let minX = Infinity
-    let maxX = -Infinity
-    layoutRoot.each((d) => {
-      // Skip fake root when calculating bounds
-      if (d.data.name === 'FakeRoot') return
-
-      let leftEdge = d.x
-      let rightEdge = d.x
-
-      // For node labels, use fixed width
-      if (d.data.isNodeLabel) {
-        leftEdge = d.x - NODE_INDEX_CARD.width / 2
-        rightEdge = d.x + NODE_INDEX_CARD.width / 2
-      } else if (d.data.nodeIndex !== undefined && d.data.nodeIndex !== -1) {
-        // For plan nodes, get width from rendered map
-        const nodePath = getNodePath(d)
-        const key = getNodeKey(d.data.nodeIndex, nodePath)
-        const cardData = renderedCardsMap.get(key)
-        const nodeWidth = cardData?.size[0] ?? CARD_DIMENSIONS.width
-        leftEdge = d.x - nodeWidth / 2
-        rightEdge = d.x + nodeWidth / 2
-      }
-
-      // Update overall tree bounds
-      if (leftEdge < minX) {
-        minX = leftEdge
-      }
-      if (rightEdge > maxX) {
-        maxX = rightEdge
-      }
-
-      // Update bounds for each nodeTree (in local coordinate space)
-      const { nodeIndex } = d.data
-      if (nodeIndex !== undefined && nodeIndex !== -1) {
-        const existing = nodeTreeBoundsMap.value.get(nodeIndex)
-        if (existing) {
-          existing.minX = Math.min(existing.minX, leftEdge)
-          existing.maxX = Math.max(existing.maxX, rightEdge)
-        } else {
-          nodeTreeBoundsMap.value.set(nodeIndex, { minX: leftEdge, maxX: rightEdge })
-        }
-      }
-    })
-
-    // Calculate tree center and center it in SVG
-    if (minX === Infinity || maxX === -Infinity) {
-      // Fallback if no nodes found
-      minX = 0
-      maxX = 0
-    }
-    // Left-align the tree with 20px padding from the left edge
-    const offsetX = -minX + 20
-    treeOffsetX.value = offsetX
-
-    // Swap tree content only after layout is ready (old tree stays until this point).
     zoomRoot.selectAll('g.tree-content').remove()
-    const treeContainerGroup = zoomRoot
-      .append('g')
-      .attr('class', 'tree-content')
-      .attr('transform', `translate(${offsetX}, 20)`)
-      .style('overflow', 'visible')
+    const content = zoomRoot.append('g').attr('class', 'tree-content').attr('transform', 'translate(20, 20)')
 
-    // Get all nodes to render (excluding fake root)
-    const nodesToRender = layoutRoot.descendants().filter((d: any) => d.data.name !== 'FakeRoot')
+    let top = 0
+    slotTrees.value.forEach(({ slot, tree }) => {
+      const group = content.append('g').attr('class', 'slot-group')
 
-    // Draw links first (so they appear behind nodes)
-    const links = layoutRoot.links().filter((link: any) => {
-      // Don't draw links from fake root
-      return link.source.data.name !== 'FakeRoot'
+      const header = headers.get(slot.id)
+      if (header) {
+        group
+          .append('foreignObject')
+          .attr('class', 'slot-header-object')
+          .attr('x', 0)
+          .attr('y', top)
+          .attr('width', header.size[0] + 10)
+          .attr('height', header.size[1] + 4)
+          .html(header.html)
+        top += header.size[1] + SLOT_HEADER_GAP
+      }
+
+      const root = layout(d3.hierarchy(tree, (operator) => operator.children))
+      let minX = Infinity
+      let maxY = 0
+      root.each((node) => {
+        const [width, height] = cardSize(node.data)
+        minX = Math.min(minX, node.x - width / 2)
+        maxY = Math.max(maxY, node.y + height)
+      })
+
+      const treeGroup = group.append('g').attr('class', 'slot-tree').attr('transform', `translate(${-minX}, ${top})`)
+
+      treeGroup
+        .selectAll('path.link')
+        .data(root.links())
+        .join('path')
+        .attr('class', 'link')
+        .attr('fill', 'none')
+        .attr('d', ({ source, target }) => {
+          const startY = source.y + cardSize(source.data)[1]
+          const middleY = (startY + target.y) / 2
+          return `M${source.x},${startY}V${middleY}H${target.x}V${target.y}`
+        })
+
+      treeGroup
+        .selectAll('g.node')
+        .data(root.descendants())
+        .join('g')
+        .attr('class', 'node')
+        .attr('transform', (node) => `translate(${node.x - cardSize(node.data)[0] / 2},${node.y})`)
+        .append('foreignObject')
+        .attr('width', (node) => cardSize(node.data)[0] + 10)
+        .attr('height', (node) => cardSize(node.data)[1] + 10)
+        .html((node) => cards.get(node.data.key)?.html ?? '')
+
+      top += maxY + SLOT_GAP
     })
 
-    // Create line generator with access to rendered cards map
-    const createLineGen = (renderedMap: Map<string, { size: [number, number]; html: string }>) => {
-      return (link: FlexHierarchyPointLink) => {
-        const { source, target } = link
-
-        // Get source node size
-        let sourceHeight = 40 // fallback
-        if (source.data) {
-          if (source.data.isNodeLabel) {
-            sourceHeight = NODE_INDEX_CARD.height
-          } else if (source.data.nodeIndex !== undefined && source.data.nodeIndex !== -1) {
-            const nodePath = getNodePath(source)
-            const key = getNodeKey(source.data.nodeIndex, nodePath)
-            const cardData = renderedMap.get(key)
-            sourceHeight = cardData?.size[1] ?? CARD_DIMENSIONS.minHeight
-          }
-        }
-
-        const sourceBottom = source.y + sourceHeight
-        const path = d3.path()
-        path.moveTo(source.x, sourceBottom)
-        path.lineTo(target.x, target.y)
-        return path.toString()
-      }
-    }
-
-    const lineGenWithMap = createLineGen(renderedCardsMap)
-
-    // Draw links
-    treeContainerGroup
-      .selectAll('.link')
-      .data(links)
-      .join('path')
-      .attr('class', 'link')
-      .attr('fill', 'none')
-      .attr('stroke', 'var(--border-color)')
-      .attr('stroke-width', 2)
-      .attr('stroke-linecap', 'square')
-      .attr('stroke-linejoin', 'round')
-      .attr('d', (d) => lineGenWithMap(d as unknown as FlexHierarchyPointLink))
-
-    // Render node labels as simple SVG elements
-    const nodeLabels = nodesToRender.filter((d: any) => d.data.isNodeLabel)
-
-    const nodeLabelElements = treeContainerGroup
-      .selectAll('.node-label-group')
-      .data(nodeLabels)
-      .join('g')
-      .attr('class', (d: any) => {
-        const classes = ['node-label-group', `node-${d.data.nodeIndex}`]
-        if (props.activeNodeIndex === d.data.nodeIndex) {
-          classes.push('active-node-label')
-        }
-        return classes.join(' ')
-      })
-      .attr('transform', (d: any) => {
-        return `translate(${d.x - NODE_INDEX_CARD.width / 2},${d.y})`
-      })
-      .style('cursor', 'pointer')
-      .on('click', (event, d: any) => {
-        emit('update:activeNodeIndex', d.data.nodeIndex)
-      })
-
-    // Store node positions for scrolling (x position of node label)
-    nodeLabels.forEach((d: any) => {
-      if (d.data.nodeIndex !== undefined) {
-        nodePositions.value.set(d.data.nodeIndex, d.x)
-      }
-    })
-
-    // Add rectangle for node label
-    nodeLabelElements
-      .append('rect')
-      .attr('width', NODE_INDEX_CARD.width)
-      .attr('height', NODE_INDEX_CARD.height)
-      .attr('rx', 4)
-      .attr('ry', 4)
-      .attr('class', (d: any) => {
-        return props.activeNodeIndex === d.data.nodeIndex ? 'node-label-rect active' : 'node-label-rect'
-      })
-
-    // Add text for node label
-    nodeLabelElements
-      .append('text')
-      .attr('x', NODE_INDEX_CARD.width / 2)
-      .attr('y', NODE_INDEX_CARD.height / 2)
-      .attr('text-anchor', 'middle')
-      .attr('dominant-baseline', 'middle')
-      .attr('font-size', NODE_INDEX_CARD.fontSize)
-      .attr('font-weight', 'bold')
-      .attr('fill', 'var(--main-font-color)')
-      .text((d: any) => d.data.name)
-
-    // Render plan nodes (non-label nodes)
-    const planNodes = nodesToRender.filter((d: any) => !d.data.isNodeLabel)
-
-    const nodeElements = treeContainerGroup
-      .selectAll('.node')
-      .data(planNodes)
-      .join('g')
-      .attr('class', (d: any) => {
-        return `node node-${d.data.nodeIndex}`
-      })
-      .attr('transform', (d: any) => {
-        const nodePath = getNodePath(d)
-        const key = getNodeKey(d.data.nodeIndex, nodePath)
-        const cardData = renderedCardsMap.get(key)
-        const nodeWidth = cardData?.size[0] ?? CARD_DIMENSIONS.width
-        return `translate(${d.x - nodeWidth / 2},${d.y})`
-      })
-
-    // Add foreignObject with pre-rendered HTML for plan nodes
-    nodeElements
-      .selectAll('foreignObject')
-      .data((d: any) => [d])
-      .join('foreignObject')
-      .attr('width', (d: any) => {
-        const nodePath = getNodePath(d)
-        const key = getNodeKey(d.data.nodeIndex, nodePath)
-        const cardData = renderedCardsMap.get(key)
-        return (cardData?.size[0] ?? CARD_DIMENSIONS.width) + 10
-      })
-      .attr('height', (d: any) => {
-        const nodePath = getNodePath(d)
-        const key = getNodeKey(d.data.nodeIndex, nodePath)
-        const cardData = renderedCardsMap.get(key)
-        return (cardData?.size[1] ?? CARD_DIMENSIONS.minHeight) + 10
-      })
-      .each(function renderCardHTML(d: any) {
-        const nodePath = getNodePath(d)
-        const key = getNodeKey(d.data.nodeIndex, nodePath)
-        const cardData = renderedCardsMap.get(key)
-        if (cardData) {
-          ;(this as SVGForeignObjectElement).innerHTML = cardData.html
-          renderedCardsMap.delete(key)
-        }
-      })
-
-    // Clean up background measurement container
-    if (backgroundMeasureContainer.value) {
-      document.body.removeChild(backgroundMeasureContainer.value)
-      backgroundMeasureContainer.value = null
-    }
-
-    // Notify parent about node positions
-    emit('nodePositionsUpdated', nodePositions.value)
+    paintedOperators.clear()
+    summaries.forEach((value, key) => paintedOperators.set(key, value))
+    tooltip.value = null
+    emit('layoutUpdated', structureKey.value)
   }
 
-  // Get node tree bounding rect by node index
-  // Returns coordinates in SVG coordinate space (accounting for tree container group transform)
-  function getNodeTreeRect(nodeIndex: number): { minX: number; maxX: number; width: number } | null {
-    // Get bounds from stored layout data (in local coordinate space)
-    const bounds = nodeTreeBoundsMap.value.get(nodeIndex)
-    if (!bounds) return null
-
-    // Convert from local coordinate space to SVG coordinate space
-    // The 20px padding is already included in offsetX, so we just add it
-    const minXInSVG = bounds.minX + treeOffsetX.value
-    const maxXInSVG = bounds.maxX + treeOffsetX.value
-
-    return { minX: minXInSVG, maxX: maxXInSVG, width: maxXInSVG - minXInSVG }
-  }
-
-  // Any data or card-layout prop change → remeasure + relayout into persistent zoom SVG.
-  // The parent replaces `data` on each tick, so a shallow watch is enough here.
+  // Redraw on new data (live ticks replace `data`), node filter or card options. The node filter is compared
+  // by value because the parent builds a new array on every render.
   watch(
-    () => [props.data, props.scaleData, props.selectedMetric, props.metricsExpanded],
+    () => [props.data, props.selectedNodes.join(','), props.selectedMetric, props.metricsExpanded],
     async () => {
       await nextTick()
       await redrawTree()
@@ -652,73 +379,57 @@
     { immediate: true }
   )
 
+  onBeforeUnmount(() => {
+    renderGeneration += 1
+    measureContainers.forEach(removeMeasureContainer)
+  })
+
   defineExpose({
     treeContainer,
     redrawTree,
-    getNodeTreeRect,
   })
 </script>
 
 <style lang="less" scoped>
+  .tree-view {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+
   .tree-container {
     width: 100%;
     height: 100%;
     position: relative;
   }
 
-  :deep(.tree-group) {
-    opacity: 0.9;
-    transition: opacity 0.3s;
-    overflow: visible !important;
+  .strip-tooltip {
+    position: absolute;
+    z-index: 20;
+    max-width: 360px;
+    padding: 6px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--gpt-radius-sm);
+    background: var(--card-bg-color);
+    box-shadow: 0 2px 8px var(--box-shadow-color);
+    font-family: var(--font-mono);
+    font-size: var(--gpt-font-sm);
+    color: var(--main-font-color);
+    pointer-events: none;
+    word-break: break-all;
 
-    &:hover {
-      opacity: 1;
+    .strip-tooltip-line.title {
+      font-weight: 600;
     }
-
-    &.active-tree {
-      opacity: 1;
-    }
-
-    g {
-      overflow: visible !important;
-    }
-  }
-
-  :deep(.node-label-rect) {
-    fill: var(--light-brand-color);
-    stroke-width: 1px;
-
-    &.active {
-      fill: var(--light-brand-color);
-    }
-  }
-
-  :deep(.node-label-link) {
-    stroke-linecap: round;
   }
 
   :deep(.link) {
     stroke: var(--border-color);
-    stroke-width: 2px !important;
-    stroke-linecap: square;
-    stroke-linejoin: round;
+    stroke-width: 2px;
     pointer-events: none;
-    z-index: 1;
   }
 
-  :deep(.node) {
-    z-index: 2;
-    overflow: visible !important;
-  }
-
-  :deep(svg) {
-    overflow: visible !important;
-  }
-
-  :deep(.node-label) {
-    cursor: pointer;
-  }
-
+  :deep(svg),
   :deep(foreignObject) {
     overflow: visible !important;
   }
