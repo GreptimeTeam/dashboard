@@ -128,7 +128,32 @@ describe('alignStagePlans', () => {
 
     // 3 plans really exist (node 0); nodes 1 and 2 ran fewer, so none of theirs is numbered.
     expect(slots.filter((slot) => !slot.ambiguous).map((slot) => [...slot.byNode.keys()])).toEqual([[0], [0], [0]])
-    expect(ambiguous.map((slot) => planOrdinalText(slot.label))).toEqual(['#?', '#?'])
+    // One slot per ambiguous plan (node 1 ran one, node 2 ran two); none is shared between nodes.
+    expect(ambiguous.map((slot) => planOrdinalText(slot.label))).toEqual(['#?', '#?', '#?'])
+    expect(ambiguous.map((slot) => [...slot.byNode.keys()])).toEqual([[1], [2], [2]])
+  })
+
+  it('keeps every ambiguous plan in a slot of its own, even when several nodes ran fewer plans', () => {
+    // node 0 ran 3 identical plans, node 1 ran 2, node 2 ran 1: nothing says which of node 0's plans they were.
+    const rows: StageRow[] = [
+      row(1, 0, scanPlan('x', 1)),
+      row(1, 0, scanPlan('x', 2)),
+      row(1, 0, scanPlan('x', 3)),
+      row(1, 1, scanPlan('x', 4)),
+      row(1, 1, scanPlan('x', 5)),
+      row(1, 2, scanPlan('x', 6)),
+    ]
+    const { slots, slotByRow } = alignStagePlans(rows)
+    const ambiguous = slots.filter((slot) => slot.ambiguous)
+
+    expect(new Set(slots.map((slot) => slot.id)).size).toBe(slots.length)
+    expect(ambiguous.every((slot) => slot.byNode.size === 1)).toBe(true)
+    // node 1's two plans stay apart from each other, and from node 2's.
+    expect(ambiguous.map((slot) => [...slot.byNode.keys()])).toEqual([[1], [1], [2]])
+    // Each row lands in a slot that holds exactly its own plan.
+    rows.forEach((item) => {
+      expect(slotByRow.get(item)?.byNode.get(item[1])).toEqual(JSON.parse(item[2]))
+    })
   })
 
   it('does not flag plans when every node ran the same number, or a node ran none', () => {
@@ -238,6 +263,19 @@ describe('getSlotOperators', () => {
     expect([...rows[1].byNode.keys()]).toEqual([0])
     expect([...rows[2].byNode.keys()]).toEqual([1])
   })
+
+  it('keeps keys unique when operators at the same position sit under different parents', () => {
+    // Both SeqScans are child 0 of a child 0, but of a different parent on each node.
+    const a = op('FilterExec', '', 1, [op('SortExec', '', 1, [op('SeqScan', 'a', 111)])])
+    const b = op('FilterExec', '', 1, [op('ProjectionExec', '', 1, [op('SeqScan', 'b', 222)])])
+    const { slots } = alignStagePlans([row(1, 0, a), row(1, 1, b)])
+    const rows = getSlotOperators(slots[0])
+
+    expect(rows.map((item) => item.name)).toEqual(['FilterExec', 'SortExec', 'SeqScan', 'ProjectionExec', 'SeqScan'])
+    expect(new Set(rows.map((item) => item.key)).size).toBe(rows.length)
+    // Each SeqScan keeps its own node.
+    expect(rows.filter((item) => item.name === 'SeqScan').map((item) => [...item.byNode.keys()])).toEqual([[0], [1]])
+  })
 })
 
 describe('getSlotTree', () => {
@@ -271,6 +309,21 @@ describe('getSlotTree', () => {
       ['ProjectionExec', true],
     ])
     expect(slotHasShapeDiff(tree)).toBe(true)
+  })
+
+  it('has a unique key for every operator of a tree with nested shape differences', () => {
+    const a = op('FilterExec', '', 1, [op('SortExec', '', 1, [op('SeqScan', 'a', 1)])])
+    const b = op('FilterExec', '', 1, [op('ProjectionExec', '', 1, [op('SeqScan', 'b', 2)])])
+    const { slots } = alignStagePlans([row(1, 0, a), row(1, 1, b)])
+    const flat: string[] = []
+    const walk = (node: any) => {
+      flat.push(node.key)
+      node.children.forEach(walk)
+    }
+    walk(getSlotTree(slots[0]))
+
+    expect(flat).toHaveLength(5)
+    expect(new Set(flat).size).toBe(flat.length)
   })
 })
 

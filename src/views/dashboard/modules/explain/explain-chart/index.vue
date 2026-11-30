@@ -235,6 +235,12 @@
       font-size: var(--gpt-font-base);
       font-weight: 600;
       color: var(--gpt-text-primary);
+
+      &.not-run {
+        font-family: inherit;
+        font-weight: 400;
+        color: var(--gpt-text-muted);
+      }
     }
 
     .key-median {

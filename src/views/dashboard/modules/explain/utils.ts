@@ -105,8 +105,8 @@ export function getStageMetricKeys(rows: StageRow[]): string[] {
 // Plans whose root name/param differ are matched by content. Plans that are identical (e.g. a self-join)
 // can only be matched by order, and that is only trustworthy when every node that ran them ran the same
 // number. If node A has two identical plans and node B one, nothing says which of the two B's is, so B's
-// plans are NOT given an ordinal: they go to separate ambiguous slots (`${key}#?${n}`, shown as `#?`)
-// that are never lined up with the numbered plans of other nodes.
+// plans are NOT given an ordinal: each goes to an ambiguous slot of its own (`${key}#?${node}:${n}`, shown as
+// `#?`) that is never lined up with a plan of another node, numbered or not.
 // ---------------------------------------------------------------------------------------------
 
 // Root operators that read storage carry node specific text in `param` (region id, file list).
@@ -207,7 +207,8 @@ export function alignStagePlans(rows: StageRow[]): StageAlignment {
     seen.set(key, ordinal + 1)
 
     const ambiguous = (countByKey.get(key)?.get(node) ?? 0) < (maxByKey.get(key) ?? 0)
-    const id = `${key}#${ambiguous ? '?' : ''}${ordinal}`
+    // An ambiguous plan can not be matched with any plan of another node, so its slot belongs to its node.
+    const id = ambiguous ? `${key}#?${node}:${ordinal}` : `${key}#${ordinal}`
     let slot = slots.get(id)
     if (!slot) {
       slot = {
@@ -238,7 +239,8 @@ export function alignStagePlans(rows: StageRow[]): StageAlignment {
 }
 
 export interface AlignedOperator {
-  // Unique across the stage: `${slot id}/${childIndexPath}`.
+  // Unique across the stage: `${slot id}/${path}`, where every level of the path that has same-index siblings
+  // also carries the operator name (`0~SortExec/0`), so equal paths under different parents stay apart.
   key: string
   // Child indexes from the root, e.g. '' (root), '0', '0/1'. Operator names are not part of it, because
   // siblings can share a name (both inputs of a HashJoinExec are RepartitionExec).
@@ -313,6 +315,7 @@ export function getSlotTree(slot: StagePlanSlot): AlignedOperatorTree {
   const build = (
     merged: MergedOperator,
     parentPath: string | null,
+    parentKeyPath: string,
     siblings: MergedOperator[],
     depth: number,
     isLast: boolean,
@@ -321,6 +324,12 @@ export function getSlotTree(slot: StagePlanSlot): AlignedOperatorTree {
     let path = ''
     if (parentPath !== null) path = parentPath ? `${parentPath}/${merged.index}` : `${merged.index}`
     const sharesIndex = siblings.filter((item) => item.index === merged.index).length > 1
+    // `path` is what a position is called; `keyPath` also names the operator wherever one position holds several.
+    let keyPath = ''
+    if (parentPath !== null) {
+      const segment = `${merged.index}${sharesIndex ? `~${merged.name}` : ''}`
+      keyPath = parentKeyPath ? `${parentKeyPath}/${segment}` : segment
+    }
     const linePrefix = depth > 0 ? `${treePrefix}${isLast ? '└─ ' : '├─ '}` : ''
 
     let childPrefix = ''
@@ -328,7 +337,7 @@ export function getSlotTree(slot: StagePlanSlot): AlignedOperatorTree {
     const children = [...merged.children].sort((a, b) => a.index - b.index)
 
     return {
-      key: `${slot.id}/${path}${sharesIndex ? `~${merged.name}` : ''}`,
+      key: `${slot.id}/${keyPath}`,
       path,
       depth,
       name: merged.name,
@@ -337,11 +346,11 @@ export function getSlotTree(slot: StagePlanSlot): AlignedOperatorTree {
       byNode: merged.byNode,
       shapeDiff: merged.byNode.size < slot.byNode.size,
       children: children.map((child, position) =>
-        build(child, path, children, depth + 1, position === children.length - 1, childPrefix)
+        build(child, path, keyPath, children, depth + 1, position === children.length - 1, childPrefix)
       ),
     }
   }
-  return build(root, null, [root], 0, true, '')
+  return build(root, null, '', [root], 0, true, '')
 }
 
 // One row per operator position of a slot (see getSlotTree), depth first, parent before children, with the

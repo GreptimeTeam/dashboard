@@ -8,7 +8,7 @@
     span.plan-coverage(v-else-if="operator.shapeDiff" :title="coverageTitle") {{ operator.byNode.size }}/{{ slotNodeCount }}
   .key-metrics
     .key-line
-      span.key-duration {{ durationText }}
+      span.key-duration(:class="{ 'not-run': notRun }") {{ notRun ? t('explain.notRunOnNode') : durationText }}
       span.key-median(v-if="medianText") {{ medianText }}
       span.hot-node(v-if="summary.hotNode !== null" :title="hotTitle") N{{ summary.hotNode }}
     .node-strip(v-if="showStrip")
@@ -20,9 +20,9 @@
         :data-node="item.node"
       )
         span.strip-fill(v-if="item.value !== null" :style="segmentStyle(item.value)")
-    .key-metrics-bar(v-else)
+    .key-metrics-bar(v-else-if="!notRun")
       .key-metrics-bar-fill(:style="{ width: `${durationPercent}%`, backgroundColor: barColor }")
-    .key-rows(:title="showStrip ? rowsTitle : ''") {{ rowsText }} rows
+    .key-rows(v-if="!notRun" :title="showStrip ? rowsTitle : ''") {{ rowsText }} rows
   .plan-metrics(v-if="metricRows.length")
     table.metric-table
       thead(v-if="multiNode")
@@ -88,6 +88,10 @@
   const rowsTitle = computed(() => t('explain.rowsTotal'))
 
   const reported = computed(() => props.summary.values.filter((item) => item.value !== null))
+
+  // None of the shown nodes ran this operator (the plan shape differs between nodes, or the node filter hides
+  // the nodes that did): there is nothing to report, and zeros would read as "ran, took no time".
+  const notRun = computed(() => !props.summary.values.some((item) => item.ran))
 
   // One node: its value, as before. Several: the slowest node's value and the median.
   const durationText = computed(() => {
