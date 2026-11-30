@@ -130,6 +130,16 @@ export default {
   'explain.noPlans': 'No plan to display',
   'explain.planAmbiguous':
     'Identical to another plan on this node, and this node ran fewer of them than other nodes, so it cannot be matched with their plans.',
+  'explain.max': 'max',
+  'explain.median': 'median',
+  'explain.hotNode': 'Slowest node for this operator',
+  'explain.rowsTotal': 'Total over the shown nodes',
+  'explain.operatorCoverage': 'Run on {n} of the {total} nodes that ran this plan',
+  'explain.notRunOnNode': 'Not run on this node',
+  'explain.clickToPin': 'Click to pin and copy',
+  'explain.shapeDiffers': 'Shape differs',
+  'explain.shapeDiffersHint':
+    'Not every node ran the same operators in this plan. Operators a node did not run are left empty in its strip.',
   'explain.metric': 'Metric',
   'explain.metricPlaceholder': 'Select metric',
   'explain.expand': 'Expand',

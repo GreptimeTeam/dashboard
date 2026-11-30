@@ -71,7 +71,7 @@ a-card.explain-grid(:bordered="false" :class="`explain-grid-${props.index}`")
   // Props structure:
   // data: Array of [stage, nodeIndex, plan_json_string] tuples
   //   - stage: Execution stage number (0, 1, 2, ...)
-  //   - nodeIndex: Physical compute node/server ID that executed this plan (0, 1, 2, ..., 6, ...)
+  //   - nodeIndex: Which run of the stage this plan belongs to (0, 1, 2, ...)
   //   - plan_json_string: The execution plan tree as a JSON string for this node
   //
   // Example:
@@ -82,9 +82,9 @@ a-card.explain-grid(:bordered="false" :class="`explain-grid-${props.index}`")
   //     ...
   //   ]
   //
-  // Note: "node" here refers to a PHYSICAL COMPUTE NODE (server) in a distributed system,
-  // not an operator node in the plan tree. Each physical node executes the same plan structure
-  // but with different metrics (rows processed, time taken, etc.)
+  // Note: a "node" is not a server. In stage 1 every region (partition) of the queried table runs the plan
+  // once, and each run is a node: a 16 region table gives 16 nodes even on a single datanode. The runs
+  // usually share the plan structure and differ in metrics (rows processed, time taken, etc.).
   const props = withDefaults(
     defineProps<{
       data: [number, number, string][]

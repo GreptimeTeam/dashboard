@@ -130,6 +130,16 @@ export default {
   'explain.noPlans': '表示できる実行計画がありません',
   'explain.planAmbiguous':
     '同じノード上の別のプランと同一で、このノードの実行数が他のノードより少ないため、他のノードのプランと対応付けできません。',
+  'explain.max': '最大',
+  'explain.median': '中央値',
+  'explain.hotNode': 'このオペレーターで最も遅いノード',
+  'explain.rowsTotal': '表示中のノードの合計',
+  'explain.operatorCoverage': 'このプランを実行した {total} ノードのうち {n} ノードで実行',
+  'explain.notRunOnNode': 'このノードでは実行されていません',
+  'explain.clickToPin': 'クリックで固定してコピー',
+  'explain.shapeDiffers': '構造が異なる',
+  'explain.shapeDiffersHint':
+    'ノードごとに実行したオペレーターが異なります。ノードが実行していないオペレーターはストリップ上で空欄になります。',
   'explain.metric': 'メトリクス',
   'explain.metricPlaceholder': 'メトリクスを選択',
   'explain.expand': '展開',

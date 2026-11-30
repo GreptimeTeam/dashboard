@@ -1,5 +1,5 @@
 export const CARD_DIMENSIONS = {
-  width: 200,
+  width: 260,
   minHeight: 40,
   progressBarHeight: 30,
   singleMetricHeight: 20,
@@ -7,12 +7,6 @@ export const CARD_DIMENSIONS = {
   metricLineHeight: 18,
   padding: 20, // Padding between nodes
   horizontalPadding: 60, // Add this new parameter for horizontal spacing
-}
-
-export const NODE_INDEX_CARD = {
-  width: 70,
-  height: 30,
-  fontSize: 12,
 }
 
 export function formatNumber(value) {
@@ -111,8 +105,8 @@ export function getStageMetricKeys(rows: StageRow[]): string[] {
 // Plans whose root name/param differ are matched by content. Plans that are identical (e.g. a self-join)
 // can only be matched by order, and that is only trustworthy when every node that ran them ran the same
 // number. If node A has two identical plans and node B one, nothing says which of the two B's is, so B's
-// plans are NOT given an ordinal: they go to separate ambiguous slots (`${key}#?${n}`, shown as `#?`)
-// that are never lined up with the numbered plans of other nodes.
+// plans are NOT given an ordinal: each goes to an ambiguous slot of its own (`${key}#?${node}:${n}`, shown as
+// `#?`) that is never lined up with a plan of another node, numbered or not.
 // ---------------------------------------------------------------------------------------------
 
 // Root operators that read storage carry node specific text in `param` (region id, file list).
@@ -213,7 +207,8 @@ export function alignStagePlans(rows: StageRow[]): StageAlignment {
     seen.set(key, ordinal + 1)
 
     const ambiguous = (countByKey.get(key)?.get(node) ?? 0) < (maxByKey.get(key) ?? 0)
-    const id = `${key}#${ambiguous ? '?' : ''}${ordinal}`
+    // An ambiguous plan can not be matched with any plan of another node, so its slot belongs to its node.
+    const id = ambiguous ? `${key}#?${node}:${ordinal}` : `${key}#${ordinal}`
     let slot = slots.get(id)
     if (!slot) {
       slot = {
@@ -244,7 +239,8 @@ export function alignStagePlans(rows: StageRow[]): StageAlignment {
 }
 
 export interface AlignedOperator {
-  // Unique across the stage: `${slot id}/${childIndexPath}`.
+  // Unique across the stage: `${slot id}/${path}`, where every level of the path that has same-index siblings
+  // also carries the operator name (`0~SortExec/0`), so equal paths under different parents stay apart.
   key: string
   // Child indexes from the root, e.g. '' (root), '0', '0/1'. Operator names are not part of it, because
   // siblings can share a name (both inputs of a HashJoinExec are RepartitionExec).
@@ -257,6 +253,12 @@ export interface AlignedOperator {
   step: string
   // node -> operator this node ran at this position; a node that lacks it has no entry.
   byNode: Map<number, any>
+  // Some node that ran the plan did not run this operator, i.e. the plan shape differs between nodes.
+  shapeDiff: boolean
+}
+
+export interface AlignedOperatorTree extends AlignedOperator {
+  children: AlignedOperatorTree[]
 }
 
 interface MergedOperator {
@@ -304,45 +306,152 @@ export function groupNodeParams(byNode: Map<number, any>): NodeParamGroup[] {
   return [...groups].map(([param, nodes]) => ({ nodes, param }))
 }
 
-// One row per operator position of a slot (union over the nodes that ran it), depth first, parent before
-// children, with the same tree characters as a single plan.
-export function getSlotOperators(slot: StagePlanSlot): AlignedOperator[] {
+// The plan of a slot as one tree: the union over the nodes that ran it, children in plan order. An operator
+// that only some nodes ran is kept and flagged with `shapeDiff`.
+export function getSlotTree(slot: StagePlanSlot): AlignedOperatorTree {
   const root: MergedOperator = { name: slot.name, param: slot.param, index: 0, children: [], byNode: new Map() }
   slot.byNode.forEach((plan, node) => mergeOperator(root, node, plan))
 
-  const result: AlignedOperator[] = []
-  const visit = (
+  const build = (
     merged: MergedOperator,
     parentPath: string | null,
+    parentKeyPath: string,
     siblings: MergedOperator[],
     depth: number,
     isLast: boolean,
     treePrefix: string
-  ) => {
+  ): AlignedOperatorTree => {
     let path = ''
     if (parentPath !== null) path = parentPath ? `${parentPath}/${merged.index}` : `${merged.index}`
     const sharesIndex = siblings.filter((item) => item.index === merged.index).length > 1
+    // `path` is what a position is called; `keyPath` also names the operator wherever one position holds several.
+    let keyPath = ''
+    if (parentPath !== null) {
+      const segment = `${merged.index}${sharesIndex ? `~${merged.name}` : ''}`
+      keyPath = parentKeyPath ? `${parentKeyPath}/${segment}` : segment
+    }
     const linePrefix = depth > 0 ? `${treePrefix}${isLast ? '└─ ' : '├─ '}` : ''
 
-    result.push({
-      key: `${slot.id}/${path}${sharesIndex ? `~${merged.name}` : ''}`,
+    let childPrefix = ''
+    if (depth > 0) childPrefix = `${treePrefix}${isLast ? '   ' : '│  '}`
+    const children = [...merged.children].sort((a, b) => a.index - b.index)
+
+    return {
+      key: `${slot.id}/${keyPath}`,
       path,
       depth,
       name: merged.name,
       param: merged.param,
       step: `${linePrefix}${merged.name}`,
       byNode: merged.byNode,
+      shapeDiff: merged.byNode.size < slot.byNode.size,
+      children: children.map((child, position) =>
+        build(child, path, keyPath, children, depth + 1, position === children.length - 1, childPrefix)
+      ),
+    }
+  }
+  return build(root, null, '', [root], 0, true, '')
+}
+
+// One row per operator position of a slot (see getSlotTree), depth first, parent before children, with the
+// same tree characters as a single plan.
+export function getSlotOperators(slot: StagePlanSlot): AlignedOperator[] {
+  const result: AlignedOperator[] = []
+  const visit = (operator: AlignedOperatorTree) => {
+    const { children, ...row } = operator
+    result.push(row)
+    children.forEach(visit)
+  }
+  visit(getSlotTree(slot))
+  return result
+}
+
+// Whether any operator of the slot was not run by every node that ran the slot.
+export const slotHasShapeDiff = (tree: AlignedOperatorTree): boolean =>
+  tree.shapeDiff || tree.children.some(slotHasShapeDiff)
+
+// ---------------------------------------------------------------------------------------------
+// Per node distribution of one operator (the chart's node strip)
+// ---------------------------------------------------------------------------------------------
+
+export interface OperatorNodeValue {
+  node: number
+  // False when the node ran the plan but not this operator, or did not run the plan at all.
+  ran: boolean
+  // Metric value; null when the node did not run the operator or does not report the metric.
+  value: number | null
+  rows: number | null
+  param: string
+}
+
+export interface OperatorSummary {
+  // One entry per requested node, ascending.
+  values: OperatorNodeValue[]
+  max: number
+  median: number
+  // Node with the largest value; null when there is nothing to single out (see `flat`).
+  hotNode: number | null
+  rowsTotal: number
+  // Too small or too even to call one node slow: no hot node.
+  flat: boolean
+}
+
+// Below this share of the stage maximum an operator is noise (e.g. 10ns vs 11ns).
+const FLAT_STAGE_SHARE = 0.01
+// The slowest node must be at least this much slower than the median to be called out.
+const FLAT_MAX_TO_MEDIAN = 1.2
+
+const operatorMetric = (operator: any, metric: string): number | null => {
+  if (!operator) return null
+  if (typeof operator[metric] === 'number') return operator[metric]
+  const value = operator.metrics?.[metric]
+  return typeof value === 'number' ? value : null
+}
+
+const medianOf = (sorted: number[]): number => {
+  if (!sorted.length) return 0
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+}
+
+// Values of one operator on the given nodes. `stageMax` is the largest value of the metric in the whole stage;
+// it only decides whether the operator is too small to have a hot node.
+export function summarizeOperator(
+  byNode: Map<number, any>,
+  { nodes, metric = 'elapsed_compute', stageMax = 0 }: { nodes: number[]; metric?: string; stageMax?: number }
+): OperatorSummary {
+  const values = [...nodes]
+    .sort((a, b) => a - b)
+    .map((node) => {
+      const operator = byNode.get(node)
+      return {
+        node,
+        ran: operator !== undefined,
+        value: operatorMetric(operator, metric),
+        rows: operatorMetric(operator, 'output_rows'),
+        param: typeof operator?.param === 'string' ? operator.param : '',
+      }
     })
 
-    let childPrefix = ''
-    if (depth > 0) childPrefix = `${treePrefix}${isLast ? '   ' : '│  '}`
-    const children = [...merged.children].sort((a, b) => a.index - b.index)
-    children.forEach((child, position) => {
-      visit(child, path, children, depth + 1, position === children.length - 1, childPrefix)
-    })
+  const reported = values.filter((item) => item.value !== null)
+  const sorted = reported.map((item) => item.value as number).sort((a, b) => a - b)
+  const max = sorted.length ? sorted[sorted.length - 1] : 0
+  const median = medianOf(sorted)
+  const flat =
+    reported.length < 2 ||
+    max <= 0 ||
+    (stageMax > 0 && max < stageMax * FLAT_STAGE_SHARE) ||
+    (median > 0 && max / median < FLAT_MAX_TO_MEDIAN)
+  const hot = flat ? undefined : reported.find((item) => item.value === max)
+
+  return {
+    values,
+    max,
+    median,
+    hotNode: hot ? hot.node : null,
+    rowsTotal: values.reduce((sum, item) => sum + (item.rows ?? 0), 0),
+    flat,
   }
-  visit(root, null, [root], 0, true, '')
-  return result
 }
 
 // Compact key-metrics bar: neutral fill, and only the slowest operator (100%) is flagged.
