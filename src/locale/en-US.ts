@@ -123,6 +123,17 @@ export default {
   'explain.parseFailed': 'Failed to parse explain result: {msg}',
   'explain.parseJsonFailed': 'Failed to parse JSON: {msg}',
   'explain.unknownOperation': 'Unknown operation',
+  'explain.stage': 'Stage',
+  'explain.nodes': 'Nodes',
+  'explain.nodesAll': 'All nodes',
+  'explain.nodeN': 'Node {n}',
+  'explain.noPlans': 'No plan to display',
+  'explain.planAmbiguous':
+    'Identical to another plan on this node, and this node ran fewer of them than other nodes, so it cannot be matched with their plans.',
+  'explain.metric': 'Metric',
+  'explain.metricPlaceholder': 'Select metric',
+  'explain.expand': 'Expand',
+  'explain.collapse': 'Collapse',
 
   'timeAssistance.dateAndTime': 'Date & Time',
   'timeAssistance.numericValue': 'Numeric Value',

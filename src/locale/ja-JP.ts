@@ -123,6 +123,17 @@ export default {
   'explain.parseFailed': 'Explain 結果の解析に失敗しました:{msg}',
   'explain.parseJsonFailed': 'JSON の解析に失敗しました:{msg}',
   'explain.unknownOperation': '不明な操作',
+  'explain.stage': 'ステージ',
+  'explain.nodes': 'ノード',
+  'explain.nodesAll': 'すべてのノード',
+  'explain.nodeN': 'ノード {n}',
+  'explain.noPlans': '表示できる実行計画がありません',
+  'explain.planAmbiguous':
+    '同じノード上の別のプランと同一で、このノードの実行数が他のノードより少ないため、他のノードのプランと対応付けできません。',
+  'explain.metric': 'メトリクス',
+  'explain.metricPlaceholder': 'メトリクスを選択',
+  'explain.expand': '展開',
+  'explain.collapse': '折りたたむ',
 
   'timeAssistance.dateAndTime': '日付と時刻',
   'timeAssistance.numericValue': '数値',
