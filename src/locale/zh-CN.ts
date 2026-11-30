@@ -136,6 +136,7 @@ export default {
   'explain.rowsTotal': '所显示节点的合计',
   'explain.operatorCoverage': '执行该计划的 {total} 个节点中有 {n} 个执行了此算子',
   'explain.notRunOnNode': '该节点未执行此算子',
+  'explain.clickToPin': '点击固定并复制',
   'explain.shapeDiffers': '结构不一致',
   'explain.shapeDiffersHint': '各节点执行的算子不完全相同。节点未执行的算子在 strip 中留空。',
   'explain.metric': '指标',

@@ -136,6 +136,7 @@ export default {
   'explain.rowsTotal': 'Total over the shown nodes',
   'explain.operatorCoverage': 'Run on {n} of the {total} nodes that ran this plan',
   'explain.notRunOnNode': 'Not run on this node',
+  'explain.clickToPin': 'Click to pin and copy',
   'explain.shapeDiffers': 'Shape differs',
   'explain.shapeDiffersHint':
     'Not every node ran the same operators in this plan. Operators a node did not run are left empty in its strip.',

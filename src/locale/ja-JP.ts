@@ -136,6 +136,7 @@ export default {
   'explain.rowsTotal': '表示中のノードの合計',
   'explain.operatorCoverage': 'このプランを実行した {total} ノードのうち {n} ノードで実行',
   'explain.notRunOnNode': 'このノードでは実行されていません',
+  'explain.clickToPin': 'クリックで固定してコピー',
   'explain.shapeDiffers': '構造が異なる',
   'explain.shapeDiffersHint':
     'ノードごとに実行したオペレーターが異なります。ノードが実行していないオペレーターはストリップ上で空欄になります。',

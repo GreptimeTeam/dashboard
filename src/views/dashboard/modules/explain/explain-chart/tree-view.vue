@@ -1,14 +1,43 @@
 <template lang="pug">
 .tree-view
   .tree-container(ref="treeContainer")
-  .strip-tooltip(v-if="tooltip" :style="{ left: `${tooltip.left}px`, top: `${tooltip.top}px` }")
+  .strip-tooltip(v-if="tooltip && !pinnedDetail" :style="{ left: `${tooltip.left}px`, top: `${tooltip.top}px` }")
     .strip-tooltip-line(v-for="(line, i) in tooltip.lines" :key="i" :class="{ title: i === 0 }") {{ line }}
+    .strip-tooltip-hint {{ t('explain.clickToPin') }}
+  .strip-tooltip.pinned(v-if="pinned && pinnedDetail" :style="{ left: `${pinned.left}px`, top: `${pinned.top}px` }")
+    .pinned-header
+      .strip-tooltip-line.title {{ pinnedDetail.title }}
+      a-button(
+        size="mini"
+        type="text"
+        :title="t('common.copy')"
+        @click="copyPinned"
+      )
+        template(#icon)
+          icon-copy
+      a-button(
+        size="mini"
+        type="text"
+        :title="t('common.close')"
+        @click="closePinned"
+      )
+        template(#icon)
+          icon-close
+    .pinned-body
+      .pinned-context {{ pinnedDetail.context }}
+      .strip-tooltip-line(v-if="!pinnedDetail.ran") {{ t('explain.notRunOnNode') }}
+      table.pinned-metrics(v-else)
+        tr(v-for="[label, value] in pinnedDetail.rows" :key="label")
+          td.pinned-label {{ label }}
+          td.pinned-value {{ value }}
+      .pinned-param(v-if="pinnedDetail.param") {{ pinnedDetail.param }}
 </template>
 
 <script lang="ts" setup>
   import * as d3 from 'd3'
   import { flextree } from 'd3-flextree'
   import { render, h, type VNode } from 'vue'
+  import { Message } from '@arco-design/web-vue'
   import i18n from '@/locale'
   import PlanCard from './plan-card.vue'
   import {
@@ -107,7 +136,10 @@
   )
 
   // Operators of the last paint by key, for the strip tooltip (the cards are static HTML).
-  const paintedOperators = new Map<string, { operator: AlignedOperatorTree; summary: OperatorSummary }>()
+  type PaintedOperator = { slot: StagePlanSlot; operator: AlignedOperatorTree; summary: OperatorSummary }
+  const paintedOperators = new Map<string, PaintedOperator>()
+  // Bumped after each paint, so details read from `paintedOperators` follow live updates.
+  const paintVersion = ref(0)
 
   // Off screen container a paint measures its cards in. Each paint has its own, so a live update that starts
   // a new paint cannot remove the cards an older one is still measuring.
@@ -197,25 +229,96 @@
     return lines
   }
 
-  function handlePointerMove(event: MouseEvent) {
-    const segment = (event.target as Element | null)?.closest?.('.strip-seg') as HTMLElement | null
+  const segmentAt = (event: MouseEvent) =>
+    (event.target as Element | null)?.closest?.('.strip-seg') as HTMLElement | null
+
+  // Position next to the pointer, kept inside the view so a pinned panel near the right edge stays readable.
+  function panelPosition(event: MouseEvent): { left: number; top: number } | null {
     const container = treeContainer.value
-    if (!segment || !container) {
-      tooltip.value = null
-      return
-    }
-    const lines = tooltipLines(segment.dataset.op ?? '', Number(segment.dataset.node))
-    if (!lines) {
-      tooltip.value = null
-      return
-    }
+    if (!container) return null
     const rect = container.getBoundingClientRect()
-    tooltip.value = { left: event.clientX - rect.left + 12, top: event.clientY - rect.top + 12, lines }
+    return {
+      left: Math.max(0, Math.min(event.clientX - rect.left + 12, rect.width - 380)),
+      top: Math.max(0, Math.min(event.clientY - rect.top + 12, rect.height - 160)),
+    }
+  }
+
+  function handlePointerMove(event: MouseEvent) {
+    const segment = segmentAt(event)
+    const position = panelPosition(event)
+    const lines = segment && tooltipLines(segment.dataset.op ?? '', Number(segment.dataset.node))
+    tooltip.value = position && lines ? { ...position, lines } : null
   }
 
   function hideTooltip() {
     tooltip.value = null
   }
+
+  // A clicked segment pins every value of that node (all metrics, full param) in a panel that can be selected
+  // and copied, e.g. to note down a slow region. It follows live updates until it is closed.
+  const pinned = ref<{ opKey: string; node: number; left: number; top: number } | null>(null)
+
+  const pinnedDetail = computed(() => {
+    if (!pinned.value || !paintVersion.value) return null
+    const { opKey, node } = pinned.value
+    const painted = paintedOperators.get(opKey)
+    const item = painted?.summary.values.find((value) => value.node === node)
+    if (!painted || !item) return null
+
+    const { slot, operator } = painted
+    const ordinal = planOrdinalText(slot.label)
+    const plan = item.ran ? operator.byNode.get(node) : null
+    const rows: Array<[string, string]> = plan
+      ? [
+          [formatMetricName('elapsed_compute'), formatTimeValue(item.value ?? 0)],
+          [formatMetricName('output_rows'), formatNumber(item.rows ?? 0)],
+          ...Object.entries(plan.metrics ?? {})
+            .filter(([key, value]) => typeof value === 'number' && !FIXED_EXPLAIN_METRICS.includes(key))
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, value]): [string, string] => [formatMetricName(key), formatMetricValue(key, value)]),
+        ]
+      : []
+    const title = `${t('explain.nodeN', { n: node })} · ${operator.name}`
+    const context = [`${t('explain.stage')} ${props.stageIndex}`, `${slot.name}${ordinal ? ` ${ordinal}` : ''}`]
+      .concat(slot.label.param ? [slot.label.param] : [])
+      .join(' · ')
+    const text = [
+      title,
+      context,
+      ...(plan ? rows.map(([label, value]) => `${label}: ${value}`) : [t('explain.notRunOnNode')]),
+      ...(item.param ? [`Param: ${item.param}`] : []),
+    ].join('\n')
+    return { title, context, ran: Boolean(plan), rows, param: item.param, text }
+  })
+
+  function handleClick(event: MouseEvent) {
+    const segment = segmentAt(event)
+    const position = panelPosition(event)
+    pinned.value =
+      segment && position ? { opKey: segment.dataset.op ?? '', node: Number(segment.dataset.node), ...position } : null
+  }
+
+  function closePinned() {
+    pinned.value = null
+  }
+
+  async function copyPinned() {
+    if (!pinnedDetail.value) return
+    try {
+      await navigator.clipboard.writeText(pinnedDetail.value.text)
+      Message.success(t('dashboard.copied'))
+    } catch {
+      Message.error(t('metrics.copyFailed'))
+    }
+  }
+
+  const handleKeydown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') closePinned()
+  }
+  watch(pinned, (value) => {
+    if (value) window.addEventListener('keydown', handleKeydown)
+    else window.removeEventListener('keydown', handleKeydown)
+  })
 
   // The zoom SVG is created once and kept across live updates (re-creating it flickers and breaks a pan in
   // progress). Layout: svg > g.zoom-root (zoom transform) > g.tree-content (replaced on every paint).
@@ -228,7 +331,7 @@
     if (svg.empty()) {
       svg = d3.select(treeContainer.value).append('svg').attr('class', `explain-svg ${componentId.value}`)
       zoomRoot = svg.append('g').attr('class', `zoom-root ${componentId.value}`)
-      svg.on('mousemove.tooltip', handlePointerMove).on('mouseleave.tooltip', hideTooltip)
+      svg.on('mousemove.tooltip', handlePointerMove).on('mouseleave.tooltip', hideTooltip).on('click.pin', handleClick)
       emit('svgCreated', { svg })
     }
 
@@ -290,7 +393,7 @@
     const stageMax = stageMaxDuration.value
     const cards = new Map<string, CardEntry>()
     const headers = new Map<string, CardEntry>()
-    const summaries = new Map<string, { operator: AlignedOperatorTree; summary: OperatorSummary }>()
+    const summaries = new Map<string, PaintedOperator>()
     const pending: Promise<void>[] = []
     const measure = createMeasureContainer()
 
@@ -304,7 +407,7 @@
       }
       d3.hierarchy(tree, (operator) => operator.children).each(({ data: operator }) => {
         const summary = summarizeOperator(operator.byNode, { nodes, stageMax })
-        summaries.set(operator.key, { operator, summary })
+        summaries.set(operator.key, { slot, operator, summary })
         const vnode = h(PlanCard, {
           operator,
           summary,
@@ -411,6 +514,7 @@
 
     paintedOperators.clear()
     summaries.forEach((value, key) => paintedOperators.set(key, value))
+    paintVersion.value += 1
     tooltip.value = null
     emit('layoutUpdated', `${paintedStructureKey}@${rows}`)
   }
@@ -443,6 +547,7 @@
   onBeforeUnmount(() => {
     renderGeneration += 1
     resizeObserver.disconnect()
+    window.removeEventListener('keydown', handleKeydown)
     paintedBlocks = []
     measureContainers.forEach(removeMeasureContainer)
   })
@@ -483,6 +588,74 @@
 
     .strip-tooltip-line.title {
       font-weight: 600;
+    }
+
+    .strip-tooltip-hint {
+      margin-top: 4px;
+      color: var(--third-font-color);
+    }
+
+    &.pinned {
+      z-index: 21;
+      width: 360px;
+      max-width: none;
+      padding: 4px 4px 8px 8px;
+      pointer-events: auto;
+      user-select: text;
+      cursor: auto;
+      word-break: normal;
+    }
+
+    .pinned-header {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+
+      .title {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+
+    .pinned-body {
+      max-height: 320px;
+      padding-right: 4px;
+      overflow: auto;
+    }
+
+    .pinned-context {
+      margin-bottom: 4px;
+      color: var(--third-font-color);
+      word-break: break-all;
+    }
+
+    .pinned-metrics {
+      width: 100%;
+      border-collapse: collapse;
+
+      td {
+        padding: 1px 0;
+        vertical-align: baseline;
+      }
+
+      .pinned-label {
+        padding-right: 12px;
+        color: var(--third-font-color);
+      }
+
+      .pinned-value {
+        text-align: right;
+        white-space: nowrap;
+      }
+    }
+
+    .pinned-param {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border-color);
+      color: var(--small-font-color);
+      word-break: break-all;
+      white-space: pre-wrap;
     }
   }
 
