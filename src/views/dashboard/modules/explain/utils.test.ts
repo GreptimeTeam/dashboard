@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   alignStagePlans,
   getSlotOperators,
+  getSlotTree,
   groupNodeParams,
   parseStagePlan,
   planOrdinalText,
+  slotHasShapeDiff,
+  summarizeOperator,
   type StageRow,
 } from './utils'
 
@@ -234,6 +237,140 @@ describe('getSlotOperators', () => {
     expect(new Set(rows.map((item) => item.key)).size).toBe(rows.length)
     expect([...rows[1].byNode.keys()]).toEqual([0])
     expect([...rows[2].byNode.keys()]).toEqual([1])
+  })
+})
+
+describe('getSlotTree', () => {
+  it('has the same operators and keys as the table rows, nested', () => {
+    const { slots } = alignStagePlans([row(1, 0, scanPlan('a', 1)), row(1, 1, scanPlan('a', 2))])
+    const tree = getSlotTree(slots[0])
+    const flat: string[] = []
+    const walk = (node: any) => {
+      flat.push(node.key)
+      node.children.forEach(walk)
+    }
+    walk(tree)
+
+    expect(flat).toEqual(getSlotOperators(slots[0]).map((item) => item.key))
+    expect(tree.children[0].children[0].name).toBe('UnorderedScan')
+    expect(slotHasShapeDiff(tree)).toBe(false)
+  })
+
+  it('flags operators that only some nodes ran', () => {
+    const base = scanPlan('a', 10)
+    const extra = op('FilterExec', 'a', 11, [
+      op('CooperativeExec', '', 0, [op('UnorderedScan', 'r', 11)]),
+      op('ProjectionExec', '', 11),
+    ])
+    const { slots } = alignStagePlans([row(1, 0, base), row(1, 1, extra)])
+    const tree = getSlotTree(slots[0])
+
+    expect(tree.shapeDiff).toBe(false)
+    expect(tree.children.map((child) => [child.name, child.shapeDiff])).toEqual([
+      ['CooperativeExec', false],
+      ['ProjectionExec', true],
+    ])
+    expect(slotHasShapeDiff(tree)).toBe(true)
+  })
+})
+
+describe('summarizeOperator', () => {
+  const byNode = (values: Array<[number, number]>) =>
+    new Map<number, any>(
+      values.map(([node, ns]) => [node, { elapsed_compute: ns, output_rows: node + 1, param: `r${node}` }])
+    )
+
+  it('gives max, median and the slowest node, with values in node order', () => {
+    const summary = summarizeOperator(
+      byNode([
+        [2, 300],
+        [0, 1000],
+        [1, 200],
+      ]),
+      { nodes: [2, 0, 1] }
+    )
+
+    expect(summary.values.map((item) => item.node)).toEqual([0, 1, 2])
+    expect(summary.max).toBe(1000)
+    expect(summary.median).toBe(300)
+    expect(summary.hotNode).toBe(0)
+    expect(summary.rowsTotal).toBe(6)
+    expect(summary.values[0].param).toBe('r0')
+  })
+
+  it('takes the middle two for the median of an even count', () => {
+    const summary = summarizeOperator(
+      byNode([
+        [0, 100],
+        [1, 200],
+        [2, 300],
+        [3, 1000],
+      ]),
+      { nodes: [0, 1, 2, 3] }
+    )
+    expect(summary.median).toBe(250)
+  })
+
+  it('only uses the requested nodes, and leaves nodes without the operator empty', () => {
+    const summary = summarizeOperator(
+      byNode([
+        [0, 1000],
+        [1, 200],
+      ]),
+      { nodes: [1, 5] }
+    )
+
+    expect(summary.values).toEqual([
+      { node: 1, ran: true, value: 200, rows: 2, param: 'r1' },
+      { node: 5, ran: false, value: null, rows: null, param: '' },
+    ])
+    expect(summary.max).toBe(200)
+    // One reported value: nothing to compare it with.
+    expect(summary.hotNode).toBeNull()
+  })
+
+  it('reads other metrics from `metrics` and skips nodes that do not report them', () => {
+    const nodes = new Map<number, any>([
+      [0, { elapsed_compute: 1, metrics: { mem_used: 50 } }],
+      [1, { elapsed_compute: 1, metrics: {} }],
+    ])
+    const summary = summarizeOperator(nodes, { nodes: [0, 1], metric: 'mem_used' })
+
+    expect(summary.values.map((item) => item.value)).toEqual([50, null])
+    expect(summary.max).toBe(50)
+  })
+
+  it('calls an operator flat when it is tiny for the stage or even across nodes', () => {
+    const tiny = summarizeOperator(
+      byNode([
+        [0, 10],
+        [1, 11],
+      ]),
+      { nodes: [0, 1], stageMax: 1_000_000 }
+    )
+    expect(tiny.flat).toBe(true)
+    expect(tiny.hotNode).toBeNull()
+
+    const even = summarizeOperator(
+      byNode([
+        [0, 1000],
+        [1, 1050],
+        [2, 990],
+      ]),
+      { nodes: [0, 1, 2], stageMax: 1050 }
+    )
+    expect(even.flat).toBe(true)
+
+    const skewed = summarizeOperator(
+      byNode([
+        [0, 5000],
+        [1, 1000],
+        [2, 990],
+      ]),
+      { nodes: [0, 1, 2], stageMax: 5000 }
+    )
+    expect(skewed.flat).toBe(false)
+    expect(skewed.hotNode).toBe(0)
   })
 })
 

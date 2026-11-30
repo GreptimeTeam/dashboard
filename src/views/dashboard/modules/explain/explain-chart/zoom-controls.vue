@@ -84,20 +84,25 @@
     ;(svg.transition().duration(300) as any).call(zoomListener.scaleBy, 1 / 1.3) // eslint-disable-line @typescript-eslint/no-explicit-any
   }
 
+  // Fit the drawing's width (never zooming in past 1), centred when it is narrower than the view, top aligned.
+  // The height is not fitted: a long plan would shrink to unreadable cards, so it is panned instead.
+  function fitTransform(): d3.ZoomTransform {
+    const container = props.treeContainer
+    const zoomRoot = container ? (d3.select(container).select('svg > g.zoom-root').node() as SVGGElement | null) : null
+    const box = zoomRoot?.getBBox()
+    if (!container || !box || !box.width) return d3.zoomIdentity
+    const width = container.clientWidth || 800
+    const k = Math.max(minScale, Math.min(1, (width - 40) / box.width))
+    const left = Math.max(20, (width - box.width * k) / 2)
+    return d3.zoomIdentity.translate(left - box.x * k, 20 - box.y * k).scale(k)
+  }
+
   function handleResetZoom() {
     const svg = getSvg()
     if (!svg) return
-    // Reset to the same initial transform used in applyZoom (centered)
-    const initial = d3.zoomIdentity.translate(0, 0).scale(1.0)
-    ;(svg as any).call(zoomListener.transform, initial) // eslint-disable-line @typescript-eslint/no-explicit-any
-    lastTransform.value = initial
-  }
-
-  // Scroll to a specific transform (used for node tree navigation)
-  function scrollToTransform(transform: d3.ZoomTransform) {
-    const svg = getSvg()
-    if (!svg) return
-    ;(svg.transition().duration(500) as any).call(zoomListener.transform, transform) // eslint-disable-line @typescript-eslint/no-explicit-any
+    const transform = fitTransform()
+    ;(svg as any).call(zoomListener.transform, transform) // eslint-disable-line @typescript-eslint/no-explicit-any
+    lastTransform.value = transform
   }
 
   // Handle window resize - reset zoom to fit new dimensions
@@ -123,6 +128,5 @@
     getLastTransform: () => lastTransform.value,
     getZoomListener: () => zoomListener,
     handleResetZoom,
-    scrollToTransform,
   })
 </script>
