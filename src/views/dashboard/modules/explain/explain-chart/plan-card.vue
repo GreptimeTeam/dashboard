@@ -2,7 +2,10 @@
 .plan-card(:id="cardId")
   .plan-header
     span.plan-name {{ operatorName }}
-    span.plan-coverage(v-if="operator.shapeDiff" :title="coverageTitle") {{ operator.byNode.size }}/{{ slotNodeCount }}
+    template(v-if="root")
+      span.plan-ordinal(v-if="root.ordinal" :title="root.ambiguous ? t('explain.planAmbiguous') : ''") {{ root.ordinal }}
+      span.plan-coverage(v-if="root.coverage < root.total") {{ root.coverage }}/{{ root.total }} {{ t('explain.nodes') }}
+    span.plan-coverage(v-else-if="operator.shapeDiff" :title="coverageTitle") {{ operator.byNode.size }}/{{ slotNodeCount }}
   .key-metrics
     .key-line
       span.key-duration {{ durationText }}
@@ -66,6 +69,8 @@
     selectedMetric: string
     metricsExpanded: boolean
     stageIndex: number
+    // Set on a plan's root card: what tells the plan apart, as on the table's root row.
+    root?: { ordinal: string; ambiguous: boolean; coverage: number; total: number } | null
   }>()
 
   const { t } = i18n.global

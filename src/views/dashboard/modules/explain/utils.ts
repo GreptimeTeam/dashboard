@@ -1,5 +1,5 @@
 export const CARD_DIMENSIONS = {
-  width: 200,
+  width: 260,
   minHeight: 40,
   progressBarHeight: 30,
   singleMetricHeight: 20,

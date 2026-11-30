@@ -182,19 +182,11 @@
     })
   }
 
-  // Header above a plan tree: plan number, the root param that tells it apart, and correctness notes.
+  // Header above a plan tree, for what its root card does not show: the root param that tells the plan apart
+  // and the shape note. The name, number and coverage are on the root card, as on the table's root row.
   function slotHeaderVNode(slot: StagePlanSlot, tree: AlignedOperatorTree): VNode {
-    const total = alignment.value.nodeIds.length
-    const ordinal = planOrdinalText(slot.label)
     return h('div', { class: 'slot-header' }, [
-      h('span', { class: 'slot-name' }, slot.name || t('explain.unknownOperation')),
-      ordinal
-        ? h('span', { class: 'slot-ordinal', title: slot.label.ambiguous ? t('explain.planAmbiguous') : '' }, ordinal)
-        : null,
       slot.label.param ? h('span', { class: 'slot-param', title: slot.label.param }, slot.label.param) : null,
-      slot.byNode.size < total
-        ? h('span', { class: 'slot-coverage' }, `${slot.byNode.size}/${total} ${t('explain.nodes')}`)
-        : null,
       slotHasShapeDiff(tree)
         ? h('span', { class: 'slot-shape', title: t('explain.shapeDiffersHint') }, t('explain.shapeDiffers'))
         : null,
@@ -202,10 +194,14 @@
   }
 
   const slotNeedsHeader = (slot: StagePlanSlot, tree: AlignedOperatorTree) =>
-    slotTrees.value.length > 1 ||
-    slot.label.ambiguous ||
-    slot.byNode.size < alignment.value.nodeIds.length ||
-    slotHasShapeDiff(tree)
+    Boolean(slot.label.param) || slotHasShapeDiff(tree)
+
+  const rootLabel = (slot: StagePlanSlot) => ({
+    ordinal: planOrdinalText(slot.label),
+    ambiguous: slot.label.ambiguous,
+    coverage: slot.byNode.size,
+    total: alignment.value.nodeIds.length,
+  })
 
   // Tooltip of a strip segment: the node's exact values. Read from the last paint by `data-op` / `data-node`.
   const tooltip = ref<{ left: number; top: number; lines: string[] } | null>(null)
@@ -225,7 +221,6 @@
     if (metric && !FIXED_EXPLAIN_METRICS.includes(metric) && typeof plan?.metrics?.[metric] === 'number') {
       lines.push(`${formatMetricName(metric)}: ${formatMetricValue(metric, plan.metrics[metric])}`)
     }
-    if (item.param) lines.push(item.param.length > 200 ? `${item.param.slice(0, 200)}…` : item.param)
     return lines
   }
 
@@ -238,7 +233,7 @@
     if (!container) return null
     const rect = container.getBoundingClientRect()
     return {
-      left: Math.max(0, Math.min(event.clientX - rect.left + 12, rect.width - 380)),
+      left: Math.max(0, Math.min(event.clientX - rect.left + 12, rect.width - 440)),
       top: Math.max(0, Math.min(event.clientY - rect.top + 12, rect.height - 160)),
     }
   }
@@ -343,7 +338,13 @@
   }
 
   type CardEntry = { size: [number, number]; html: string }
-  type SlotBlock = { group: d3.Selection<SVGGElement, unknown, null, undefined>; width: number; height: number }
+  type SlotBlock = {
+    group: d3.Selection<SVGGElement, unknown, null, undefined>
+    width: number
+    height: number
+    // Space taken by the slot header above the tree (0 without one).
+    headerHeight: number
+  }
 
   // Slot blocks of the last paint, so a width change only moves them instead of repainting the cards.
   let paintedBlocks: SlotBlock[] = []
@@ -352,26 +353,35 @@
 
   const availableWidth = () => Math.max(0, (treeContainer.value?.clientWidth || 800) - 2 * VIEW_MARGIN)
 
-  // Place the blocks left to right, top aligned, starting a new row when the next one does not fit at scale 1.
+  // Place the blocks left to right, starting a new row when the next one does not fit at scale 1. The trees of a
+  // row start at the same height, so a plan without a header is moved down by its neighbours' header.
   // Returns the number of blocks per row, which is part of the layout key: a new arrangement refits the view.
   function packSlots(blocks: SlotBlock[], width: number): string {
-    const rows: number[] = []
+    const rows: SlotBlock[][] = []
     let x = 0
-    let y = 0
-    let rowHeight = 0
     blocks.forEach((block) => {
       if (!rows.length || (x > 0 && x + block.width > width)) {
-        if (rows.length) y += rowHeight + SLOT_GAP_Y
+        rows.push([])
         x = 0
-        rowHeight = 0
-        rows.push(0)
       }
-      rows[rows.length - 1] += 1
-      block.group.attr('transform', `translate(${x}, ${y})`)
+      rows[rows.length - 1].push(block)
       x += block.width + SLOT_GAP_X
-      rowHeight = Math.max(rowHeight, block.height)
     })
-    return rows.join(',')
+
+    let y = 0
+    rows.forEach((row) => {
+      const headerHeight = Math.max(...row.map((block) => block.headerHeight))
+      let left = 0
+      let rowHeight = 0
+      row.forEach((block) => {
+        const shift = headerHeight - block.headerHeight
+        block.group.attr('transform', `translate(${left}, ${y + shift})`)
+        left += block.width + SLOT_GAP_X
+        rowHeight = Math.max(rowHeight, shift + block.height)
+      })
+      y += rowHeight + SLOT_GAP_Y
+    })
+    return rows.map((row) => row.length).join(',')
   }
 
   async function redrawTree() {
@@ -418,6 +428,7 @@
           selectedMetric: props.selectedMetric,
           metricsExpanded: props.metricsExpanded,
           stageIndex: props.stageIndex,
+          root: operator.path === '' ? rootLabel(slot) : null,
         })
         pending.push(
           renderInBackground(vnode, measure).then((entry) => {
@@ -504,7 +515,7 @@
         .attr('height', (node) => cardSize(node.data)[1] + 10)
         .html((node) => cards.get(node.data.key)?.html ?? '')
 
-      return { group, width: Math.max(treeWidth, headerWidth), height: top + maxY }
+      return { group, width: Math.max(treeWidth, headerWidth), height: top + maxY, headerHeight: top }
     })
 
     paintedBlocks = blocks
@@ -574,15 +585,15 @@
   .strip-tooltip {
     position: absolute;
     z-index: 20;
-    max-width: 360px;
+    max-width: 420px;
     padding: 6px 8px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--gpt-radius-sm);
-    background: var(--card-bg-color);
-    box-shadow: 0 2px 8px var(--box-shadow-color);
+    border: 1px solid var(--gpt-border-default);
+    border-radius: var(--gpt-radius-md);
+    background: var(--gpt-bg-panel);
+    box-shadow: var(--gpt-shadow-sm);
     font-family: var(--font-mono);
-    font-size: var(--gpt-font-sm);
-    color: var(--main-font-color);
+    font-size: var(--gpt-font-base);
+    color: var(--gpt-text-primary);
     pointer-events: none;
     word-break: break-all;
 
@@ -592,12 +603,12 @@
 
     .strip-tooltip-hint {
       margin-top: 4px;
-      color: var(--third-font-color);
+      color: var(--gpt-text-muted);
     }
 
     &.pinned {
       z-index: 21;
-      width: 360px;
+      width: 420px;
       max-width: none;
       padding: 4px 4px 8px 8px;
       pointer-events: auto;
@@ -625,7 +636,7 @@
 
     .pinned-context {
       margin-bottom: 4px;
-      color: var(--third-font-color);
+      color: var(--gpt-text-muted);
       word-break: break-all;
     }
 
@@ -640,7 +651,7 @@
 
       .pinned-label {
         padding-right: 12px;
-        color: var(--third-font-color);
+        color: var(--gpt-text-muted);
       }
 
       .pinned-value {
@@ -652,16 +663,16 @@
     .pinned-param {
       margin-top: 6px;
       padding-top: 6px;
-      border-top: 1px dashed var(--border-color);
-      color: var(--small-font-color);
+      border-top: 1px dashed var(--gpt-border-default);
+      color: var(--gpt-text-secondary);
       word-break: break-all;
       white-space: pre-wrap;
     }
   }
 
   :deep(.link) {
-    stroke: var(--border-color);
-    stroke-width: 2px;
+    stroke: var(--gpt-border-strong);
+    stroke-width: 1px;
     pointer-events: none;
   }
 

@@ -82,7 +82,6 @@
     border: 1px solid var(--gpt-border-default);
     border-radius: var(--gpt-radius-md);
     background: var(--gpt-bg-panel);
-    box-shadow: var(--gpt-shadow-sm);
 
     .chart-main {
       flex: 1;
@@ -148,10 +147,11 @@
       position: absolute;
       bottom: 10px;
       right: 10px;
-      background-color: var(--card-bg-color);
-      border-radius: var(--gpt-radius-sm);
+      background-color: var(--gpt-bg-panel);
+      border: 1px solid var(--gpt-border-default);
+      border-radius: var(--gpt-radius-md);
       padding: 4px;
-      box-shadow: 0 2px 5px var(--box-shadow-color);
+      box-shadow: var(--gpt-shadow-sm);
       z-index: 10;
       display: flex;
       gap: 4px;
@@ -166,25 +166,16 @@
     gap: 8px;
     max-width: 640px;
     padding: 2px 0;
-    font-size: var(--gpt-font-md);
-    color: var(--main-font-color);
+    font-size: var(--gpt-font-base);
+    color: var(--gpt-text-primary);
     white-space: nowrap;
-
-    .slot-name {
-      font-weight: 600;
-    }
-
-    .slot-ordinal,
-    .slot-coverage {
-      color: var(--third-font-color);
-    }
 
     .slot-param {
       min-width: 0;
       max-width: 420px;
       overflow: hidden;
       text-overflow: ellipsis;
-      color: var(--small-font-color);
+      color: var(--gpt-text-secondary);
       font-family: var(--font-mono);
       font-size: var(--gpt-font-sm);
     }
@@ -196,13 +187,12 @@
 
   .plan-card {
     width: auto;
-    min-width: 200px;
-    max-width: 320px;
-    background-color: var(--card-bg-color);
-    border: 1px solid var(--border-color);
+    min-width: 260px;
+    max-width: 400px;
+    background-color: var(--gpt-bg-panel);
+    border: 1px solid var(--gpt-border-strong);
     border-radius: var(--gpt-radius-sm);
-    padding: 8px;
-    box-shadow: 0 2px 5px var(--box-shadow-color);
+    padding: 10px 12px;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -210,19 +200,24 @@
     .plan-header {
       display: flex;
       align-items: baseline;
-      justify-content: space-between;
       gap: 8px;
       min-width: 0;
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
 
     .plan-name {
-      font-weight: bold;
-      color: var(--main-font-color);
-      font-size: var(--gpt-font-md);
+      font-weight: 600;
+      color: var(--gpt-text-primary);
+      font-size: var(--gpt-font-base);
+    }
+
+    .plan-ordinal {
+      color: var(--gpt-text-muted);
+      font-size: var(--gpt-font-base);
     }
 
     .plan-coverage {
+      margin-left: auto;
       color: var(--warning-color);
       font-size: var(--gpt-font-sm);
       white-space: nowrap;
@@ -237,15 +232,15 @@
 
     .key-duration {
       font-family: var(--font-mono);
-      font-size: var(--gpt-font-md);
+      font-size: var(--gpt-font-base);
       font-weight: 600;
-      color: var(--main-font-color);
+      color: var(--gpt-text-primary);
     }
 
     .key-median {
       font-family: var(--font-mono);
       font-size: var(--gpt-font-sm);
-      color: var(--third-font-color);
+      color: var(--gpt-text-muted);
     }
 
     .hot-node {
@@ -259,17 +254,17 @@
     }
 
     .key-rows {
-      margin-top: 2px;
+      margin-top: 4px;
       font-family: var(--font-mono);
       font-size: var(--gpt-font-sm);
-      color: var(--third-font-color);
+      color: var(--gpt-text-muted);
       white-space: nowrap;
     }
 
     .key-metrics-bar {
-      height: 3px;
-      margin-top: 4px;
-      background-color: var(--grey-bg-color);
+      height: 6px;
+      margin-top: 6px;
+      background-color: var(--gpt-table-head-bg);
       border-radius: 2px;
       overflow: hidden;
     }
@@ -282,24 +277,24 @@
     .node-strip {
       display: flex;
       align-items: flex-end;
-      gap: 1px;
-      height: 18px;
-      margin-top: 4px;
+      gap: 2px;
+      height: 32px;
+      margin-top: 6px;
     }
 
     .strip-seg {
       position: relative;
       flex: 1 1 0;
-      min-width: 2px;
+      min-width: 3px;
       height: 100%;
       display: flex;
       align-items: flex-end;
-      background-color: var(--grey-bg-color);
+      background-color: var(--gpt-table-head-bg);
       cursor: default;
 
       &.missing {
         background: transparent;
-        border: 1px dashed var(--border-color);
+        border: 1px dashed var(--gpt-border-default);
       }
     }
 
@@ -313,11 +308,11 @@
     }
 
     .plan-metrics {
-      margin-top: 6px;
-      padding-top: 6px;
-      border-top: 1px dashed var(--border-color);
-      font-size: var(--gpt-font-sm);
-      color: var(--small-font-color);
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--gpt-border-default);
+      font-size: var(--gpt-font-base);
+      color: var(--gpt-text-secondary);
     }
 
     .metric-table {
@@ -326,7 +321,7 @@
 
       th,
       td {
-        padding: 1px 0 1px 10px;
+        padding: 2px 0 2px 12px;
         vertical-align: baseline;
       }
 
@@ -338,18 +333,18 @@
       th {
         font-weight: 400;
         text-align: right;
-        color: var(--third-font-color);
+        color: var(--gpt-text-muted);
       }
     }
 
     .metric-key {
-      color: var(--third-font-color);
+      color: var(--gpt-text-muted);
     }
 
     .metric-value {
       text-align: right;
       font-family: var(--font-mono);
-      color: var(--main-font-color);
+      color: var(--gpt-text-primary);
       white-space: nowrap;
     }
   }
