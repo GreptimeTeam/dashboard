@@ -92,10 +92,10 @@
 
   const rowsText = computed(() => formatNumber(props.summary.rowsTotal))
 
-  // Height: relative to this operator's slowest node, so skew shows even on a cheap operator (flat ones are
-  // drawn level). Opacity: relative to the whole stage, so a cheap operator stays pale. Red marks the slowest node.
+  // Height: relative to this operator's slowest node, so skew shows even on a cheap operator. Opacity: relative
+  // to the whole stage, so a cheap operator stays pale. Red marks the slowest node, only when it is not noise.
   const segmentStyle = (value: number) => {
-    const height = props.summary.flat ? 35 : Math.max(8, percentOf(value, props.summary.max))
+    const height = Math.max(8, percentOf(value, props.summary.max))
     const opacity = 0.35 + 0.65 * (percentOf(value, props.stageMaxDuration) / 100)
     return { height: `${height}%`, opacity }
   }

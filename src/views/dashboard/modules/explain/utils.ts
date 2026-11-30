@@ -383,7 +383,7 @@ export interface OperatorSummary {
   // Node with the largest value; null when there is nothing to single out (see `flat`).
   hotNode: number | null
   rowsTotal: number
-  // Too small or too even to call one node slow: no hot node, and the strip is drawn flat.
+  // Too small or too even to call one node slow: no hot node.
   flat: boolean
 }
 
