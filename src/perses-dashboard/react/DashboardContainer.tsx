@@ -40,6 +40,54 @@ function TimeZoneParamSync({ timeZone }: { timeZone: string }) {
   return null
 }
 
+/** Drops absolute time ranges (`{ start, end }`) from a query key, so refreshes map to the same panel identity. */
+function stripTimeRangeFromKey(queryKey: readonly unknown[]): string {
+  return JSON.stringify(
+    queryKey.map((part) =>
+      part && typeof part === 'object' && !Array.isArray(part) && 'start' in part && 'end' in part ? null : part
+    )
+  )
+}
+
+/**
+ * Panel data queries (`['query', ...]`) include the absolute time range in their key, so each auto/manual refresh
+ * is a brand-new query without data, and the panel falls back to its loading skeleton (canvas torn down).
+ *
+ * react-query v5 cannot fix this with `placeholderData: keepPreviousData` here: `useQueries` matches observers by
+ * query hash, so a new key gets a fresh observer that has no previous data to keep. We therefore remember the last
+ * successful data per panel identity (the key minus its time range) and use it as the placeholder while the
+ * refreshed query loads. Scoped to the `query` prefix so variables and annotations are unaffected.
+ */
+function createDashboardQueryClient(): QueryClient {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: {
+        refetchOnWindowFocus: false,
+        retry: 0,
+      },
+    },
+  })
+
+  const lastSuccessData = new Map<string, unknown>()
+  client.getQueryCache().subscribe((event) => {
+    if (event.type === 'updated' && event.action.type === 'success' && event.query.queryKey[0] === 'query') {
+      lastSuccessData.set(stripTimeRangeFromKey(event.query.queryKey), event.query.state.data)
+    }
+  })
+
+  const defaultQueryOptions = client.defaultQueryOptions.bind(client)
+  client.defaultQueryOptions = (options) => {
+    const defaulted = defaultQueryOptions(options)
+    if (defaulted.queryKey?.[0] === 'query' && defaulted.placeholderData === undefined) {
+      const identity = stripTimeRangeFromKey(defaulted.queryKey)
+      defaulted.placeholderData = (() => lastSuccessData.get(identity)) as any
+    }
+    return defaulted
+  }
+
+  return client
+}
+
 interface DashboardProps {
   dashboardEditable?: boolean
   controlEditableBodyClass?: boolean
@@ -549,16 +597,7 @@ export default function Dashboard(props: DashboardProps = {}) {
     },
   } as any)
 
-  const queryClient = React.useRef(
-    new QueryClient({
-      defaultOptions: {
-        queries: {
-          refetchOnWindowFocus: false,
-          retry: 0,
-        },
-      },
-    })
-  ).current
+  const [queryClient] = React.useState(createDashboardQueryClient)
 
   const save = React.useCallback(
     async (dashboardJSON: DashboardResource | EphemeralDashboardResource): Promise<boolean> => {
