@@ -16,11 +16,13 @@ import type { DashboardToolbarLabels } from './DashboardTitleToolbar'
 import { useWorkbenchContext } from './WorkbenchProvider'
 import { SnapshotDashboardShell, getSnapshotViewRemountKey } from './SnapshotViewDashboard'
 import { isSnapshotDashboard } from '../snapshot/isSnapshotDashboard'
+import { isSnapshotDashboardContent } from '../snapshot/isSnapshotDashboardContent'
 import DASHBOARD_TOKENS from './Dashboard.styles'
 import getPersesDashboardLayoutStyles, { getPersesDashboardComponents } from './theme/persesDashboardTheme'
 import { getGptTablePalette, getPersesTableComponents, getPersesTableGlobalStyles } from './theme/persesTableTheme'
 import { ensureTraceTableLinks } from '../traceLink'
 import { toIanaTimezone } from '../../utils/timezone'
+import dashboardPlaceholderIdentity from './dashboard-placeholder-identity'
 
 /**
  * ViewDashboard wraps panels in its own TimeZoneProvider fed by the `?tz=` query param
@@ -40,26 +42,15 @@ function TimeZoneParamSync({ timeZone }: { timeZone: string }) {
   return null
 }
 
-/** Drops absolute time ranges (`{ start, end }`) from a query key, so refreshes map to the same panel identity. */
-function stripTimeRangeFromKey(queryKey: readonly unknown[]): string {
-  return JSON.stringify(
-    queryKey.map((part) =>
-      part && typeof part === 'object' && !Array.isArray(part) && 'start' in part && 'end' in part ? null : part
-    )
-  )
+const PLACEHOLDER_PREFIXES = new Set(['query', 'variable'])
+
+function usesDashboardPlaceholder(queryKey: readonly unknown[] | undefined): boolean {
+  const prefix = queryKey?.[0]
+  return typeof prefix === 'string' && PLACEHOLDER_PREFIXES.has(prefix)
 }
 
-/**
- * Panel data queries (`['query', ...]`) include the absolute time range in their key, so each auto/manual refresh
- * is a brand-new query without data, and the panel falls back to its loading skeleton (canvas torn down).
- *
- * react-query v5 cannot fix this with `placeholderData: keepPreviousData` here: `useQueries` matches observers by
- * query hash, so a new key gets a fresh observer that has no previous data to keep. We therefore remember the last
- * successful data per panel identity (the key minus its time range) and use it as the placeholder while the
- * refreshed query loads. Scoped to the `query` prefix so variables and annotations are unaffected.
- */
-function createDashboardQueryClient(): QueryClient {
-  const client = new QueryClient({
+function createBaseQueryClient(): QueryClient {
+  return new QueryClient({
     defaultOptions: {
       queries: {
         refetchOnWindowFocus: false,
@@ -67,19 +58,31 @@ function createDashboardQueryClient(): QueryClient {
       },
     },
   })
+}
+
+/**
+ * A refresh builds a new query key (time range, step, and expanded variable values), so react-query treats it as a
+ * query with no data and the panel draws a skeleton. `useQueries` also cannot use `keepPreviousData`: observers match
+ * by query hash, and a new key has no previous data.
+ *
+ * Remember the last success for the same query definition and show it until the new request returns. Time range and
+ * variable values are not part of that identity. Snapshot dashboards use the base client and do not keep this cache.
+ */
+function createDashboardQueryClient(): QueryClient {
+  const client = createBaseQueryClient()
 
   const lastSuccessData = new Map<string, unknown>()
   client.getQueryCache().subscribe((event) => {
-    if (event.type === 'updated' && event.action.type === 'success' && event.query.queryKey[0] === 'query') {
-      lastSuccessData.set(stripTimeRangeFromKey(event.query.queryKey), event.query.state.data)
+    if (event.type === 'updated' && event.action.type === 'success' && usesDashboardPlaceholder(event.query.queryKey)) {
+      lastSuccessData.set(dashboardPlaceholderIdentity(event.query.queryKey), event.query.state.data)
     }
   })
 
   const defaultQueryOptions = client.defaultQueryOptions.bind(client)
   client.defaultQueryOptions = (options) => {
     const defaulted = defaultQueryOptions(options)
-    if (defaulted.queryKey?.[0] === 'query' && defaulted.placeholderData === undefined) {
-      const identity = stripTimeRangeFromKey(defaulted.queryKey)
+    if (defaulted.queryKey && usesDashboardPlaceholder(defaulted.queryKey) && defaulted.placeholderData === undefined) {
+      const identity = dashboardPlaceholderIdentity(defaulted.queryKey)
       defaulted.placeholderData = (() => lastSuccessData.get(identity)) as any
     }
     return defaulted
@@ -597,7 +600,9 @@ export default function Dashboard(props: DashboardProps = {}) {
     },
   } as any)
 
-  const [queryClient] = React.useState(createDashboardQueryClient)
+  const [queryClient] = React.useState(() =>
+    isSnapshotDashboardContent(file.content) ? createBaseQueryClient() : createDashboardQueryClient()
+  )
 
   const save = React.useCallback(
     async (dashboardJSON: DashboardResource | EphemeralDashboardResource): Promise<boolean> => {
