@@ -1,4 +1,4 @@
-import type { InjectionKey, Ref } from 'vue'
+import { onScopeDispose, type InjectionKey, type Ref } from 'vue'
 import type { ResultType } from '@/store/modules/code-run/types'
 import type { Log } from '@/types/log'
 import useQueryCode from '@/hooks/query-code'
@@ -23,6 +23,13 @@ export interface QuerySessionState {
 const querySessionKey: InjectionKey<QuerySessionState> = Symbol.for(
   'greptime.query-session'
 ) as InjectionKey<QuerySessionState>
+
+/** Layout-level callers (e.g. query guide) sit outside provide/inject; use this instead. */
+let activeQuerySession: QuerySessionState | null = null
+
+export function getActiveQuerySession(): QuerySessionState | null {
+  return activeQuerySession
+}
 
 export function provideQuerySession(): QuerySessionState {
   const { refreshResult } = useQueryCode()
@@ -118,6 +125,13 @@ export function provideQuerySession(): QuerySessionState {
     registerExplainAbort,
     releaseExplainAbort,
   }
+
+  activeQuerySession = session
+  onScopeDispose(() => {
+    if (activeQuerySession === session) {
+      activeQuerySession = null
+    }
+  })
 
   provide(querySessionKey, session)
   return session
