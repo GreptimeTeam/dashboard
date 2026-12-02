@@ -296,7 +296,12 @@ export function getTourStep(id: TourStepId): TourStep {
   return step
 }
 
-/** Query payload keys that sync/run an example — omitted when only browsing a step. */
+/**
+ * Example fill/run keys — omitted when only browsing a step.
+ * SQL/PromQL Run calls shared query APIs from the guide; logs/traces Run puts
+ * `builderForm` back via `runTourBuilderExample`. `tourApply` / `queryId` stay
+ * stripped so stale deep links cannot re-trigger old watch-based runs.
+ */
 const TOUR_PAYLOAD_QUERY_KEYS = new Set(['sql', 'promql', 'builderForm', 'tourApply', 'queryId'])
 
 /** Browse-only query: keep page context (tab, timeLength, …), drop fill/run payloads. */

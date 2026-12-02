@@ -143,7 +143,7 @@ export function logsUrl(
     limit,
     tsColumn: { name: 'timestamp', data_type: 'TimestampNanosecond' },
   })
-  return `/dashboard/logs-query?editorType=builder&${timeQuery}&tourApply=1&builderForm=${form}`
+  return `/dashboard/logs-query?editorType=builder&${timeQuery}&builderForm=${form}`
 }
 
 export function tracesUrl(
@@ -163,7 +163,7 @@ export function tracesUrl(
     limit,
     tsColumn: { name: 'timestamp', data_type: 'TimestampNanosecond' },
   })
-  return `/dashboard/traces?editorType=builder&${timeQuery}&tourApply=1&builderForm=${form}`
+  return `/dashboard/traces?editorType=builder&${timeQuery}&builderForm=${form}`
 }
 
 export function metricsUrl(

@@ -183,9 +183,9 @@
   const route = useRoute()
   const { t } = useI18n()
   const isLogsQueryRoute = () => route.name === 'log-query'
-  // Guide step switching is browse-only. Preserve the normal page's initial auto query,
-  // but in guide mode wait for the guide's explicit "Run query" action (`tourApply`).
-  const shouldAutoExecuteInitialQuery = () => !isQueryGuideEnabled() || Boolean(route.query.tourApply)
+  // Default table auto-run only when guide is off and the URL is not already carrying a form.
+  // Guide Run / `builderForm` deep links use the builderForm watch below.
+  const shouldAutoExecuteInitialQuery = () => !isQueryGuideEnabled() && !route.query.builderForm
   const timeRange = useTimeRange()
   const { rangeTime, time, timeRangeValues } = timeRange
 
@@ -339,21 +339,21 @@
     })
   }
 
-  // Same-route tutorial click: form sync alone does not re-fire canExecuteInitialQuery.
+  // Hydrate + run whenever a builderForm deep link / guide Run lands (including first paint).
   watch(
-    () => [route.query.builderForm, route.query.tourApply] as const,
+    () => route.query.builderForm,
     (next, prev) => {
       if (!isLogsQueryRoute()) return
       if (isApplyingLocalUrlUpdate()) return
-      if (!prev) return
-      if (next[0] === prev[0] && next[1] === prev[1]) return
-      if (!next[0] && !next[1]) return
+      if (!next || next === prev) return
       initializeFromQuery()
       nextTick(() => {
         handleQuery()
       })
-    }
+    },
+    { immediate: true }
   )
+
   // Export modal state
   const exportModalVisible = ref(false)
   const exportSqlText = ref('')

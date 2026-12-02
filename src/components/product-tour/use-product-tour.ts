@@ -20,6 +20,7 @@ import {
   type TourExploreCaseId,
   type TourStepId,
 } from './tour-steps'
+import { runTourBuilderExample, runTourPromqlExample, runTourSqlExample } from './run-tour-example'
 
 export type TourState = 'not_started' | 'active' | 'dismissed'
 export type TourPanelLayout = 'docked' | 'drawer' | 'sheet'
@@ -137,8 +138,9 @@ export function useProductTour() {
   }
 
   /**
-   * Sync the active step’s example into the editor/form and execute it.
-   * Uses `tourApply` so same-route re-clicks still re-apply.
+   * Two-step Run: navigate to the step page, then call the shared query APIs
+   * from the guide (SQL/PromQL) or apply the builder URL (logs/traces).
+   * Pages do not register tour runners.
    */
   async function runExample() {
     const stepId = state.value.activeStepId
@@ -146,20 +148,33 @@ export function useProductTour() {
     const step = getTourStep(stepId)
     if (step.action || step.display === 'where' || !step.location) return
 
-    const query: Record<string, string> = {
-      ...step.location.query,
-      tourApply: `${stepId}-${Date.now()}`,
-    }
-    // Metrics only auto-executes when `queryId` changes.
-    if (step.id === 'promql') {
-      query.queryId = Math.random().toString(36).substring(2, 15)
+    setActiveStep(stepId)
+
+    if (stepId === 'logs' || stepId === 'traces') {
+      await runTourBuilderExample(step, route, router)
+      syncPanelAfterNavigation()
+      return
     }
 
     await router.replace({
       path: step.location.path,
-      query,
+      query: getTourBrowseQuery(step),
     })
     syncPanelAfterNavigation()
+    await nextTick()
+    await nextTick()
+
+    if ((stepId === 'sql' || stepId === 'tql') && step.code) {
+      await runTourSqlExample(step.code)
+      return
+    }
+
+    if (stepId === 'promql' && step.code) {
+      await runTourPromqlExample(step.code, {
+        timeLength: step.location.query.timeLength,
+        tab: step.location.query.tab,
+      })
+    }
   }
 
   function appendTourSqlToEditor(sql: string) {
@@ -190,8 +205,8 @@ export function useProductTour() {
   }
 
   /**
-   * SQL-only: fill the tour SQL into Table Query and call live Explain directly
-   * (no URL watch / tourApply). Manual trigger only.
+   * SQL-only: fill the tour SQL into Table Query and call live Explain directly.
+   * Manual trigger only (same sync-then-call shape as `runExample`).
    */
   async function runExplainExample() {
     const stepId = state.value.activeStepId

@@ -161,8 +161,9 @@
   const timeRangeSelectRef = ref()
   const route = useRoute()
   const isTraceQueryRoute = () => route.name === 'trace-query'
-  // Guide browsing must not execute a default query; `tourApply` marks the explicit Run.
-  const shouldAutoExecuteInitialQuery = () => !isQueryGuideEnabled() || Boolean(route.query.tourApply)
+  // Default table auto-run only when guide is off and the URL is not already carrying a form.
+  // Guide Run / `builderForm` deep links use the builderForm watch below.
+  const shouldAutoExecuteInitialQuery = () => !isQueryGuideEnabled() && !route.query.builderForm
   const allResults = ref([])
 
   function handleSqlInfoUpdate(sqlInfo) {
@@ -275,20 +276,19 @@
     initializeFromQuery()
   })
 
-  // Same-route tutorial click: re-apply form and run (initial-query watch won't re-fire).
+  // Hydrate + run whenever a builderForm deep link / guide Run lands (including first paint).
   watch(
-    () => [route.query.builderForm, route.query.tourApply] as const,
+    () => route.query.builderForm,
     (next, prev) => {
       if (!isTraceQueryRoute()) return
       if (isApplyingLocalUrlUpdate()) return
-      if (!prev) return
-      if (next[0] === prev[0] && next[1] === prev[1]) return
-      if (!next[0] && !next[1]) return
+      if (!next || next === prev) return
       initializeFromQuery()
       nextTick(() => {
         handleQuery()
       })
-    }
+    },
+    { immediate: true }
   )
 </script>
 
