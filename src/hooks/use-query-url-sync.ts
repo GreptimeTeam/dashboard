@@ -1,10 +1,10 @@
-import { nextTick } from 'vue'
+import { nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const useQueryUrlSync = ({ builderFormState, textEditorState, timeRange, editorType, urlParams = {} as any }) => {
   const route = useRoute()
   const router = useRouter()
-  /** True while `updateQueryParams` is writing; pages should ignore the echoed route watch. */
+  /** True while `updateQueryParams` is writing; ignore the echoed route watch. */
   let applyingLocalUrlUpdate = false
 
   function initializeFromQuery() {
@@ -42,7 +42,11 @@ const useQueryUrlSync = ({ builderFormState, textEditorState, timeRange, editorT
     if (queryBuilderForm) {
       try {
         const paramsObj = JSON.parse(decodeURIComponent(queryBuilderForm as string))
-        delete paramsObj.tsColumn
+        // Keep a named tsColumn from the URL so `generateSql` can add time filters before
+        // SQLBuilder finishes loading columns (it still overwrites with the schema column).
+        if (!paramsObj.tsColumn?.name) {
+          delete paramsObj.tsColumn
+        }
         Object.assign(builderFormState, paramsObj)
       } catch (error) {
         console.warn('Failed to parse builder form state from URL:', error)
@@ -86,6 +90,22 @@ const useQueryUrlSync = ({ builderFormState, textEditorState, timeRange, editorT
   function isApplyingLocalUrlUpdate() {
     return applyingLocalUrlUpdate
   }
+
+  // Product deep-link hydrate only (no auto-run). Callers decide when to execute.
+  watch(
+    () =>
+      [
+        route.query[urlParams.builderForm || 'builderForm'],
+        route.query[urlParams.timeLength || 'timeLength'],
+        route.query[urlParams.timeRange || 'timeRange'],
+        route.query[urlParams.editorType || 'editorType'],
+        route.query[urlParams.editorSql || 'editorSql'],
+      ] as const,
+    () => {
+      if (applyingLocalUrlUpdate) return
+      initializeFromQuery()
+    }
+  )
 
   return {
     initializeFromQuery,

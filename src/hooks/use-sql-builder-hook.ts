@@ -98,9 +98,9 @@ export function useSqlBuilderHook(options: SqlBuilderHookOptions) {
     const form = formState
     const conditions = form.conditions || []
 
-    // Use passed parameters or store values as fallbacks
+    // Prefer the form passed in (guide / tests can supply a complete snapshot).
     const effectiveTimeRanges = specialTimeRanges !== undefined ? specialTimeRanges : timeRangeValues.value
-    const effectiveTimestampColumn = builderFormState.tsColumn
+    const effectiveTimestampColumn = form.tsColumn || builderFormState.tsColumn
 
     // Process conditions
     const processedConditions = conditions

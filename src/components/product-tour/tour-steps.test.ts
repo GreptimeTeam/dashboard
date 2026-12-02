@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { decodeMaybeEncoded } from '@/utils/query-url'
 import enTour from '@/locale/en-US/tour'
 import zhTour from '@/locale/zh-CN/tour'
 import { MCP_SERVER_REPO_URL } from '@/utils/mcp-config'
 import {
   TOUR_EXPLORE_TIME_LENGTH,
   TOUR_LOGS_BUILDER_FORM,
-  TOUR_PROMQL_QUERY,
   TOUR_SQL_QUERY,
   TOUR_STEPS,
   TOUR_STEP_IDS,
@@ -84,18 +82,12 @@ describe('tour steps config', () => {
     })
   })
 
-  it('round-trips encoded query payloads', () => {
-    const sqlStep = getTourStep('sql')
-    const tqlStep = getTourStep('tql')
-    const promqlStep = getTourStep('promql')
+  it('round-trips the encoded builder payload', () => {
     const logsStep = getTourStep('logs')
     const tracesStep = getTourStep('traces')
 
-    expect(decodeMaybeEncoded(sqlStep.location.query.sql).trim()).toBe(TOUR_SQL_QUERY.trim())
-    expect(decodeMaybeEncoded(tqlStep.location.query.sql).trim()).toBe(TOUR_TQL_QUERY.trim())
-    expect(decodeMaybeEncoded(promqlStep.location.query.promql)).toBe(TOUR_PROMQL_QUERY)
-    expect(JSON.parse(decodeMaybeEncoded(logsStep.location.query.builderForm))).toEqual(TOUR_LOGS_BUILDER_FORM)
-    expect(JSON.parse(decodeMaybeEncoded(tracesStep.location.query.builderForm))).toEqual(TOUR_TRACES_BUILDER_FORM)
+    expect(JSON.parse(decodeURIComponent(logsStep.location.query.builderForm))).toEqual(TOUR_LOGS_BUILDER_FORM)
+    expect(JSON.parse(decodeURIComponent(tracesStep.location.query.builderForm))).toEqual(TOUR_TRACES_BUILDER_FORM)
   })
 
   it('keeps the guide SQL runnable through the MySQL protocol (MCP)', () => {
@@ -186,6 +178,7 @@ describe('tour steps config', () => {
 
   it('browse query omits fill/run payloads', () => {
     expect(getTourBrowseQuery(getTourStep('sql'))).toEqual({})
+    expect(getTourBrowseQuery(getTourStep('tql'))).toEqual({})
     expect(getTourBrowseQuery(getTourStep('promql'))).toEqual({
       timeLength: '30',
       stepType: 'medium',
@@ -202,6 +195,14 @@ describe('tour steps config', () => {
     expect(getTourBrowseQuery(getTourStep('visualization'))).toEqual({
       dashboard: 'astronomy-shop-overview',
     })
+  })
+
+  it('keeps shareable run payloads on step locations (Guide Run writes these + queryId)', () => {
+    expect(decodeURIComponent(getTourStep('sql').location.query.sql)).toBe(TOUR_SQL_QUERY)
+    expect(decodeURIComponent(getTourStep('tql').location.query.sql)).toBe(TOUR_TQL_QUERY)
+    expect(decodeURIComponent(getTourStep('promql').location.query.promql)).toContain('node_cpu_seconds_total')
+    expect(getTourStep('logs').location.query.builderForm).toBeTruthy()
+    expect(getTourStep('traces').location.query.builderForm).toBeTruthy()
   })
 
   it('aligns short names with navbar menu labels', () => {
@@ -235,33 +236,28 @@ describe('tour steps config', () => {
 })
 
 describe('matchTourStepFromRoute', () => {
-  it('splits /dashboard/query between SQL and TQL by exact ?sql=', () => {
-    expect(matchTourStepFromRoute({ name: 'query', query: { sql: encodeURIComponent(TOUR_SQL_QUERY) } })).toBe('sql')
-    expect(matchTourStepFromRoute({ name: 'query', query: { sql: encodeURIComponent(TOUR_TQL_QUERY) } })).toBe('tql')
-  })
-
-  it('keeps the active query-page step when the param cannot be matched', () => {
-    expect(matchTourStepFromRoute({ name: 'query', query: {} }, 'tql')).toBe('tql')
-    expect(matchTourStepFromRoute({ name: 'query', query: { sql: 'select 1' } }, 'sql')).toBe('sql')
+  it('keeps the active query-page step (SQL vs TQL share one route)', () => {
+    expect(matchTourStepFromRoute({ name: 'query' }, 'tql')).toBe('tql')
+    expect(matchTourStepFromRoute({ name: 'query' }, 'sql')).toBe('sql')
   })
 
   it('falls back to the first base-matching step', () => {
-    expect(matchTourStepFromRoute({ name: 'query', query: {} }, 'promql')).toBe('sql')
-    expect(matchTourStepFromRoute({ name: 'query', query: {} })).toBe('sql')
+    expect(matchTourStepFromRoute({ name: 'query' }, 'promql')).toBe('sql')
+    expect(matchTourStepFromRoute({ name: 'query' })).toBe('sql')
   })
 
   it('maps module routes to their steps', () => {
-    expect(matchTourStepFromRoute({ name: 'metrics', query: {} })).toBe('promql')
-    expect(matchTourStepFromRoute({ name: 'log-query', query: {} })).toBe('logs')
-    expect(matchTourStepFromRoute({ name: 'trace-query', query: {} })).toBe('traces')
-    expect(matchTourStepFromRoute({ name: 'explore', query: {} })).toBe('signals-explore')
-    expect(matchTourStepFromRoute({ name: 'perses', query: {} })).toBe('visualization')
-    expect(matchTourStepFromRoute({ name: 'flow', query: {} })).toBeNull()
+    expect(matchTourStepFromRoute({ name: 'metrics' })).toBe('promql')
+    expect(matchTourStepFromRoute({ name: 'log-query' })).toBe('logs')
+    expect(matchTourStepFromRoute({ name: 'trace-query' })).toBe('traces')
+    expect(matchTourStepFromRoute({ name: 'explore' })).toBe('signals-explore')
+    expect(matchTourStepFromRoute({ name: 'perses' })).toBe('visualization')
+    expect(matchTourStepFromRoute({ name: 'flow' })).toBeNull()
   })
 
   it('never matches the MCP action step from a route', () => {
-    expect(matchTourStepFromRoute({ name: 'query', query: {} }, 'mcp')).toBe('sql')
-    expect(matchTourStepFromRoute({ name: 'mcp', query: {} })).toBeNull()
+    expect(matchTourStepFromRoute({ name: 'query' }, 'mcp')).toBe('sql')
+    expect(matchTourStepFromRoute({ name: 'mcp' })).toBeNull()
   })
 })
 

@@ -1,6 +1,10 @@
 /**
- * Navigation and wait helpers. Everything is event driven: arm a response listener, push the
- * deep link, then await the listener. No fixed sleeps and no polling loops.
+ * Navigation and wait helpers. Everything is event driven: arm a response listener, navigate,
+ * then await the listener. No fixed sleeps and no polling loops.
+ *
+ * Query surfaces hydrate from URL payloads (`sql` / `promql` / `builderForm`) and execute when
+ * `queryId` is present (or minted on cold deep-link). `runTableSql` still covers the editor Run
+ * button path.
  */
 import type { Page, Response } from '@playwright/test'
 import { SEED_QUERY } from './env'
@@ -175,6 +179,24 @@ export function metricsUrl(
   return `/dashboard/metrics-query?promql=${encodeURIComponent(promql)}&tab=${tab}&${timeQuery}${stepQuery}`
 }
 
-export function queryUrl(sql: string): string {
-  return `/dashboard/query?sql=${encodeURIComponent(sql)}`
+export function queryUrl(sql?: string): string {
+  if (!sql) return '/dashboard/query'
+  const queryId = Math.random().toString(36).substring(2, 15)
+  return `/dashboard/query?sql=${encodeURIComponent(sql)}&queryId=${queryId}`
+}
+
+/**
+ * Table Query: open the page, put `sql` in the editor, click Run Query (UI path).
+ * Prefer `visit(queryUrl(sql))` when testing the URL hydrate + queryId execute gate.
+ */
+export async function runTableSql(page: Page, sql: string): Promise<void> {
+  await visit(page, queryUrl())
+  const editor = page.locator('.cm-content').first()
+  await editor.click()
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.insertText(sql)
+  await page
+    .getByRole('button', { name: /Run Query|运行语句|クエリを実行/i })
+    .first()
+    .click()
 }

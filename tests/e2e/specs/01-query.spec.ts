@@ -1,13 +1,13 @@
 import { expect, test } from '../fixtures'
 import { EXPECT } from '../data/dataset'
-import { queryUrl, sqlRecords, visit, waitSql } from '../helpers'
+import { queryUrl, runTableSql, sqlRecords, visit, waitSql } from '../helpers'
 
 test.describe('table query', () => {
   test('aggregates by severity with exact counts', { tag: '@smoke' }, async ({ app }) => {
     const sql =
       'SELECT severity_text, count(*) AS c FROM opentelemetry_logs GROUP BY severity_text ORDER BY severity_text'
     const response = waitSql(app, 'GROUP BY severity_text')
-    await visit(app, queryUrl(sql))
+    await runTableSql(app, sql)
     const { columns, rows } = await sqlRecords(await response)
     expect(columns).toEqual(['severity_text', 'c'])
     expect(rows).toEqual([
@@ -20,7 +20,7 @@ test.describe('table query', () => {
   })
 
   test('lists the seeded tables in the sidebar', async ({ app }) => {
-    await visit(app, queryUrl('SELECT 1 AS ok'))
+    await visit(app, queryUrl())
     await Promise.all(
       ['opentelemetry_logs', 'web_trace_demo', 'e2e_cpu_usage'].map((table) =>
         expect(app.getByText(table).first()).toBeVisible()

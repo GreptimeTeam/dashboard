@@ -92,11 +92,12 @@
 </template>
 
 <script setup lang="ts">
-  import { ref, computed, watch, nextTick, onMounted } from 'vue'
+  import { ref, watch, nextTick, onMounted } from 'vue'
+  import { useRoute } from 'vue-router'
   import { IconCode, IconDown, IconRight, IconDownload } from '@arco-design/web-vue/es/icon'
+  import useUrlQueryRun from '@/hooks/use-url-query-run'
   import SQLBuilder from '@/components/sql-builder/index.vue'
   import SqlTextEditor from '@/components/sql-text-editor/index.vue'
-  import { isQueryGuideEnabled } from '@/utils/query-guide-enabled'
   import { getSignalDatabase } from '@/observability/signal-database'
   import { listSignalTables } from '@/observability/semantics'
   import { TRACES_QUERY_STORAGE_KEY, writeQueryTable } from '@/observability/query-table-pref'
@@ -153,7 +154,7 @@
     timeRange,
     editorType,
   })
-  const { initializeFromQuery, updateQueryParams, isApplyingLocalUrlUpdate } = urlSync
+  const { initializeFromQuery, updateQueryParams } = urlSync
 
   const chartExpanded = useUiPref('traceChartExpanded', true)
   const countChartRef = ref()
@@ -161,9 +162,6 @@
   const timeRangeSelectRef = ref()
   const route = useRoute()
   const isTraceQueryRoute = () => route.name === 'trace-query'
-  // Default table auto-run only when guide is off and the URL is not already carrying a form.
-  // Guide Run / `builderForm` deep links use the builderForm watch below.
-  const shouldAutoExecuteInitialQuery = () => !isQueryGuideEnabled() && !route.query.builderForm
   const allResults = ref([])
 
   function handleSqlInfoUpdate(sqlInfo) {
@@ -205,6 +203,25 @@
       })
     }
   }
+
+  function builderReady() {
+    if (editorType.value === 'builder') {
+      return Boolean(builderFormState.table && builderFormState.tsColumn)
+    }
+    return Boolean(textEditor.textEditorState.sql && textEditor.textEditorState.tsColumn)
+  }
+
+  // Guide / share links: execute when URL carries queryId (hydrate stays in useQueryUrlSync).
+  useUrlQueryRun({
+    canExecute: () => isTraceQueryRoute() && builderReady(),
+    onExecute: handleQuery,
+  })
+
+  // Cold deep-link without queryId: same readiness gate as before (no immediate — wait for flip).
+  watch(canExecuteInitialQuery, (canExecute) => {
+    if (!canExecute || route.query.queryId) return
+    handleQuery()
+  })
 
   function handleTimeRangeUpdate(newTimeRange) {
     time.value = 0 // Switch to custom mode
@@ -267,29 +284,9 @@
     }
   }
 
-  watch(canExecuteInitialQuery, (canExecute) => {
-    if (!canExecute || !shouldAutoExecuteInitialQuery()) return
-    handleQuery()
-  })
-
   onMounted(() => {
     initializeFromQuery()
   })
-
-  // Hydrate + run whenever a builderForm deep link / guide Run lands (including first paint).
-  watch(
-    () => route.query.builderForm,
-    (next, prev) => {
-      if (!isTraceQueryRoute()) return
-      if (isApplyingLocalUrlUpdate()) return
-      if (!next || next === prev) return
-      initializeFromQuery()
-      nextTick(() => {
-        handleQuery()
-      })
-    },
-    { immediate: true }
-  )
 </script>
 
 <style lang="less">

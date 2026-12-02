@@ -4,10 +4,9 @@ import { useStorage, useWindowSize } from '@vueuse/core'
 import { useAppStore } from '@/store'
 import { removeKey } from '@/utils/storage'
 import { useQueryFocusMode } from '@/composables/use-query-focus-mode'
+import { mintQueryId } from '@/hooks/use-url-query-run'
 import { isQueryGuideEnabled } from '@/utils/query-guide-enabled'
-import useQueryCode from '@/hooks/query-code'
 import useMcpConfig from '@/components/mcp-config/use-mcp-config'
-import { getActiveQuerySession } from '@/views/dashboard/query/use-query-session'
 import { buildSqlExplainCommand, runLiveExplain } from '@/views/dashboard/query/run-live-explain'
 import {
   getTourBrowseQuery,
@@ -20,7 +19,7 @@ import {
   type TourExploreCaseId,
   type TourStepId,
 } from './tour-steps'
-import { runTourBuilderExample, runTourPromqlExample, runTourSqlExample } from './run-tour-example'
+import { appendSqlToEditor, waitForQuerySession } from './run-tour-example'
 
 export type TourState = 'not_started' | 'active' | 'dismissed'
 export type TourPanelLayout = 'docked' | 'drawer' | 'sheet'
@@ -138,9 +137,8 @@ export function useProductTour() {
   }
 
   /**
-   * Two-step Run: navigate to the step page, then call the shared query APIs
-   * from the guide (SQL/PromQL) or apply the builder URL (logs/traces).
-   * Pages do not register tour runners.
+   * Run = write the step's shareable URL payload + a fresh `queryId`.
+   * Pages hydrate and execute via the generic URL run gate — Guide does not call query APIs.
    */
   async function runExample() {
     const stepId = state.value.activeStepId
@@ -150,58 +148,14 @@ export function useProductTour() {
 
     setActiveStep(stepId)
 
-    if (stepId === 'logs' || stepId === 'traces') {
-      await runTourBuilderExample(step, route, router)
-      syncPanelAfterNavigation()
-      return
-    }
-
     await router.replace({
       path: step.location.path,
-      query: getTourBrowseQuery(step),
+      query: {
+        ...step.location.query,
+        queryId: mintQueryId(),
+      },
     })
     syncPanelAfterNavigation()
-    await nextTick()
-    await nextTick()
-
-    if ((stepId === 'sql' || stepId === 'tql') && step.code) {
-      await runTourSqlExample(step.code)
-      return
-    }
-
-    if (stepId === 'promql' && step.code) {
-      await runTourPromqlExample(step.code, {
-        timeLength: step.location.query.timeLength,
-        tab: step.location.query.tab,
-      })
-    }
-  }
-
-  function appendTourSqlToEditor(sql: string) {
-    const { queryType, codes, inputFromNewLineToQueryCode, sqlView } = useQueryCode()
-    const trimmed = sql.trim()
-    if (!trimmed) return
-
-    queryType.value = 'sql'
-    try {
-      if (sqlView.value) {
-        inputFromNewLineToQueryCode(trimmed, 0)
-        return
-      }
-    } catch {
-      // Fall through to codes seed.
-    }
-    const existing = (codes.value.sql || '').trimEnd()
-    codes.value.sql = existing ? `${existing}\n${trimmed}` : trimmed
-  }
-
-  async function waitForQuerySession() {
-    const existing = getActiveQuerySession()
-    if (existing) return existing
-    // Query page mounts after router.replace; give Vue two ticks to provide the session.
-    await nextTick()
-    await nextTick()
-    return getActiveQuerySession()
   }
 
   /**
@@ -225,7 +179,7 @@ export function useProductTour() {
       syncPanelAfterNavigation()
     }
 
-    appendTourSqlToEditor(TOUR_SQL_QUERY)
+    appendSqlToEditor(TOUR_SQL_QUERY)
     await nextTick()
 
     const session = await waitForQuerySession()

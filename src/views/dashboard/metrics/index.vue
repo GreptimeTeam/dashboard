@@ -85,6 +85,7 @@ a-layout.new-layout.new-layout--workspace
   import { useI18n } from 'vue-i18n'
   import { useRoute, useRouter } from 'vue-router'
   import { useSeries } from '@/hooks/use-series'
+  import useUrlQueryRun, { mintQueryId } from '@/hooks/use-url-query-run'
   import useUiPref from '@/composables/use-ui-pref'
   import TimezoneInstantPicker from '@/components/time-select/instant-picker.vue'
   import { Message } from '@arco-design/web-vue'
@@ -224,7 +225,7 @@ a-layout.new-layout.new-layout--workspace
     delete query.queryId
     const newQueryWithoutId = { ...query }
 
-    query.queryId = Math.random().toString(36).substring(2, 15)
+    query.queryId = mintQueryId()
 
     const paramsChanged = JSON.stringify(prevQuery) !== JSON.stringify(newQueryWithoutId)
 
@@ -296,10 +297,15 @@ a-layout.new-layout.new-layout--workspace
     }
   }
 
+  // Hydrate before the URL run gate so cold `?promql=` is visible to `canExecute`.
+  initializeFromQuery()
+
   onMounted(() => {
-    initializeFromQuery()
     nextTick(() => {
-      updateQueryParams()
+      // Sync controls to URL; skip when a writer (Guide / share link) already minted queryId.
+      if (!route.query.queryId) {
+        updateQueryParams()
+      }
     })
   })
 
@@ -329,20 +335,16 @@ a-layout.new-layout.new-layout--workspace
     { deep: true }
   )
 
-  watch(
-    () => route.query.queryId,
-    (newQueryId) => {
-      if (newQueryId && currentQuery.value.trim()) {
-        nextTick(async () => {
-          if (activeTab.value === 'graph') {
-            await executeQuery(currentQuery.value)
-          } else if (activeTab.value === 'table') {
-            await executeInstantQuery(currentQuery.value)
-          }
-        })
+  useUrlQueryRun({
+    canExecute: () => Boolean(currentQuery.value.trim()),
+    onExecute: async () => {
+      if (activeTab.value === 'graph') {
+        await executeQuery(currentQuery.value)
+      } else if (activeTab.value === 'table') {
+        await executeInstantQuery(currentQuery.value)
       }
-    }
-  )
+    },
+  })
 
   const { hideSidebar } = storeToRefs(useAppStore())
 </script>

@@ -161,10 +161,10 @@
   import { useRoute } from 'vue-router'
   import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
+  import useUrlQueryRun from '@/hooks/use-url-query-run'
   import SQLBuilder from '@/components/sql-builder/index.vue'
   import SqlTextEditor from '@/components/sql-text-editor/index.vue'
   import { replaceTimePlaceholders } from '@/utils/sql'
-  import { isQueryGuideEnabled } from '@/utils/query-guide-enabled'
   import useLogsTablePrefs from '@/observability/use-logs-table-prefs'
   import { getSignalDatabase } from '@/observability/signal-database'
   import { LOGS_QUERY_STORAGE_KEY, writeQueryTable } from '@/observability/query-table-pref'
@@ -183,9 +183,6 @@
   const route = useRoute()
   const { t } = useI18n()
   const isLogsQueryRoute = () => route.name === 'log-query'
-  // Default table auto-run only when guide is off and the URL is not already carrying a form.
-  // Guide Run / `builderForm` deep links use the builderForm watch below.
-  const shouldAutoExecuteInitialQuery = () => !isQueryGuideEnabled() && !route.query.builderForm
   const timeRange = useTimeRange()
   const { rangeTime, time, timeRangeValues } = timeRange
 
@@ -220,7 +217,7 @@
     editorType,
   })
 
-  const { initializeFromQuery, updateQueryParams, isApplyingLocalUrlUpdate } = urlSync
+  const { initializeFromQuery, updateQueryParams } = urlSync
   initializeFromQuery()
 
   // Local UI state — shared with drilldown logs detail table.
@@ -339,14 +336,24 @@
     })
   }
 
-  // Hydrate + run whenever a builderForm deep link / guide Run lands (including first paint).
+  function builderReady() {
+    if (editorType.value === 'builder') {
+      return Boolean(builderFormState.table && builderFormState.tsColumn)
+    }
+    return Boolean(textEditor.textEditorState.sql && textEditor.textEditorState.tsColumn)
+  }
+
+  // Guide / share links: execute when URL carries queryId (hydrate stays in useQueryUrlSync).
+  useUrlQueryRun({
+    canExecute: () => isLogsQueryRoute() && builderReady(),
+    onExecute: () => handleQuery(true),
+  })
+
+  // Cold deep-link without queryId (bookmark / e2e): keep the existing auto-run.
   watch(
-    () => route.query.builderForm,
-    (next, prev) => {
-      if (!isLogsQueryRoute()) return
-      if (isApplyingLocalUrlUpdate()) return
-      if (!next || next === prev) return
-      initializeFromQuery()
+    canExecuteInitialQuery,
+    (canExecute) => {
+      if (!canExecute || route.query.queryId) return
       nextTick(() => {
         handleQuery()
       })
@@ -424,17 +431,6 @@
   function handleSqlInfoUpdate(sqlInfo) {
     Object.assign(textEditor.textEditorState, sqlInfo)
   }
-
-  watch(
-    canExecuteInitialQuery,
-    (canExecute) => {
-      if (!canExecute || !shouldAutoExecuteInitialQuery()) return
-      nextTick(() => {
-        handleQuery()
-      })
-    },
-    { immediate: true }
-  )
 </script>
 
 <style lang="less">

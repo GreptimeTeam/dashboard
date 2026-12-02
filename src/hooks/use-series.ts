@@ -12,35 +12,16 @@ import useTimeRange from '@/hooks/use-time-range'
 import i18n from '@/locale'
 import { useSignalDatabase } from '@/observability/signal-database'
 
-export interface SeriesQueryResult {
-  status: string
-  data: {
-    resultType: string
-    result: any[]
-  }
-}
-
-export interface SeriesRangeResult {
-  status: string
-  data: {
-    resultType: string
-    result: any[]
-  }
-}
-
 const metricsDatabase = useSignalDatabase('metrics')
 
 const queryLoading = ref(false)
 const currentQuery = ref('')
 const currentTimeRange = ref<number[]>([])
-const queryResult = ref<SeriesQueryResult | null>(null)
 const rangeQueryResult = ref<Array<any>>(null)
 const instantQueryResult = ref<Array<any>>(null)
 const queryStep = ref<number>()
 const currentStep = ref(0)
 const instantQueryTime = ref<Date | null>(null)
-const previousQuery = ref('')
-const previousStep = ref<number>()
 
 const timeRangeState = useTimeRange({ time: 10 })
 const { rangeTime, time, unixTimeRange } = timeRangeState
@@ -82,48 +63,31 @@ const executeQuery = async (query: string) => {
     throw new Error(i18n.global.t('metrics.queryEmpty'))
   }
 
-  const timeRange = unixTimeRange()
+  // Align the range to step boundaries so every request uses clean timestamps.
+  const [rawStart, rawEnd] = unixTimeRange()
   const stepValue = currentStep.value || 1
   queryStep.value = stepValue
-  const isSameQuery = previousQuery.value === query && previousStep.value === stepValue
+  const duration = rawEnd - rawStart
+  const alignedEnd = Math.floor(rawEnd / stepValue) * stepValue
+  const actualTimeRange = [alignedEnd - duration, alignedEnd]
 
-  let actualTimeRange: number[]
-
-  if (isSameQuery) {
-    const [rawStart, rawEnd] = timeRange
-    const duration = rawEnd - rawStart
-    const alignedEnd = Math.floor(rawEnd / stepValue) * stepValue
-    const alignedStart = alignedEnd - duration
-    actualTimeRange = [alignedStart, alignedEnd]
-  } else {
-    const [rawStart, rawEnd] = timeRange
-    const duration = rawEnd - rawStart
-    const alignedEnd = Math.floor(rawEnd / stepValue) * stepValue
-    const alignedStart = alignedEnd - duration
-    actualTimeRange = [alignedStart, alignedEnd]
-  }
-
-  previousQuery.value = query
-  previousStep.value = stepValue
   currentTimeRange.value = actualTimeRange
   const [start, end] = actualTimeRange
 
   return executeRangeQuery(query, start, end, stepValue)
 }
 
+// eslint-disable-next-line import/prefer-default-export
 export function useSeries() {
   return {
     currentQuery,
     currentTimeRange,
-    queryResult,
     rangeQueryResult,
     instantQueryResult,
     queryLoading,
     instantQueryTime,
     rangeTime,
     time,
-    previousQuery,
-    previousStep,
     unixTimeRange,
     queryStep,
     currentStep,

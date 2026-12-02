@@ -42,10 +42,11 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
 
 <script lang="ts" setup name="query">
   import { useMagicKeys, useActiveElement } from '@vueuse/core'
+  import { useRoute, useRouter } from 'vue-router'
   import { useQueryFocusMode } from '@/composables/use-query-focus-mode'
   import useUiPref from '@/composables/use-ui-pref'
+  import useUrlQueryRun, { mintQueryId } from '@/hooks/use-url-query-run'
   import { decodeMaybeEncoded } from '@/utils/query-url'
-  import { runTourSqlExample } from '@/components/product-tour/run-tour-example'
   import { provideQuerySession } from './use-query-session'
 
   defineOptions({
@@ -57,34 +58,58 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
   const appStore = useAppStore()
   const { databaseList, database } = storeToRefs(useAppStore())
   const route = useRoute()
+  const router = useRouter()
   const originalDatabase = ref<string | undefined>(undefined)
-  const { queryType } = useQueryCode()
+  const { queryType, codes, runQuery, inputFromNewLineToQueryCode, sqlView } = useQueryCode()
   const session = provideQuerySession()
   const logsHeight = ref(66)
   const focusMode = useQueryFocusMode()
 
   const sidebarWidth = useUiPref('querySidebarWidth', 228)
 
-  /** Product deep-link: `?sql=` appends into the editor and runs (guide Run calls `runTourSqlExample` directly). */
-  let lastAppliedSqlRaw: string | null = null
-
-  function applySqlFromRoute() {
+  /** `?sql=` payload — same deep-link as before; `queryId` replaces `tourApply` as the run trigger. */
+  const routeSql = computed(() => {
     const raw = route.query.sql
-    if (typeof raw !== 'string' || !raw) return
-    const sql = decodeMaybeEncoded(raw)
-    if (!sql.trim()) return
-    if (raw === lastAppliedSqlRaw) return
-    lastAppliedSqlRaw = raw
-    runTourSqlExample(sql).catch(() => undefined)
+    if (typeof raw !== 'string' || !raw) return ''
+    return decodeMaybeEncoded(raw).trim()
+  })
+
+  function syncRouteSqlToEditor() {
+    const sql = routeSql.value
+    if (!sql) return
+    queryType.value = 'sql'
+    const existing = (codes.value.sql || '').trimEnd()
+    // Same statement already in the editor (exact or last block) — do not append again.
+    if (existing === sql || existing.endsWith(`\n${sql}`)) return
+    try {
+      if (sqlView.value) {
+        inputFromNewLineToQueryCode(sql, 0)
+        return
+      }
+    } catch {
+      // Editor not ready — seed codes for v-model.
+    }
+    codes.value.sql = existing ? `${existing}\n${sql}` : sql
   }
 
-  watch(
-    () => route.query.sql,
-    () => {
-      applySqlFromRoute()
+  watch(routeSql, syncRouteSqlToEditor, { immediate: true })
+
+  useUrlQueryRun({
+    canExecute: () => Boolean(routeSql.value),
+    onExecute: async () => {
+      syncRouteSqlToEditor()
+      await nextTick()
+      const res = await runQuery(routeSql.value, 'sql', false, undefined, 'url-sql')
+      if ((res as { cancelled?: boolean })?.cancelled) return
+      if (res?.results?.length) session.appendResults(res.results)
+      if (res?.log) session.appendLog(res.log)
     },
-    { immediate: true }
-  )
+  })
+
+  // Cold `?sql=` without queryId (bookmark): mint so the gate above runs once.
+  if (routeSql.value && !route.query.queryId) {
+    router.replace({ query: { ...route.query, queryId: mintQueryId() } })
+  }
 
   watch(sidebarWidth, (newWidth) => {
     if (newWidth < 100) {

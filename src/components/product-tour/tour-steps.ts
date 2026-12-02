@@ -1,6 +1,5 @@
 import type { LocationQuery } from 'vue-router'
 import { MCP_SERVER_REPO_URL } from '@/utils/mcp-config'
-import { decodeMaybeEncoded } from '@/utils/query-url'
 
 export type TourStepId = 'sql' | 'promql' | 'tql' | 'logs' | 'traces' | 'signals-explore' | 'visualization' | 'mcp'
 
@@ -99,8 +98,6 @@ export interface TourStep {
   icon: string
   /** Route base match by route name. Omitted for action-only steps (e.g. MCP). */
   baseRouteName?: string
-  /** Exact match on top of the base (used to split /dashboard/query SQL vs TQL). */
-  matchesExact?: (route: { name?: unknown; query: LocationQuery }) => boolean
   display: TourStepDisplay
   /** Raw code shown in `View query` (code display). */
   code?: string
@@ -124,12 +121,6 @@ export const TOUR_EXPLORE_TIME_LENGTH = '30'
 const QUERY_PATH = '/dashboard/query'
 const LOGS_BUILDER_FORM_JSON = JSON.stringify(TOUR_LOGS_BUILDER_FORM)
 const TRACES_BUILDER_FORM_JSON = JSON.stringify(TOUR_TRACES_BUILDER_FORM)
-
-const sqlExact = (expected: string) => (route: { name?: unknown; query: LocationQuery }) => {
-  const raw = route.query.sql
-  if (typeof raw !== 'string' || !raw) return false
-  return decodeMaybeEncoded(raw).trim() === expected.trim()
-}
 
 export const TOUR_STEPS: TourStep[] = [
   {
@@ -173,7 +164,6 @@ export const TOUR_STEPS: TourStep[] = [
     titleKey: 'tour.steps.sql.title',
     icon: 'table',
     baseRouteName: 'query',
-    matchesExact: sqlExact(TOUR_SQL_QUERY),
     display: 'code',
     code: TOUR_SQL_QUERY,
     docsPath: '/user-guide/query-data/sql/',
@@ -191,6 +181,7 @@ export const TOUR_STEPS: TourStep[] = [
     location: {
       path: '/dashboard/metrics-query',
       query: {
+        // Shareable deep-link payload; browse strips it, Run puts it back with queryId.
         promql: encodeURIComponent(TOUR_PROMQL_QUERY),
         timeLength: '30',
         stepType: 'medium',
@@ -204,7 +195,6 @@ export const TOUR_STEPS: TourStep[] = [
     titleKey: 'tour.steps.tql.title',
     icon: 'table',
     baseRouteName: 'query',
-    matchesExact: sqlExact(TOUR_TQL_QUERY),
     display: 'code',
     code: TOUR_TQL_QUERY,
     docsPath: '/reference/sql/tql/',
@@ -298,9 +288,8 @@ export function getTourStep(id: TourStepId): TourStep {
 
 /**
  * Example fill/run keys — omitted when only browsing a step.
- * SQL/PromQL Run calls shared query APIs from the guide; logs/traces Run puts
- * `builderForm` back via `runTourBuilderExample`. `tourApply` / `queryId` stay
- * stripped so stale deep links cannot re-trigger old watch-based runs.
+ * Guide Run writes the full location query + a fresh `queryId`; pages execute via the
+ * generic URL run gate. Legacy `tourApply` stays stripped (unused).
  */
 const TOUR_PAYLOAD_QUERY_KEYS = new Set(['sql', 'promql', 'builderForm', 'tourApply', 'queryId'])
 
@@ -342,18 +331,13 @@ export function getTourExploreCaseQuery(
 
 /**
  * Route → step resolution:
- * 1. exact match wins (splits /dashboard/query SQL vs TQL);
- * 2. otherwise the active step is kept when its base route still matches;
- * 3. otherwise the first base-matching step wins.
+ * 1. the active step is kept when its base route still matches (this is what keeps
+ *    SQL and TQL — same `/dashboard/query` route — apart);
+ * 2. otherwise the first base-matching step wins.
  * Action-only steps (no baseRouteName) never match from the route.
  */
-export function matchTourStepFromRoute(
-  route: { name?: unknown; query: LocationQuery },
-  activeStepId?: TourStepId | null
-): TourStepId | null {
+export function matchTourStepFromRoute(route: { name?: unknown }, activeStepId?: TourStepId | null): TourStepId | null {
   const routeName = typeof route.name === 'string' ? route.name : ''
-  const exact = TOUR_STEPS.find((step) => step.matchesExact?.(route))
-  if (exact) return exact.id
 
   const baseMatches = TOUR_STEPS.filter((step) => step.baseRouteName && step.baseRouteName === routeName)
   if (!baseMatches.length) return null
