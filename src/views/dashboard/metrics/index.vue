@@ -54,6 +54,7 @@ a-layout.new-layout.new-layout--workspace
                 allow-clear
                 style="width: 210px"
                 :placeholder="$t('metrics.evalTime')"
+                @change="syncUrlAndRun"
               )
 
           .table-section.gpt-table-panel
@@ -85,11 +86,12 @@ a-layout.new-layout.new-layout--workspace
   import { useI18n } from 'vue-i18n'
   import { useRoute, useRouter } from 'vue-router'
   import { useSeries } from '@/hooks/use-series'
-  import useUrlQueryRun, { mintQueryId } from '@/hooks/use-url-query-run'
+  import useUrlQueryRun from '@/hooks/use-url-query-run'
   import useUiPref from '@/composables/use-ui-pref'
   import TimezoneInstantPicker from '@/components/time-select/instant-picker.vue'
   import { Message } from '@arco-design/web-vue'
   import { storeToRefs } from 'pinia'
+  import { useDebounceFn } from '@vueuse/core'
   import { useAppStore } from '@/store'
   import DataGrid from '@/components/data-grid/DataGrid.vue'
   import { promInstantResultToTableRows } from '@/observability/metrics/prom-instant-table'
@@ -125,8 +127,19 @@ a-layout.new-layout.new-layout--workspace
   const stepSelectionType = ref('medium')
   const hasInitParams = ref(false)
 
+  /**
+   * True while the URL is being applied to the controls. Control changes in that window are an
+   * echo of the URL, not a user action — the URL's own `queryId` already runs the query, so
+   * `handleControlsChange` must not run it a second time.
+   */
+  let hydrating = false
+
   // Initialize from URL query parameters
   const initializeFromQuery = () => {
+    hydrating = true
+    nextTick(() => {
+      hydrating = false
+    })
     const {
       promql,
       timeLength,
@@ -183,7 +196,10 @@ a-layout.new-layout.new-layout--workspace
     }
   }
 
-  // Update URL query parameters
+  /**
+   * Persist the controls to the URL. Same role as `useQueryUrlSync` on Logs/Traces: it never
+   * starts a query — runs are explicit (Run, control changes, the `queryId` run gate).
+   */
   const updateQueryParams = () => {
     const query = { ...route.query }
 
@@ -222,10 +238,8 @@ a-layout.new-layout.new-layout--workspace
 
     const prevQuery = { ...route.query }
     delete prevQuery.queryId
-    delete query.queryId
     const newQueryWithoutId = { ...query }
-
-    query.queryId = mintQueryId()
+    delete newQueryWithoutId.queryId
 
     const paramsChanged = JSON.stringify(prevQuery) !== JSON.stringify(newQueryWithoutId)
 
@@ -261,23 +275,51 @@ a-layout.new-layout.new-layout--workspace
 
   const seriesMetaLabel = computed(() => t('metrics.resultMeta', { count: seriesCount.value, step: currentStep.value }))
 
-  const setActiveTab = (tab: 'table' | 'graph') => {
-    activeTab.value = tab
+  /** Execute whatever the controls currently ask for. */
+  async function executeCurrent() {
+    if (activeTab.value === 'graph') {
+      await executeQuery(currentQuery.value)
+    } else if (activeTab.value === 'table') {
+      await executeInstantQuery(currentQuery.value)
+    }
   }
 
-  const handleRunQuery = updateQueryParams
+  /**
+   * A page-level run is always the same two steps: persist the controls to the URL, then query
+   * them. Debounced so one gesture settles first — picking a range makes the step selector derive
+   * a new step a moment later, and an early run would query once with the stale step.
+   */
+  const syncUrlAndRun = useDebounceFn(async () => {
+    if (!currentQuery.value.trim()) return
+    updateQueryParams()
+    await executeCurrent()
+  }, 50)
 
+  /** Chart controls (time range, step, datazoom) changed — not a run while the URL is applied. */
+  function handleControlsChange() {
+    if (hydrating) return
+    syncUrlAndRun()
+  }
+
+  const setActiveTab = (tab: 'table' | 'graph') => {
+    activeTab.value = tab
+    // Keep the settle delay the old URL-mint watcher had before querying the other view.
+    setTimeout(syncUrlAndRun, 200)
+  }
+
+  const handleRunQuery = () => syncUrlAndRun()
+
+  /** Datazoom writes the range; the chart's control watcher runs the query once. */
   const handleTimeRangeUpdate = (newTimeRange: [number, number]) => {
     time.value = 0
     rangeTime.value = [newTimeRange[0].toString(), newTimeRange[1].toString()]
-    updateQueryParams()
   }
   provide<MetricsContext>('metricsContext', {
     ...seriesHook,
     chartType,
     stepSelectionType,
     handleTimeRangeUpdate,
-    updateQueryParams,
+    handleControlsChange,
   })
 
   const handleCopyText = async (text: string) => {
@@ -302,25 +344,26 @@ a-layout.new-layout.new-layout--workspace
 
   onMounted(() => {
     nextTick(() => {
-      // Sync controls to URL; skip when a writer (Guide / share link) already minted queryId.
+      // A URL without a run id (typed link, reload of a user-built URL) runs once on arrival.
+      // Guide / share links carry `queryId`, and the gate below runs those.
       if (!route.query.queryId) {
-        updateQueryParams()
+        syncUrlAndRun()
       }
     })
   })
 
-  watch(activeTab, () => {
-    setTimeout(() => {
-      updateQueryParams()
-    }, 200)
-  })
-
-  watch(
-    () => instantQueryTime.value,
-    () => {
-      updateQueryParams()
-    }
-  )
+  /** Query-relevant controls as they are right now — used to tell a real URL change from an echo. */
+  function currentParams() {
+    return JSON.stringify({
+      promql: currentQuery.value.trim(),
+      tab: activeTab.value,
+      time: time.value,
+      rangeTime: rangeTime.value,
+      stepType: stepSelectionType.value,
+      step: currentStep.value,
+      instant: instantQueryTime.value ? instantQueryTime.value.getTime() : 0,
+    })
+  }
 
   watch(
     () => {
@@ -328,22 +371,20 @@ a-layout.new-layout.new-layout--workspace
       return otherParams
     },
     (newParams, oldParams) => {
-      if (JSON.stringify(newParams) !== JSON.stringify(oldParams)) {
-        initializeFromQuery()
-      }
+      if (JSON.stringify(newParams) === JSON.stringify(oldParams)) return
+      const before = currentParams()
+      initializeFromQuery()
+      // Same controls as before → this write was ours; nothing to run.
+      if (currentParams() === before) return
+      // An in-app link without a run id (e2e `visit`, pasted URL) runs like a fresh arrival.
+      if (!route.query.queryId) syncUrlAndRun()
     },
     { deep: true }
   )
 
   useUrlQueryRun({
     canExecute: () => Boolean(currentQuery.value.trim()),
-    onExecute: async () => {
-      if (activeTab.value === 'graph') {
-        await executeQuery(currentQuery.value)
-      } else if (activeTab.value === 'table') {
-        await executeInstantQuery(currentQuery.value)
-      }
-    },
+    onExecute: executeCurrent,
   })
 
   const { hideSidebar } = storeToRefs(useAppStore())

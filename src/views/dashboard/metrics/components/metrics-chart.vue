@@ -88,7 +88,7 @@ a-card.metrics-chart(:bordered="false")
     stepSelectionType,
     currentStep,
     handleTimeRangeUpdate,
-    updateQueryParams,
+    handleControlsChange,
   } = metricsContext
 
   const { t } = useI18n()
@@ -125,7 +125,7 @@ a-card.metrics-chart(:bordered="false")
   watch(
     () => JSON.stringify({ time: time.value, rangeTime: rangeTime.value, step: currentStep.value }),
     () => {
-      updateQueryParams()
+      handleControlsChange()
     }
   )
   const getChartType = (type: string): string => {
