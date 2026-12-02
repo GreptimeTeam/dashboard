@@ -177,6 +177,7 @@ describe('tour steps config', () => {
       expect(messages['tour.guide.tryACase']).toBeTruthy()
       expect(messages['tour.guide.pillWithStep']).toBeTruthy()
       expect(messages['tour.guide.runQuery']).toBeTruthy()
+      expect(messages['tour.guide.explainQuery']).toBeTruthy()
       expect(messages['tour.guide.zoneExplain']).toBeTruthy()
       expect(messages['tour.guide.theQuery']).toBeTruthy()
       expect(messages['tour.guide.stepLoaded']).toBeTruthy()

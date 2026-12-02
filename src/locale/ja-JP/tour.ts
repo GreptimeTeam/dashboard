@@ -16,6 +16,7 @@ export default {
   'tour.guide.switchStepsHint': '種類を選ぶとそのガイドに切り替わります。',
   'tour.guide.viewDocs': 'ドキュメントを見る',
   'tour.guide.runQuery': 'このクエリを実行',
+  'tour.guide.explainQuery': 'Explain クエリ（遅い箇所を確認）',
   'tour.guide.zoneExplain': '仕組み',
   'tour.guide.theQuery': 'クエリ',
   'tour.guide.presetTitle': 'プリセット',

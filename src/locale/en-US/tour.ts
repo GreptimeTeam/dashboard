@@ -16,6 +16,7 @@ export default {
   'tour.guide.switchStepsHint': 'Select a type to switch to that guide.',
   'tour.guide.viewDocs': 'View docs',
   'tour.guide.runQuery': 'Run this query',
+  'tour.guide.explainQuery': 'Explain query (find slow parts)',
   'tour.guide.zoneExplain': 'How it works',
   'tour.guide.theQuery': 'The query',
   'tour.guide.presetTitle': 'Preset',

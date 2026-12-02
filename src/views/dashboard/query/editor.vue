@@ -160,26 +160,16 @@ a-modal(
   import { Codemirror as CodeMirror } from 'vue-codemirror'
   import { keymap } from '@codemirror/view'
   import { acceptCompletion } from '@codemirror/autocomplete'
-  import type { PromForm, ResultType } from '@/store/modules/code-run/types'
+  import type { PromForm } from '@/store/modules/code-run/types'
   import { useStorage } from '@vueuse/core'
   import { useI18n } from 'vue-i18n'
   import { sqlFormatter, parseSqlStatements, findStatementAtPosition, promqlFormatter } from '@/utils/sql'
   import { Message } from '@arco-design/web-vue'
   import QueryToolbarRunButton from '@/components/query-toolbar-run-button/index.vue'
-  import {
-    clearAbortController,
-    createExplainResultKey,
-    EXPLAIN_RECORDS_SCHEMA,
-    getExplainResultKeyCount,
-    registerAbortController,
-  } from '@/services/code-run'
-  import {
-    runSQLAnalyzeStream,
-    type AnalyzeStreamPayload,
-    type AnalyzeStreamStageMetric,
-  } from '@/api/sql-analyze-stream'
+  import { getExplainResultKeyCount } from '@/services/code-run'
   import useUiPref from '@/composables/use-ui-pref'
   import { useQuerySession } from './use-query-session'
+  import { runLiveExplain } from './run-live-explain'
   import { durationExamples, timeOptionsArray, getQueryTimeMap, getDurations } from '../config'
 
   const { t } = useI18n()
@@ -398,121 +388,6 @@ a-modal(
     return trimmed.startsWith('tql eval') || trimmed.startsWith('tql evaluate')
   }
 
-  const metricsToExplainRows = (metrics: AnalyzeStreamStageMetric[] = []) =>
-    metrics.map((item) => [
-      item.stage,
-      item.node,
-      typeof item.plan === 'string' ? item.plan : JSON.stringify(item.plan),
-    ])
-
-  const buildExplainResultFromPayload = (
-    base: ResultType,
-    payload: AnalyzeStreamPayload,
-    streaming: boolean
-  ): ResultType => {
-    // Prefer final records when present; otherwise build rows from live metrics snapshots.
-    const records = payload.output?.records
-      ? payload.output.records
-      : ({
-          schema: {
-            column_schemas: EXPLAIN_RECORDS_SCHEMA.column_schemas.map((col) => ({ ...col })),
-          },
-          rows: metricsToExplainRows(payload.metrics),
-        } as ResultType['records'])
-
-    return {
-      ...base,
-      records,
-      dimensionsAndXName: { dimensions: [], xAxis: '' },
-      executionTime: payload.elapsed_ms ?? base.executionTime,
-      streaming,
-    }
-  }
-
-  /** Run explain through `/v1/sql/analyze/stream` (EXPLAIN ANALYZE VERBOSE / TQL ANALYZE VERBOSE). */
-  const executeExplainViaStream = async (explainCommand: string) => {
-    const abortController = new AbortController()
-    registerAbortController('explain', abortController)
-
-    const liveResult: ResultType = {
-      records: {
-        schema: {
-          column_schemas: EXPLAIN_RECORDS_SCHEMA.column_schemas.map((col) => ({ ...col })),
-        },
-        rows: [],
-      },
-      dimensionsAndXName: { dimensions: [], xAxis: '' },
-      key: createExplainResultKey(),
-      type: 'sql',
-      name: 'explain',
-      executionTime: 0,
-      query: explainCommand,
-      streaming: true,
-    }
-    session.appendExplainResult(liveResult)
-    session.registerExplainAbort(liveResult.key, abortController)
-
-    let latest = liveResult
-    let terminalHandled = false
-    let parseErrorReported = false
-
-    try {
-      await runSQLAnalyzeStream(
-        explainCommand,
-        {
-          onError: (error) => {
-            if (parseErrorReported) return
-            parseErrorReported = true
-            Message.error(`${t('dashboard.explainLiveFailed')}: ${error.message}`)
-          },
-          onEvent: (event, payload) => {
-            if (event === 'metrics') {
-              // Paint elapsed immediately, then apply the heavier plan snapshot.
-              latest = {
-                ...latest,
-                streaming: true,
-                executionTime: payload.elapsed_ms ?? latest.executionTime,
-              }
-              session.updateExplainResult(latest)
-              latest = buildExplainResultFromPayload(latest, payload, true)
-              session.updateExplainResult(latest)
-              return
-            }
-
-            if (event === 'final') {
-              terminalHandled = true
-              latest = buildExplainResultFromPayload(latest, payload, false)
-              session.updateExplainResult(latest)
-              return
-            }
-
-            terminalHandled = true
-            latest = { ...latest, streaming: false, executionTime: payload.elapsed_ms ?? latest.executionTime }
-            session.updateExplainResult(latest)
-            if (event === 'error') {
-              Message.error(payload.reason || t('dashboard.explainLiveFailed'))
-            }
-          },
-        },
-        { signal: abortController.signal, snapshotIntervalMs: 1000 }
-      )
-
-      if (!terminalHandled) {
-        session.updateExplainResult({ ...latest, streaming: false })
-        if (!abortController.signal.aborted) {
-          Message.warning(t('dashboard.explainLiveStreamEnded'))
-        }
-      }
-    } catch (error: any) {
-      session.updateExplainResult({ ...latest, streaming: false })
-      if (abortController.signal.aborted || error?.name === 'AbortError') return
-      Message.error(error?.message || t('dashboard.explainLiveFailed'))
-    } finally {
-      session.releaseExplainAbort(liveResult.key, abortController)
-      clearAbortController('explain', abortController)
-    }
-  }
-
   /** `/v1/sql/analyze/stream` accepts only a single `... ANALYZE VERBOSE` statement. */
   const buildExplainCommand = (queryString: string): string | null => {
     if (queryType.value === 'promql') {
@@ -551,7 +426,7 @@ a-modal(
     if (!explainCommand) return
 
     // SQL, tql eval and PromQL all use SSE analyze/stream for progressive metrics.
-    await executeExplainViaStream(explainCommand)
+    await runLiveExplain(explainCommand, session)
   }
 
   window.addEventListener('beforeunload', () => {

@@ -140,16 +140,21 @@
             </dl>
           </div>
 
-          <a-button
-            v-if="activeStep.display === 'code' || activeStep.display === 'preset'"
-            type="primary"
-            size="medium"
-            long
-            class="tour-run-example"
-            @click="tour.runExample()"
-          >
-            {{ $t('tour.guide.runQuery') }}
-          </a-button>
+          <div v-if="activeStep.display === 'code' || activeStep.display === 'preset'" class="tour-run-actions">
+            <a-button type="primary" size="medium" long class="tour-run-example" @click="tour.runExample()">
+              {{ $t('tour.guide.runQuery') }}
+            </a-button>
+            <a-button
+              v-if="activeStep.id === 'sql'"
+              type="outline"
+              size="medium"
+              long
+              class="tour-run-example"
+              @click="tour.runExplainExample()"
+            >
+              {{ $t('tour.guide.explainQuery') }}
+            </a-button>
+          </div>
         </template>
       </section>
 
@@ -409,6 +414,12 @@
     font-size: var(--gpt-font-lg);
     font-weight: var(--gpt-font-weight-regular);
     line-height: 1.65;
+  }
+
+  .tour-run-actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gpt-gap-sm);
   }
 
   /* CTA: larger type than system medium (12px); keep medium control height. */

@@ -15,6 +15,7 @@ export default {
   'tour.guide.switchStepsHint': '点选切换到对应指南。',
   'tour.guide.viewDocs': '查看文档',
   'tour.guide.runQuery': '运行此查询',
+  'tour.guide.explainQuery': 'Explain 查询（找耗时点）',
   'tour.guide.zoneExplain': '原理说明',
   'tour.guide.theQuery': '查询语句',
   'tour.guide.presetTitle': '预设条件',

@@ -1,17 +1,21 @@
-import { computed, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStorage, useWindowSize } from '@vueuse/core'
 import { useAppStore } from '@/store'
 import { removeKey } from '@/utils/storage'
 import { useQueryFocusMode } from '@/composables/use-query-focus-mode'
 import { isQueryGuideEnabled } from '@/utils/query-guide-enabled'
+import useQueryCode from '@/hooks/query-code'
 import useMcpConfig from '@/components/mcp-config/use-mcp-config'
+import { getActiveQuerySession } from '@/views/dashboard/query/use-query-session'
+import { buildSqlExplainCommand, runLiveExplain } from '@/views/dashboard/query/run-live-explain'
 import {
   getTourBrowseQuery,
   getTourExploreCaseQuery,
   getTourStep,
   isTourStepId,
   matchTourStepFromRoute,
+  TOUR_SQL_QUERY,
   TOUR_STEPS,
   type TourExploreCaseId,
   type TourStepId,
@@ -156,6 +160,63 @@ export function useProductTour() {
       query,
     })
     syncPanelAfterNavigation()
+  }
+
+  function appendTourSqlToEditor(sql: string) {
+    const { queryType, codes, inputFromNewLineToQueryCode, sqlView } = useQueryCode()
+    const trimmed = sql.trim()
+    if (!trimmed) return
+
+    queryType.value = 'sql'
+    try {
+      if (sqlView.value) {
+        inputFromNewLineToQueryCode(trimmed, 0)
+        return
+      }
+    } catch {
+      // Fall through to codes seed.
+    }
+    const existing = (codes.value.sql || '').trimEnd()
+    codes.value.sql = existing ? `${existing}\n${trimmed}` : trimmed
+  }
+
+  async function waitForQuerySession() {
+    const existing = getActiveQuerySession()
+    if (existing) return existing
+    // Query page mounts after router.replace; give Vue two ticks to provide the session.
+    await nextTick()
+    await nextTick()
+    return getActiveQuerySession()
+  }
+
+  /**
+   * SQL-only: fill the tour SQL into Table Query and call live Explain directly
+   * (no URL watch / tourApply). Manual trigger only.
+   */
+  async function runExplainExample() {
+    const stepId = state.value.activeStepId
+    if (stepId !== 'sql') return
+    const step = getTourStep(stepId)
+    if (!step.location) return
+
+    setActiveStep(stepId)
+    if (route.path !== step.location.path) {
+      await router.replace({
+        path: step.location.path,
+        query: getTourBrowseQuery(step),
+      })
+      syncPanelAfterNavigation()
+    } else {
+      syncPanelAfterNavigation()
+    }
+
+    appendTourSqlToEditor(TOUR_SQL_QUERY)
+    await nextTick()
+
+    const session = await waitForQuerySession()
+    if (!session) return
+
+    await runLiveExplain(buildSqlExplainCommand(TOUR_SQL_QUERY), session)
   }
 
   /** Navbar MCP entry — open modal only (does not become the active guide step). */
@@ -337,6 +398,7 @@ export function useProductTour() {
     selectStep,
     applyExploreCase,
     runExample,
+    runExplainExample,
     openMcpFromNav,
     endTour,
     openFromEntry,
