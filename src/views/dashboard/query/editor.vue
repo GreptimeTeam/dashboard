@@ -442,9 +442,14 @@ a-modal(
 
   onMounted(() => {
     const stored = useStorage('queryCode', { sql: '', promql: '', type: 'sql' }).value
-    codes.value.sql = stored.sql || ''
+    // `?sql=` is written into `codes` by the query page before this mount. Restoring the last
+    // session on top of it would replace the linked SQL, so only restore an empty editor.
+    // In-app navigations happen after mount and still append to whatever is already there.
+    if (!codes.value.sql) {
+      codes.value.sql = stored.sql || ''
+      queryType.value = stored.type || 'sql'
+    }
     codes.value.promql = stored.promql || ''
-    queryType.value = stored.type || 'sql'
   })
 
   // Watch queryType changes and save to localStorage immediately

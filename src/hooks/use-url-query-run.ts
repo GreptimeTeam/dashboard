@@ -12,36 +12,58 @@ function readQueryId(raw: unknown): string | undefined {
   return undefined
 }
 
-export interface UseUrlQueryRunOptions {
+export interface UrlQueryRunGateOptions {
+  /** Current run id — `route.query.queryId` on the query pages. */
+  queryId: () => unknown
   /** True when hydrated page state is ready to run (e.g. table + tsColumn). */
   canExecute: () => boolean
   onExecute: () => void | Promise<void>
 }
 
 /**
- * URL execute gate only: when `queryId` changes and state is ready, run once.
- * Hydrate and user-Run stay on the page — this does not mint ids or replace Run.
+ * Run gate shared by every query surface: run once per distinct `queryId`.
+ *
+ * The id already present when the gate is created counts as well — a share link, a reload or
+ * a new tab mounts the page with `queryId` already in the URL, so a change-only watch would
+ * never see it. The `canExecute` watch covers hydration that finishes *after* the id arrives
+ * (Traces hydrates in `onMounted`, where `canExecute` is still false at registration).
+ *
+ * Hydrate and user-Run stay on the page — this neither mints ids nor replaces Run.
  */
-export default function useUrlQueryRun(options: UseUrlQueryRunOptions) {
-  const route = useRoute()
+export function createUrlQueryRunGate({ queryId, canExecute, onExecute }: UrlQueryRunGateOptions) {
   let lastExecutedId: string | undefined
 
   function tryExecute() {
-    const id = readQueryId(route.query.queryId)
+    const id = readQueryId(queryId())
     if (!id || id === lastExecutedId) return
-    if (!options.canExecute()) return
+    if (!canExecute()) return
     lastExecutedId = id
     nextTick(() => {
-      Promise.resolve(options.onExecute()).catch(() => undefined)
+      Promise.resolve(onExecute()).catch(() => undefined)
     })
   }
 
-  watch(() => route.query.queryId, tryExecute)
+  watch(queryId, tryExecute, { immediate: true })
   // tsColumn / form may arrive after queryId (hydrate race).
   watch(
-    () => options.canExecute(),
+    () => canExecute(),
     (ready) => {
       if (ready) tryExecute()
     }
   )
+}
+
+export interface UseUrlQueryRunOptions {
+  /** True when hydrated page state is ready to run (e.g. table + tsColumn). */
+  canExecute: () => boolean
+  onExecute: () => void | Promise<void>
+}
+
+export default function useUrlQueryRun(options: UseUrlQueryRunOptions) {
+  const route = useRoute()
+  createUrlQueryRunGate({
+    queryId: () => route.query.queryId,
+    canExecute: options.canExecute,
+    onExecute: options.onExecute,
+  })
 }

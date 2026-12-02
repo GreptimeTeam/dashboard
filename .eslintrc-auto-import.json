@@ -127,6 +127,7 @@
     "watchSyncEffect": true,
     "useDrawerUrlSync": true,
     "mintQueryId": true,
-    "useUrlQueryRun": true
+    "useUrlQueryRun": true,
+    "createUrlQueryRunGate": true
   }
 }
