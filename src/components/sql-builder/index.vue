@@ -539,11 +539,18 @@ a-modal(
     }
   })
 
-  // Watch tsColumn changes and update form state
+  // Watch tsColumn changes and update form state. Before the table schema arrives `tsColumn` is
+  // null; keep the URL-provided one (see `useQueryUrlSync`) so `generateSql` can still add the
+  // time filter for a deep link / Guide Run that executes before the schema loads.
   watch(
     tsColumn,
     (newTsColumn) => {
-      form.tsColumn = newTsColumn
+      if (newTsColumn) {
+        form.tsColumn = newTsColumn
+      } else if (fields.value.length) {
+        // Schema loaded and it has no timestamp column — clear a column carried in from a URL.
+        form.tsColumn = null
+      }
     },
     { immediate: true }
   )

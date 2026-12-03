@@ -135,6 +135,14 @@ function builderForm(form: Record<string, unknown>): string {
 
 type BuilderCondition = { field: string; operator: string; value: string; relation?: 'AND' | 'OR' }
 
+/**
+ * URL payloads only hydrate; `queryId` is what makes a page run. Every deep link below carries a
+ * fresh one, mirroring what the product writes (Guide Run) and what users share.
+ */
+function runId(): string {
+  return Math.random().toString(36).substring(2, 15)
+}
+
 export function logsUrl(
   options: { conditions?: BuilderCondition[]; limit?: number; timeQuery?: string; table?: string } = {}
 ): string {
@@ -147,7 +155,7 @@ export function logsUrl(
     limit,
     tsColumn: { name: 'timestamp', data_type: 'TimestampNanosecond' },
   })
-  return `/dashboard/logs-query?editorType=builder&${timeQuery}&builderForm=${form}`
+  return `/dashboard/logs-query?editorType=builder&${timeQuery}&builderForm=${form}&queryId=${runId()}`
 }
 
 export function tracesUrl(
@@ -167,7 +175,7 @@ export function tracesUrl(
     limit,
     tsColumn: { name: 'timestamp', data_type: 'TimestampNanosecond' },
   })
-  return `/dashboard/traces?editorType=builder&${timeQuery}&builderForm=${form}`
+  return `/dashboard/traces?editorType=builder&${timeQuery}&builderForm=${form}&queryId=${runId()}`
 }
 
 export function metricsUrl(
@@ -176,13 +184,14 @@ export function metricsUrl(
 ): string {
   const { tab = 'graph', timeQuery = SEED_QUERY, step } = options
   const stepQuery = step ? `&stepType=custom&stepValue=${step}` : ''
-  return `/dashboard/metrics-query?promql=${encodeURIComponent(promql)}&tab=${tab}&${timeQuery}${stepQuery}`
+  return `/dashboard/metrics-query?promql=${encodeURIComponent(
+    promql
+  )}&tab=${tab}&${timeQuery}${stepQuery}&queryId=${runId()}`
 }
 
 export function queryUrl(sql?: string): string {
   if (!sql) return '/dashboard/query'
-  const queryId = Math.random().toString(36).substring(2, 15)
-  return `/dashboard/query?sql=${encodeURIComponent(sql)}&queryId=${queryId}`
+  return `/dashboard/query?sql=${encodeURIComponent(sql)}&queryId=${runId()}`
 }
 
 /**

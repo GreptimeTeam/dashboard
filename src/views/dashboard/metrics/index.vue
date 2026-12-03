@@ -342,16 +342,6 @@ a-layout.new-layout.new-layout--workspace
   // Hydrate before the URL run gate so cold `?promql=` is visible to `canExecute`.
   initializeFromQuery()
 
-  onMounted(() => {
-    nextTick(() => {
-      // A URL without a run id (typed link, reload of a user-built URL) runs once on arrival.
-      // Guide / share links carry `queryId`, and the gate below runs those.
-      if (!route.query.queryId) {
-        syncUrlAndRun()
-      }
-    })
-  })
-
   /** Query-relevant controls as they are right now — used to tell a real URL change from an echo. */
   function currentParams() {
     return JSON.stringify({

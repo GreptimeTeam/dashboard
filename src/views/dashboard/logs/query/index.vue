@@ -207,7 +207,6 @@
     columns,
     rows,
     totalRowCount,
-    canExecuteInitialQuery,
   } = useQueryExecution(builder, textEditor, timeRange)
   // 5. URL sync
   const urlSync = useQueryUrlSync({
@@ -348,18 +347,6 @@
     canExecute: () => isLogsQueryRoute() && builderReady(),
     onExecute: () => handleQuery(true),
   })
-
-  // Cold deep-link without queryId (bookmark / e2e): keep the existing auto-run.
-  watch(
-    canExecuteInitialQuery,
-    (canExecute) => {
-      if (!canExecute || route.query.queryId) return
-      nextTick(() => {
-        handleQuery()
-      })
-    },
-    { immediate: true }
-  )
 
   // Export modal state
   const exportModalVisible = ref(false)

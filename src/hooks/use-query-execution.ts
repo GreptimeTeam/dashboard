@@ -35,8 +35,6 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
   const rows = shallowRef<any[]>([])
   const totalRowCount = ref<number | null>(null)
 
-  const hasExecutedInitialQuery = ref(false)
-
   /** Page size actually used by the SQL (text mode may set LIMIT inline). */
   function resolvePageSize(): number {
     const match = /limit\s+(\d+)\s*;?\s*$/i.exec((queryState.sql || '').trim())
@@ -49,13 +47,6 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     const fromState = Number(queryState.limit)
     return fromState > 0 ? fromState : 0
   }
-
-  const canExecuteInitialQuery = computed(() => {
-    if (editorType.value === 'builder') {
-      return builder.builderFormState.table && builder.builderFormState.tsColumn && !hasExecutedInitialQuery.value
-    }
-    return textEditor.textEditorState.sql && textEditor.textEditorState.tsColumn && !hasExecutedInitialQuery.value
-  })
 
   function getCurrentStateProp(prop: string) {
     if (editorType.value === 'builder') {
@@ -111,7 +102,6 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
   }
 
   async function executeQuery(isNewQuery = true) {
-    hasExecutedInitialQuery.value = true
     let currentSql = ''
     if (!isNewQuery) {
       currentSql = queryState.sql
@@ -351,7 +341,6 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     columns,
     rows,
     totalRowCount,
-    canExecuteInitialQuery,
   }
 }
 

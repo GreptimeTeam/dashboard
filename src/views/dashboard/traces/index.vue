@@ -144,8 +144,11 @@
   const textEditor = useTextEditorState()
 
   // 4. Query execution state
-  const { editorType, executeQuery, exportToCSV, queryState, loading, columns, rows, canExecuteInitialQuery } =
-    useQueryExecution(builder, textEditor, timeRange)
+  const { editorType, executeQuery, exportToCSV, queryState, loading, columns, rows } = useQueryExecution(
+    builder,
+    textEditor,
+    timeRange
+  )
 
   // 5. URL sync
   const urlSync = useQueryUrlSync({
@@ -215,12 +218,6 @@
   useUrlQueryRun({
     canExecute: () => isTraceQueryRoute() && builderReady(),
     onExecute: handleQuery,
-  })
-
-  // Cold deep-link without queryId: same readiness gate as before (no immediate — wait for flip).
-  watch(canExecuteInitialQuery, (canExecute) => {
-    if (!canExecute || route.query.queryId) return
-    handleQuery()
   })
 
   function handleTimeRangeUpdate(newTimeRange) {
