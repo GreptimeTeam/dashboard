@@ -1,0 +1,35 @@
+---
+description: Feature branches must track their own remote branch — never origin/main
+alwaysApply: true
+---
+
+# Feature branch upstream
+
+This has caused accidental pushes to `main` before. Follow every time.
+
+## Hard rules
+
+- Creating a feature branch from `origin/main` **must** use `--no-track`:
+  ```bash
+  git fetch origin
+  git switch -c <branch> --no-track origin/main
+  ```
+- **Never** `git checkout -b <branch> origin/main` / `git switch -c <branch> origin/main` without `--no-track` — that sets upstream to `origin/main`.
+- Upstream must be `origin/<branch>`, never `origin/main`.
+- First publish with an explicit refspec only:
+  ```bash
+  git push -u origin HEAD:<branch>
+  ```
+- **Never** `git push origin HEAD:main` or a plain `git push` while upstream is `origin/main`.
+
+## Guard before every push
+
+```bash
+git rev-parse --abbrev-ref --symbolic-full-name @{u} 2>/dev/null
+```
+
+- Empty / no upstream → OK to publish with `git push -u origin HEAD:<branch>`
+- `origin/<branch>` → OK
+- `origin/main` (or anything else) → **stop**, `git branch --unset-upstream`, then publish with the explicit refspec above
+
+After create or push, `git status -sb` / `git branch -vv` must show `[origin/<branch>]`, not `[origin/main]`.

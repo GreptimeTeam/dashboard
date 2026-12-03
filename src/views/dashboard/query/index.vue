@@ -92,7 +92,19 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
     codes.value.sql = existing ? `${existing}\n${sql}` : sql
   }
 
-  watch(routeSql, syncRouteSqlToEditor, { immediate: true })
+  /**
+   * Apply `?sql=` to the editor, and mint an id when the URL has none (bookmark, pasted link).
+   * This page is keep-alive, so `setup` alone is not enough: a later in-app navigation to
+   * `?sql=` must reach the gate as well.
+   */
+  function applyRouteSql() {
+    syncRouteSqlToEditor()
+    if (routeSql.value && !route.query.queryId) {
+      router.replace({ query: { ...route.query, queryId: mintQueryId() } })
+    }
+  }
+
+  watch(routeSql, applyRouteSql, { immediate: true })
 
   useUrlQueryRun({
     canExecute: () => Boolean(routeSql.value),
@@ -105,11 +117,6 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
       if (res?.log) session.appendLog(res.log)
     },
   })
-
-  // Cold `?sql=` without queryId (bookmark): mint so the gate above runs once.
-  if (routeSql.value && !route.query.queryId) {
-    router.replace({ query: { ...route.query, queryId: mintQueryId() } })
-  }
 
   watch(sidebarWidth, (newWidth) => {
     if (newWidth < 100) {
