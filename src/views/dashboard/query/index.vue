@@ -42,10 +42,10 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
 
 <script lang="ts" setup name="query">
   import { useMagicKeys, useActiveElement } from '@vueuse/core'
-  import { useRoute, useRouter } from 'vue-router'
+  import { useRoute } from 'vue-router'
   import { useQueryFocusMode } from '@/composables/use-query-focus-mode'
   import useUiPref from '@/composables/use-ui-pref'
-  import useUrlQueryRun, { mintQueryId } from '@/hooks/use-url-query-run'
+  import useUrlQueryRun from '@/hooks/use-url-query-run'
   import { decodeMaybeEncoded } from '@/utils/query-url'
   import { provideQuerySession } from './use-query-session'
 
@@ -58,7 +58,6 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
   const appStore = useAppStore()
   const { databaseList, database } = storeToRefs(useAppStore())
   const route = useRoute()
-  const router = useRouter()
   const originalDatabase = ref<string | undefined>(undefined)
   const { queryType, codes, runQuery, inputFromNewLineToQueryCode, sqlView } = useQueryCode()
   const session = provideQuerySession()
@@ -92,19 +91,8 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
     codes.value.sql = existing ? `${existing}\n${sql}` : sql
   }
 
-  /**
-   * Apply `?sql=` to the editor, and mint an id when the URL has none (bookmark, pasted link).
-   * This page is keep-alive, so `setup` alone is not enough: a later in-app navigation to
-   * `?sql=` must reach the gate as well.
-   */
-  function applyRouteSql() {
-    syncRouteSqlToEditor()
-    if (routeSql.value && !route.query.queryId) {
-      router.replace({ query: { ...route.query, queryId: mintQueryId() } })
-    }
-  }
-
-  watch(routeSql, applyRouteSql, { immediate: true })
+  // `?sql=` is URL state only: it fills the editor. Execution needs a `queryId` in the URL.
+  watch(routeSql, syncRouteSqlToEditor, { immediate: true })
 
   useUrlQueryRun({
     canExecute: () => Boolean(routeSql.value),

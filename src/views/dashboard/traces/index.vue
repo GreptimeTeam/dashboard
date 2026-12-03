@@ -93,9 +93,9 @@
 
 <script setup lang="ts">
   import { ref, watch, nextTick, onMounted } from 'vue'
-  import { useRoute } from 'vue-router'
+  import { useRoute, useRouter } from 'vue-router'
   import { IconCode, IconDown, IconRight, IconDownload } from '@arco-design/web-vue/es/icon'
-  import useUrlQueryRun from '@/hooks/use-url-query-run'
+  import useUrlQueryRun, { mintQueryId } from '@/hooks/use-url-query-run'
   import SQLBuilder from '@/components/sql-builder/index.vue'
   import SqlTextEditor from '@/components/sql-text-editor/index.vue'
   import { getSignalDatabase } from '@/observability/signal-database'
@@ -144,8 +144,11 @@
   const textEditor = useTextEditorState()
 
   // 4. Query execution state
-  const { editorType, executeQuery, exportToCSV, queryState, loading, columns, rows, canExecuteInitialQuery } =
-    useQueryExecution(builder, textEditor, timeRange)
+  const { editorType, executeQuery, exportToCSV, queryState, loading, columns, rows } = useQueryExecution(
+    builder,
+    textEditor,
+    timeRange
+  )
 
   // 5. URL sync
   const urlSync = useQueryUrlSync({
@@ -161,6 +164,18 @@
   const sqlBuilderRef = ref()
   const timeRangeSelectRef = ref()
   const route = useRoute()
+  const router = useRouter()
+  /** Assigned once the run gate is created below; a page-run marks the id it recorded. */
+  const runGate: { markExecuted: (id?: string) => void } = { markExecuted: () => undefined }
+
+  /** A run records its own id so the URL is runnable; the gate must not re-run it. */
+  function recordRunId(): string | undefined {
+    if (typeof route.query.queryId === 'string') return undefined
+    const id = mintQueryId()
+    runGate.markExecuted(id)
+    return id
+  }
+
   const isTraceQueryRoute = () => route.name === 'trace-query'
   const allResults = ref([])
 
@@ -191,7 +206,7 @@
     executeQuery().then((results) => {
       if (!isTraceQueryRoute()) return
       allResults.value = results || []
-      updateQueryParams()
+      updateQueryParams(recordRunId())
       publishQueryTable()
     })
     // CountChart mounts only after queryState.sql is set — wait a tick for the ref.
@@ -212,16 +227,10 @@
   }
 
   // Guide / share links: execute when URL carries queryId (hydrate stays in useQueryUrlSync).
-  useUrlQueryRun({
+  runGate.markExecuted = useUrlQueryRun({
     canExecute: () => isTraceQueryRoute() && builderReady(),
     onExecute: handleQuery,
-  })
-
-  // Cold deep-link without queryId: same readiness gate as before (no immediate — wait for flip).
-  watch(canExecuteInitialQuery, (canExecute) => {
-    if (!canExecute || route.query.queryId) return
-    handleQuery()
-  })
+  }).markExecuted
 
   function handleTimeRangeUpdate(newTimeRange) {
     time.value = 0 // Switch to custom mode

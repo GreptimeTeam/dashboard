@@ -30,7 +30,15 @@ export interface UrlQueryRunGateOptions {
  *
  * Hydrate and user-Run stay on the page — this neither mints ids nor replaces Run.
  */
-export function createUrlQueryRunGate({ queryId, canExecute, onExecute }: UrlQueryRunGateOptions) {
+export interface UrlQueryRunGate {
+  /**
+   * Mark `id` (defaults to the current URL id) as already executed. A page that ran a query
+   * itself uses this after writing its own id, so the gate does not run it a second time.
+   */
+  markExecuted: (id?: string) => void
+}
+
+export function createUrlQueryRunGate({ queryId, canExecute, onExecute }: UrlQueryRunGateOptions): UrlQueryRunGate {
   let lastExecutedId: string | undefined
 
   function tryExecute() {
@@ -51,6 +59,13 @@ export function createUrlQueryRunGate({ queryId, canExecute, onExecute }: UrlQue
       if (ready) tryExecute()
     }
   )
+
+  return {
+    markExecuted(id?: string) {
+      const value = readQueryId(id ?? queryId())
+      if (value) lastExecutedId = value
+    },
+  }
 }
 
 export interface UseUrlQueryRunOptions {
@@ -59,9 +74,9 @@ export interface UseUrlQueryRunOptions {
   onExecute: () => void | Promise<void>
 }
 
-export default function useUrlQueryRun(options: UseUrlQueryRunOptions) {
+export default function useUrlQueryRun(options: UseUrlQueryRunOptions): UrlQueryRunGate {
   const route = useRoute()
-  createUrlQueryRunGate({
+  return createUrlQueryRunGate({
     queryId: () => route.query.queryId,
     canExecute: options.canExecute,
     onExecute: options.onExecute,

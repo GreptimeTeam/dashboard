@@ -158,10 +158,10 @@
 
 <script setup lang="ts">
   import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
-  import { useRoute } from 'vue-router'
+  import { useRoute, useRouter } from 'vue-router'
   import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
-  import useUrlQueryRun from '@/hooks/use-url-query-run'
+  import useUrlQueryRun, { mintQueryId } from '@/hooks/use-url-query-run'
   import SQLBuilder from '@/components/sql-builder/index.vue'
   import SqlTextEditor from '@/components/sql-text-editor/index.vue'
   import { replaceTimePlaceholders } from '@/utils/sql'
@@ -181,6 +181,17 @@
   })
 
   const route = useRoute()
+  const router = useRouter()
+  /** Assigned once the run gate is created below; a page-run marks the id it recorded. */
+  const runGate: { markExecuted: (id?: string) => void } = { markExecuted: () => undefined }
+
+  /** A run records its own id so the URL is runnable (reload / copy); the gate must not re-run it. */
+  function recordRunId(): string | undefined {
+    if (typeof route.query.queryId === 'string') return undefined
+    const id = mintQueryId()
+    runGate.markExecuted(id)
+    return id
+  }
   const { t } = useI18n()
   const isLogsQueryRoute = () => route.name === 'log-query'
   const timeRange = useTimeRange()
@@ -207,7 +218,6 @@
     columns,
     rows,
     totalRowCount,
-    canExecuteInitialQuery,
   } = useQueryExecution(builder, textEditor, timeRange)
   // 5. URL sync
   const urlSync = useQueryUrlSync({
@@ -326,7 +336,7 @@
     executeQuery(isNewQuery).then(() => {
       if (!isLogsQueryRoute()) return
       if (isNewQuery) {
-        updateQueryParams()
+        updateQueryParams(recordRunId())
         publishQueryTable()
       }
     })
@@ -344,22 +354,10 @@
   }
 
   // Guide / share links: execute when URL carries queryId (hydrate stays in useQueryUrlSync).
-  useUrlQueryRun({
+  runGate.markExecuted = useUrlQueryRun({
     canExecute: () => isLogsQueryRoute() && builderReady(),
     onExecute: () => handleQuery(true),
-  })
-
-  // Cold deep-link without queryId (bookmark / e2e): keep the existing auto-run.
-  watch(
-    canExecuteInitialQuery,
-    (canExecute) => {
-      if (!canExecute || route.query.queryId) return
-      nextTick(() => {
-        handleQuery()
-      })
-    },
-    { immediate: true }
-  )
+  }).markExecuted
 
   // Export modal state
   const exportModalVisible = ref(false)

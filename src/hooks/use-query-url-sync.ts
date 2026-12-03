@@ -54,7 +54,7 @@ const useQueryUrlSync = ({ builderFormState, textEditorState, timeRange, editorT
     }
   }
 
-  function updateQueryParams() {
+  function updateQueryParams(runId?: string) {
     const query = { ...route.query }
     // Editor type
     query[urlParams.editorType || 'editorType'] = editorType.value
@@ -78,6 +78,8 @@ const useQueryUrlSync = ({ builderFormState, textEditorState, timeRange, editorT
     } else {
       delete query[urlParams.builderForm || 'builderForm']
     }
+    // A user-triggered run records its id so the URL itself is runnable (reload / share).
+    if (runId) query.queryId = runId
     applyingLocalUrlUpdate = true
     Promise.resolve(router.replace({ query })).finally(() => {
       nextTick(() => {

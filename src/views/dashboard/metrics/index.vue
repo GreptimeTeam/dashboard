@@ -86,7 +86,7 @@ a-layout.new-layout.new-layout--workspace
   import { useI18n } from 'vue-i18n'
   import { useRoute, useRouter } from 'vue-router'
   import { useSeries } from '@/hooks/use-series'
-  import useUrlQueryRun from '@/hooks/use-url-query-run'
+  import useUrlQueryRun, { mintQueryId } from '@/hooks/use-url-query-run'
   import useUiPref from '@/composables/use-ui-pref'
   import TimezoneInstantPicker from '@/components/time-select/instant-picker.vue'
   import { Message } from '@arco-design/web-vue'
@@ -107,6 +107,16 @@ a-layout.new-layout.new-layout--workspace
   const { t } = useI18n()
   const route = useRoute()
   const router = useRouter()
+  /** Assigned once the run gate is created below; a page-run marks the id it recorded. */
+  const runGate: { markExecuted: (id?: string) => void } = { markExecuted: () => undefined }
+
+  /** A run records its own id so the URL is runnable; the gate must not re-run it. */
+  function recordRunId(): string | undefined {
+    if (typeof route.query.queryId === 'string') return undefined
+    const id = mintQueryId()
+    runGate.markExecuted(id)
+    return id
+  }
   const seriesHook = useSeries()
   const {
     currentQuery,
@@ -199,8 +209,9 @@ a-layout.new-layout.new-layout--workspace
   /**
    * Persist the controls to the URL. Same role as `useQueryUrlSync` on Logs/Traces: it never
    * starts a query — runs are explicit (Run, control changes, the `queryId` run gate).
+   * `runId` records a user-triggered run so the URL itself is runnable.
    */
-  const updateQueryParams = () => {
+  const updateQueryParams = (runId?: string) => {
     const query = { ...route.query }
 
     if (currentQuery.value.trim()) {
@@ -235,6 +246,8 @@ a-layout.new-layout.new-layout--workspace
     } else {
       delete query.instantTime
     }
+
+    if (runId) query.queryId = runId
 
     const prevQuery = { ...route.query }
     delete prevQuery.queryId
@@ -291,7 +304,7 @@ a-layout.new-layout.new-layout--workspace
    */
   const syncUrlAndRun = useDebounceFn(async () => {
     if (!currentQuery.value.trim()) return
-    updateQueryParams()
+    updateQueryParams(recordRunId())
     await executeCurrent()
   }, 50)
 
@@ -342,29 +355,8 @@ a-layout.new-layout.new-layout--workspace
   // Hydrate before the URL run gate so cold `?promql=` is visible to `canExecute`.
   initializeFromQuery()
 
-  onMounted(() => {
-    nextTick(() => {
-      // A URL without a run id (typed link, reload of a user-built URL) runs once on arrival.
-      // Guide / share links carry `queryId`, and the gate below runs those.
-      if (!route.query.queryId) {
-        syncUrlAndRun()
-      }
-    })
-  })
-
-  /** Query-relevant controls as they are right now — used to tell a real URL change from an echo. */
-  function currentParams() {
-    return JSON.stringify({
-      promql: currentQuery.value.trim(),
-      tab: activeTab.value,
-      time: time.value,
-      rangeTime: rangeTime.value,
-      stepType: stepSelectionType.value,
-      step: currentStep.value,
-      instant: instantQueryTime.value ? instantQueryTime.value.getTime() : 0,
-    })
-  }
-
+  // URL state changes (a link from another page, browser back) only hydrate the controls.
+  // Execution is the gate's job below: it needs a `queryId`.
   watch(
     () => {
       const { queryId, ...otherParams } = route.query
@@ -372,20 +364,15 @@ a-layout.new-layout.new-layout--workspace
     },
     (newParams, oldParams) => {
       if (JSON.stringify(newParams) === JSON.stringify(oldParams)) return
-      const before = currentParams()
       initializeFromQuery()
-      // Same controls as before → this write was ours; nothing to run.
-      if (currentParams() === before) return
-      // An in-app link without a run id (e2e `visit`, pasted URL) runs like a fresh arrival.
-      if (!route.query.queryId) syncUrlAndRun()
     },
     { deep: true }
   )
 
-  useUrlQueryRun({
+  runGate.markExecuted = useUrlQueryRun({
     canExecute: () => Boolean(currentQuery.value.trim()),
     onExecute: executeCurrent,
-  })
+  }).markExecuted
 
   const { hideSidebar } = storeToRefs(useAppStore())
 </script>
