@@ -2,17 +2,18 @@
 .execution-strip(v-show="visible")
   .execution-strip__bar
     .execution-strip__main
-      template(v-if="latestLog")
-        icon-close-circle.execution-strip__icon.danger-color(v-if="latestLog.error")
+      template(v-if="displayLog")
+        icon-close-circle.execution-strip__icon.danger-color(v-if="isError")
         icon-check-circle.execution-strip__icon.success-color(v-else)
-        span.execution-strip__meta(v-if="latestLog.startTime") {{ latestLog.startTime }}
-        span.execution-strip__summary(v-if="summaryText" :class="{ 'is-error': !!latestLog.error }") {{ summaryText }}
+        span.execution-strip__meta(v-if="displayLog.startTime") {{ displayLog.startTime }}
+        span.execution-strip__meta(v-if="statementLabel") {{ statementLabel }}
+        span.execution-strip__summary(v-if="summaryText" :class="{ 'is-error': isError }") {{ summaryText }}
         span.execution-strip__timing(v-if="timingText" :title="timingDetail") {{ timingText }}
-        span.execution-strip__sql(v-if="sqlPreview" :title="latestLog.codeInfo") {{ sqlPreview }}
+        span.execution-strip__sql(v-if="sqlPreview" :title="sqlFull") {{ sqlPreview }}
       span.execution-strip__empty(v-else) {{ $t('dashboard.executionStripEmpty') }}
     .execution-strip__actions
       a-button.gpt-btn-toolbar(
-        v-if="latestLog?.codeInfo"
+        v-if="sqlFull"
         type="text"
         size="small"
         @click="copySql"
@@ -30,33 +31,71 @@
 <script lang="ts" setup>
   import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
-  import type { Log } from '@/types/log'
+  import i18n from '@/locale'
+  import type { Log, LogStatementRef } from '@/types/log'
   import LogsNew from '@/views/dashboard/modules/logs-new.vue'
 
   const props = defineProps<{
     logs: Log[]
+    activeStatementIndex?: number | null
     visible?: boolean
   }>()
 
   const { t } = useI18n()
   const expanded = ref(false)
 
-  const latestLog = computed(() => {
+  /** Prefer a log that contains the cursor statement; otherwise fall back to latest. */
+  const matched = computed((): { log: Log; stmt?: LogStatementRef } | null => {
     if (!props.logs?.length) return null
-    return props.logs[props.logs.length - 1]
+    const index = props.activeStatementIndex
+    if (index == null) {
+      return { log: props.logs[props.logs.length - 1] }
+    }
+    const withStmt = [...props.logs]
+      .reverse()
+      .map((log) => ({
+        log,
+        stmt: log.statements?.find((item) => item.statementIndex === index),
+      }))
+      .find((item) => item.stmt)
+    if (withStmt?.stmt) return { log: withStmt.log, stmt: withStmt.stmt }
+    return { log: props.logs[props.logs.length - 1] }
+  })
+
+  const displayLog = computed(() => matched.value?.log || null)
+  const activeStmt = computed(() => matched.value?.stmt)
+
+  const isError = computed(() => {
+    const log = displayLog.value
+    if (!log) return false
+    if (log.error) return true
+    return activeStmt.value?.status === 'error'
+  })
+
+  const statementLabel = computed(() => {
+    if (props.activeStatementIndex == null || !activeStmt.value) return ''
+    return `#${props.activeStatementIndex + 1}`
   })
 
   const summaryText = computed(() => {
-    const log = latestLog.value
+    const log = displayLog.value
     if (!log) return ''
     if (log.error) return log.error
+    const stmt = activeStmt.value
+    if (stmt && stmt.kind === 'select' && stmt.rowCount != null) {
+      return i18n.global.tc('dashboard.select', stmt.rowCount, { rowCount: stmt.rowCount })
+    }
+    if (stmt && stmt.kind === 'affect' && stmt.rowCount != null) {
+      return i18n.global.tc('dashboard.affect', stmt.rowCount, { rowCount: stmt.rowCount })
+    }
     return log.message || ''
   })
 
+  const sqlFull = computed(() => activeStmt.value?.queryText || displayLog.value?.codeInfo || '')
+
   const sqlPreview = computed(() => {
-    const log = latestLog.value
-    if (!log?.codeInfo) return ''
-    const text = log.codeInfo.replace(/\s+/g, ' ').trim()
+    const text = sqlFull.value.replace(/\s+/g, ' ').trim()
+    if (!text) return ''
     if (text.length <= 72) return text
     return `${text.slice(0, 72)}…`
   })
@@ -68,13 +107,13 @@
   }
 
   const timingText = computed(() => {
-    const log = latestLog.value
-    if (!log || log.error || log.networkTime == null) return ''
+    const log = displayLog.value
+    if (!log || isError.value || log.networkTime == null) return ''
     return `in ${log.networkTime} ms`
   })
 
   const timingDetail = computed(() => {
-    const log = latestLog.value
+    const log = displayLog.value
     if (!log || log.execution_time_ms == null || log.networkTime == null) return ''
     return [
       t('dashboard.executeTime', { time: log.execution_time_ms }),
@@ -83,7 +122,7 @@
   })
 
   const copySql = async () => {
-    const sql = latestLog.value?.codeInfo
+    const sql = sqlFull.value
     if (!sql) return
     try {
       await navigator.clipboard.writeText(sql)

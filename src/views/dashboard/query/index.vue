@@ -18,7 +18,12 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
       ) 
         .editor-block(v-show="!focusMode")
           Editor(:focus-mode="focusMode")
-        ExecutionStrip(v-show="!focusMode" :logs="session.queryLogs.value" :visible="true")
+        ExecutionStrip(
+          v-show="!focusMode"
+          :logs="session.queryLogs.value"
+          :active-statement-index="session.activeStatementIndex.value"
+          :visible="true"
+        )
         .query-results-panel
           DataView(
             v-if="!!session.results.value?.length || session.explainResults.value.length > 0"

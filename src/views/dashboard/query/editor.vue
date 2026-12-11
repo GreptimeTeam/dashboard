@@ -170,6 +170,12 @@ a-modal(
   import useUiPref from '@/composables/use-ui-pref'
   import { useQuerySession } from './use-query-session'
   import { runLiveExplain } from './run-live-explain'
+  import {
+    createStatementDecorationExtension,
+    isSourceRangeFresh,
+    setStatementDecorations,
+    type StatementStatusMark,
+  } from './statement-decorations'
   import { durationExamples, timeOptionsArray, getQueryTimeMap, getDurations } from '../config'
 
   const { t } = useI18n()
@@ -298,12 +304,14 @@ a-modal(
     if (!sql) {
       currentQueryNumber.value = 0
       currentStatement.value = ''
+      session.activeStatementIndex.value = null
       return
     }
 
     if (queryType.value === 'promql') {
       currentQueryNumber.value = 0
       currentStatement.value = sql
+      session.activeStatementIndex.value = 0
       return
     }
 
@@ -314,6 +322,7 @@ a-modal(
       const { statement, index } = result
       currentQueryNumber.value = index + 1
       currentStatement.value = statement.text
+      session.activeStatementIndex.value = index
 
       // Create a preview version (first few words) of the SQL statement
       const previewText = statement.text.replace(/\s+/g, ' ').substring(0, 25).trim()
@@ -321,8 +330,45 @@ a-modal(
     } else {
       currentQueryNumber.value = 0
       currentStatement.value = ''
+      session.activeStatementIndex.value = null
       currentSqlPreview.value = 'dashboard.runSQL'
     }
+  }
+
+  const collectStatementStatuses = (doc: string): StatementStatusMark[] => {
+    const byIndex = new Map<number, StatementStatusMark>()
+    session.queryLogs.value.forEach((log) => {
+      if (!log.statements?.length) return
+      const status: StatementStatusMark['status'] = log.error ? 'error' : 'success'
+      log.statements.forEach((stmt) => {
+        if (!stmt.sourceRange) return
+        if (!isSourceRangeFresh(doc, stmt.sourceRange, stmt.queryText)) return
+        byIndex.set(stmt.statementIndex, {
+          statementIndex: stmt.statementIndex,
+          range: stmt.sourceRange,
+          status: stmt.status === 'error' || log.error ? 'error' : status,
+        })
+      })
+    })
+    return [...byIndex.values()]
+  }
+
+  const syncStatementDecorations = () => {
+    const view = sqlView.value
+    if (!view || queryType.value !== 'sql') return
+
+    const doc = view.state.doc.toString()
+    const cursor = view.state.selection.main.from
+    const statements = parseSqlStatements(doc)
+    const atCursor = findStatementAtPosition(statements, cursor)
+    const currentRange = atCursor ? { start: atCursor.statement.start, end: atCursor.statement.end } : null
+
+    view.dispatch({
+      effects: setStatementDecorations.of({
+        currentRange,
+        statuses: collectStatementStatuses(doc),
+      }),
+    })
   }
 
   const codeUpdate = (type: string) => {
@@ -332,6 +378,7 @@ a-modal(
       cursorAt.value = [ranges[0].from, ranges[0].to]
 
       updateCurrentStatement(view.state.doc.toString(), ranges[0].from)
+      if (type === 'sql') syncStatementDecorations()
     }
   }
 
@@ -359,6 +406,7 @@ a-modal(
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)
     if (res?.log) session.appendLog(res.log)
+    nextTick(() => syncStatementDecorations())
   }
 
   const resolveStatementToRun = (): {
@@ -406,6 +454,7 @@ a-modal(
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)
     if (res?.log) session.appendLog(res.log)
+    nextTick(() => syncStatementDecorations())
   }
 
   const formatSql = async () => {
@@ -536,8 +585,15 @@ a-modal(
     },
   ])
 
-  const extensionsForSql = [myKeymap, ...extensions.value.sql]
+  const extensionsForSql = [myKeymap, createStatementDecorationExtension(), ...extensions.value.sql]
   const extensionsForPromql = [myKeymap, ...extensions.value.promql]
+
+  watch(
+    () => session.queryLogs.value.length,
+    () => {
+      nextTick(() => syncStatementDecorations())
+    }
+  )
   const placeholder = `Paste response from explain analyze format json here. Example format:
   {
     "output": [

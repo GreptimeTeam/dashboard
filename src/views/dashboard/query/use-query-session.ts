@@ -7,6 +7,8 @@ export interface QuerySessionState {
   results: Ref<ResultType[]>
   explainResults: Ref<ResultType[]>
   queryLogs: Ref<Log[]>
+  /** 0-based statement under the SQL editor cursor; null when unknown. */
+  activeStatementIndex: Ref<number | null>
   appendResults: (newResults: ResultType[]) => void
   appendLog: (log: Log) => void
   clearAll: () => void
@@ -36,6 +38,7 @@ export function provideQuerySession(): QuerySessionState {
   const results = ref<ResultType[]>([])
   const explainResults = ref<ResultType[]>([])
   const queryLogs = ref<Log[]>([])
+  const activeStatementIndex = ref<number | null>(null)
 
   // SSE explain streams need to be cancelled when their result tab is closed.
   const explainAbortControllers = new Map<number | string, AbortController>()
@@ -71,6 +74,7 @@ export function provideQuerySession(): QuerySessionState {
     results.value = []
     explainResults.value = []
     queryLogs.value = []
+    activeStatementIndex.value = null
   }
 
   const removeResult = (payload: { key: number | string; type: string }) => {
@@ -114,6 +118,7 @@ export function provideQuerySession(): QuerySessionState {
     results,
     explainResults,
     queryLogs,
+    activeStatementIndex,
     appendResults,
     appendLog,
     clearAll,
