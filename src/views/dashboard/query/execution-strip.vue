@@ -8,23 +8,15 @@
         span.execution-strip__meta(v-if="displayLog.startTime") {{ displayLog.startTime }}
         span.execution-strip__meta(v-if="statementLabel") {{ statementLabel }}
         span.execution-strip__summary(v-if="summaryText" :class="{ 'is-error': isError }") {{ summaryText }}
-        span.execution-strip__timing(v-if="timingText" :title="timingDetail") {{ timingText }}
-        span.execution-strip__sql(
-          v-if="sqlDisplay"
-          role="button"
-          tabindex="0"
-          :title="sqlCopyTitle"
-          @click="copySql"
-          @keydown.enter.prevent="copySql"
-        ) {{ sqlDisplay }}
+        span.execution-strip__timing(v-if="timingText") {{ timingText }}
+        .execution-strip__sql-group(v-if="sqlDisplay")
+          span.execution-strip__sql {{ sqlDisplay }}
+          a-tooltip(mini :content="$t('dashboard.copySql')")
+            a-button.gpt-btn-toolbar.execution-strip__copy(type="text" size="small" @click="copySql")
+              template(#icon)
+                icon-copy
       span.execution-strip__empty(v-else) {{ $t('dashboard.executionStripEmpty') }}
     .execution-strip__actions
-      a-button.gpt-btn-toolbar(
-        v-if="sqlFull"
-        type="text"
-        size="small"
-        @click="copySql"
-      ) {{ $t('dashboard.copySql') }}
       a-button.gpt-btn-toolbar(
         type="text"
         size="small"
@@ -32,7 +24,7 @@
         @click="expanded = !expanded"
       ) {{ expanded ? $t('dashboard.collapseLog') : $t('dashboard.expandLog') }}
   .execution-strip__history(v-if="expanded && logs.length")
-    LogsNew(:logs="logs" :simple="false")
+    LogsNew(:logs="logs" :simple="false" :allow-code-popover="false")
 </template>
 
 <script lang="ts" setup>
@@ -133,30 +125,10 @@
   /** Full SQL on one line; CSS ellipsis only if the strip runs out of width. */
   const sqlDisplay = computed(() => sqlFull.value.replace(/\s+/g, ' ').trim())
 
-  const sqlCopyTitle = computed(() => {
-    if (!sqlFull.value) return ''
-    return `${sqlFull.value}\n(${t('dashboard.copySql')})`
-  })
-
-  const networkOnlyMs = (log: Log) => {
-    const total = log.networkTime ?? 0
-    const exec = log.execution_time_ms ?? 0
-    return Math.max(0, total - exec)
-  }
-
   const timingText = computed(() => {
     const log = displayLog.value
     if (!log || isError.value || log.networkTime == null) return ''
     return `in ${log.networkTime} ms`
-  })
-
-  const timingDetail = computed(() => {
-    const log = displayLog.value
-    if (!log || log.execution_time_ms == null || log.networkTime == null) return ''
-    return [
-      t('dashboard.executeTime', { time: log.execution_time_ms }),
-      t('dashboard.network', { time: networkOnlyMs(log) }),
-    ].join('\n')
   })
 
   const copySql = async () => {
@@ -242,8 +214,18 @@
     }
   }
 
-  .execution-strip__sql {
+  .execution-strip__sql-group {
     flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 2px;
+  }
+
+  /* grow:0 so short SQL keeps the copy icon snug; shrink+ellipsis when long */
+  .execution-strip__sql {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -252,11 +234,10 @@
     font-size: var(--gpt-font-base);
     line-height: 20px;
     color: var(--gpt-text-secondary);
-    cursor: pointer;
+  }
 
-    &:hover {
-      color: var(--gpt-text-primary);
-    }
+  .execution-strip__copy {
+    flex: 0 0 auto;
   }
 
   .execution-strip__empty {

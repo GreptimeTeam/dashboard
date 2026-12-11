@@ -358,6 +358,13 @@ a-modal(
     return null
   }
 
+  /** Avoid dispatch→onUpdate→sync loops when the active statement range is unchanged. */
+  let lastDecoratedRange: { start: number; end: number } | null = null
+  let hasDecoratedRange = false
+
+  const sameStatementRange = (a: { start: number; end: number } | null, b: { start: number; end: number } | null) =>
+    (a == null && b == null) || (!!a && !!b && a.start === b.start && a.end === b.end)
+
   const syncStatementDecorations = () => {
     const view = sqlView.value
     if (!view || queryType.value !== 'sql') return
@@ -368,6 +375,10 @@ a-modal(
     const atCursor = findStatementAtPosition(statements, cursor)
     const currentRange = atCursor ? { start: atCursor.statement.start, end: atCursor.statement.end } : null
 
+    if (hasDecoratedRange && sameStatementRange(currentRange, lastDecoratedRange)) return
+
+    hasDecoratedRange = true
+    lastDecoratedRange = currentRange
     view.dispatch({
       effects: setStatementDecorations.of({ currentRange }),
     })
