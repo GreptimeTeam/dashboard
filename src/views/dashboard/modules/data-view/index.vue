@@ -33,7 +33,9 @@ a-tabs.panel-tabs(
     ExplainTabs(:data="explainResult")
   a-tab-pane(v-for="(result) of session.results.value" :key="result.key" closable)
     template(#title)
-      span {{ `${$t('dashboard.result')} ${Number(result.key) - startKey + 1}` }}
+      span.result-tab-title(:class="{ 'is-related': isResultRelated(result) }")
+        span.result-tab-dot(v-if="isResultRelated(result)" aria-hidden="true")
+        span {{ resultTabLabel(result) }}
     .result-container.gpt-table-panel
       .result-toolbar.gpt-results-toolbar(v-if="result.query")
         .view-switch
@@ -191,6 +193,23 @@ a-tabs.panel-tabs(
 
   const tabClick = (key: string | number) => {
     activeTabKey.value = key
+    const isResult = session.results.value.some((item) => item.key === key)
+    session.activeResultKey.value = isResult ? key : null
+  }
+
+  const resultTabLabel = (result: ResultType) => {
+    const base = `${t('dashboard.result')} ${Number(result.key) - startKey.value + 1}`
+    if (typeof result.statementIndex === 'number') {
+      return `${base} · #${result.statementIndex + 1}`
+    }
+    return base
+  }
+
+  /** Mark tabs whose statement matches the editor cursor — never auto-activates the tab. */
+  const isResultRelated = (result: ResultType) => {
+    const index = session.activeStatementIndex.value
+    if (index == null || typeof result.statementIndex !== 'number') return false
+    return result.statementIndex === index
   }
 
   const clearResults = () => {
@@ -245,10 +264,21 @@ a-tabs.panel-tabs(
     () => session.results.value.length,
     (len, oldLen) => {
       if (len > oldLen) {
-        activeTabKey.value = session.results.value.slice(-1)[0].key
+        const newest = session.results.value.slice(-1)[0]
+        activeTabKey.value = newest.key
+        session.activeResultKey.value = newest.key
       }
     }
   )
+
+  watch(activeTabKey, (key) => {
+    if (key == null) {
+      session.activeResultKey.value = null
+      return
+    }
+    const isResult = session.results.value.some((item) => item.key === key)
+    session.activeResultKey.value = isResult ? key : null
+  })
 
   watch(
     () => session.explainResults.value.length,
@@ -274,6 +304,24 @@ a-tabs.panel-tabs(
 </style>
 
 <style lang="less" scoped>
+  .result-tab-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .result-tab-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--gpt-main-purple, #9a6bff);
+    flex-shrink: 0;
+  }
+
+  .result-tab-title.is-related {
+    color: var(--gpt-text-primary);
+  }
+
   .result-container.gpt-table-panel {
     display: flex;
     flex-direction: column;

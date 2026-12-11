@@ -3,6 +3,25 @@ import { formatPromqlQuery, type PromqlFormatResponse } from '@/api/formatter'
 import { Message } from '@arco-design/web-vue'
 import i18n from '@/locale'
 
+/** Store offsets for the trimmed statement content so they match the editor document. */
+const pushSqlStatement = (
+  statements: { text: string; start: number; end: number }[],
+  sql: string,
+  from: number,
+  toInclusive: number
+) => {
+  const raw = sql.substring(from, toInclusive + 1)
+  const text = raw.trim()
+  if (!text || text === ';') return
+
+  const lead = raw.length - raw.trimStart().length
+  const trail = raw.length - raw.trimEnd().length
+  const start = from + lead
+  const end = Math.max(start, toInclusive - trail)
+
+  statements.push({ text, start, end })
+}
+
 export const parseSqlStatements = (sql: string): { text: string; start: number; end: number }[] => {
   if (!sql) return []
 
@@ -51,30 +70,14 @@ export const parseSqlStatements = (sql: string): { text: string; start: number; 
 
     // When we find a semicolon outside a string and outside comments, we've found a statement boundary
     if (char === ';' && !inString && !inSingleLineComment && !inMultiLineComment) {
-      const statementText = sql.substring(currentStart, i + 1).trim()
-      // Only add non-empty statements (ignore standalone semicolons)
-      if (statementText && statementText !== ';') {
-        statements.push({
-          text: statementText,
-          start: currentStart,
-          end: i,
-        })
-      }
+      pushSqlStatement(statements, sql, currentStart, i)
       currentStart = i + 1
     }
   }
 
   // Add the last statement if it doesn't end with a semicolon
   if (currentStart < sql.length) {
-    const lastStatementText = sql.substring(currentStart).trim()
-    // Only add non-empty statements
-    if (lastStatementText) {
-      statements.push({
-        text: lastStatementText,
-        start: currentStart,
-        end: sql.length - 1,
-      })
-    }
+    pushSqlStatement(statements, sql, currentStart, sql.length - 1)
   }
 
   return statements

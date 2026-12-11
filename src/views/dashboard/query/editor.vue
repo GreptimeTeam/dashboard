@@ -353,6 +353,30 @@ a-modal(
     return [...byIndex.values()]
   }
 
+  const normalizeSqlText = (sql: string) => sql.replace(/\s+/g, ' ').trim()
+
+  const resolveLinkedRange = (doc: string) => {
+    const key = session.activeResultKey.value
+    if (key == null) return null
+    const result = session.results.value.find((item) => item.key === key)
+    if (!result) return null
+
+    if (result.sourceRange && result.query && isSourceRangeFresh(doc, result.sourceRange, result.query)) {
+      return result.sourceRange
+    }
+
+    // Fallback when stored offsets were taken from a trimmed buffer or the doc shifted slightly.
+    if (typeof result.statementIndex === 'number') {
+      const statements = parseSqlStatements(doc)
+      const stmt = statements[result.statementIndex]
+      if (!stmt) return null
+      if (result.query && normalizeSqlText(stmt.text) !== normalizeSqlText(result.query)) return null
+      return { start: stmt.start, end: stmt.end }
+    }
+
+    return null
+  }
+
   const syncStatementDecorations = () => {
     const view = sqlView.value
     if (!view || queryType.value !== 'sql') return
@@ -366,6 +390,7 @@ a-modal(
     view.dispatch({
       effects: setStatementDecorations.of({
         currentRange,
+        linkedRange: resolveLinkedRange(doc),
         statuses: collectStatementStatuses(doc),
       }),
     })
@@ -394,14 +419,17 @@ a-modal(
   const buildEditorRevision = (doc: string) => `${doc.length}:${doc.slice(0, 32)}:${doc.slice(-32)}`
 
   const executeRunAll = async () => {
-    const code = codes.value[queryType.value].trim()
+    // Provenance offsets must come from the live editor document, not a trimmed copy.
+    const doc =
+      queryType.value === 'sql' ? sqlView.value?.state.doc.toString() ?? codes.value.sql : codes.value[queryType.value]
+    const code = doc.trim()
     const provenance =
       queryType.value === 'sql'
         ? {
-            sourceStatements: parseSqlStatements(code),
-            editorRevision: buildEditorRevision(code),
+            sourceStatements: parseSqlStatements(doc),
+            editorRevision: buildEditorRevision(doc),
           }
-        : { editorRevision: buildEditorRevision(code) }
+        : { editorRevision: buildEditorRevision(doc) }
     const res = await runQuery(code, queryType.value, false, promForm, 'run-all', provenance)
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)
@@ -589,7 +617,7 @@ a-modal(
   const extensionsForPromql = [myKeymap, ...extensions.value.promql]
 
   watch(
-    () => session.queryLogs.value.length,
+    [() => session.queryLogs.value.length, () => session.activeResultKey.value, () => session.results.value.length],
     () => {
       nextTick(() => syncStatementDecorations())
     }

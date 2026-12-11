@@ -16,14 +16,17 @@ export interface StatementStatusMark {
 
 export interface StatementDecorationState {
   currentRange: StatementRange | null
+  /** Selected result tab's source range (visual only; does not move the cursor). */
+  linkedRange: StatementRange | null
   statuses: StatementStatusMark[]
 }
 
 export const setStatementDecorations = StateEffect.define<StatementDecorationState>()
 
-const emptyState: StatementDecorationState = { currentRange: null, statuses: [] }
+const emptyState: StatementDecorationState = { currentRange: null, linkedRange: null, statuses: [] }
 
 const currentLineDeco = Decoration.line({ class: 'cm-stmt-current-line' })
+const linkedLineDeco = Decoration.line({ class: 'cm-stmt-linked-line' })
 
 /** Inclusive editor offsets → exclusive CodeMirror range, clamped to doc. */
 const toExclusive = (range: StatementRange, docLength: number) => {
@@ -43,18 +46,31 @@ const contentStart = (doc: Text, from: number, to: number) => {
   return Math.min(pos, Math.max(from, to - 1))
 }
 
-const buildCurrentLineDecorations = (range: StatementRange | null, doc: Text): DecorationSet => {
-  if (!range || doc.length === 0) return Decoration.none
+const buildLineDecorationsForRange = (
+  range: StatementRange | null,
+  doc: Text,
+  deco: ReturnType<typeof Decoration.line>
+): ReturnType<typeof deco.range>[] => {
+  if (!range || doc.length === 0) return []
   const span = toExclusive(range, doc.length)
-  if (!span) return Decoration.none
+  if (!span) return []
 
   const startLine = doc.lineAt(span.from)
   const endLine = doc.lineAt(Math.max(span.from, span.to - 1))
   const lineCount = endLine.number - startLine.number + 1
-  const ranges = Array.from({ length: lineCount }, (_, offset) => {
+  return Array.from({ length: lineCount }, (_, offset) => {
     const line = doc.line(startLine.number + offset)
-    return currentLineDeco.range(line.from)
+    return deco.range(line.from)
   })
+}
+
+const buildLineDecorations = (state: StatementDecorationState, doc: Text): DecorationSet => {
+  // Always paint linked (selected result) even when it equals the cursor statement,
+  // otherwise selecting "Result N" for the current statement looks like nothing happened.
+  const ranges = [
+    ...buildLineDecorationsForRange(state.currentRange, doc, currentLineDeco),
+    ...buildLineDecorationsForRange(state.linkedRange, doc, linkedLineDeco),
+  ]
   return Decoration.set(ranges, true)
 }
 
@@ -107,7 +123,7 @@ const statementFields = StateField.define<StatementFields>({
     }
     return {
       state: nextState,
-      lineDeco: buildCurrentLineDecorations(nextState.currentRange, tr.state.doc),
+      lineDeco: buildLineDecorations(nextState, tr.state.doc),
       statusByLineFrom: buildStatusByLineFrom(nextState.statuses, tr.state.doc),
     }
   },
@@ -129,6 +145,13 @@ const statementFields = StateField.define<StatementFields>({
 const statementDecorationTheme = EditorView.baseTheme({
   '.cm-stmt-current-line': {
     backgroundColor: 'rgba(139, 123, 168, 0.12)',
+  },
+  '.cm-stmt-linked-line': {
+    boxShadow: 'inset 3px 0 0 var(--gpt-main-purple, #9a6bff)',
+  },
+  // Keep the result-link marker visible on top of the current-statement wash.
+  '.cm-stmt-current-line.cm-stmt-linked-line, .cm-stmt-linked-line.cm-stmt-current-line': {
+    boxShadow: 'inset 3px 0 0 var(--gpt-main-purple, #9a6bff)',
   },
   '.cm-stmt-status-gutter': {
     width: '12px',
