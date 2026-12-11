@@ -237,6 +237,20 @@ export function bareTableName(tableRef: string): string {
 }
 
 /**
+ * Primary table name for UI labels (result tabs, etc.).
+ * Uses the first FROM / INTO / UPDATE / JOIN target; returns bare name without schema/quotes.
+ */
+const PRIMARY_TABLE_REG = /\b(?:from|into|update|join)\s+([^\s;,(]+)/i
+
+export function primaryTableNameFromSql(sql: string): string {
+  if (!sql?.trim()) return ''
+  const match = sql.match(PRIMARY_TABLE_REG)
+  const raw = match?.[1]?.trim()
+  if (!raw || raw === '(') return ''
+  return bareTableName(raw)
+}
+
+/**
  * Schema (or catalog.schema first segment) from a table ref, if qualified.
  * `"public"."t"` / `public.t` → `public`; bare `t` → undefined
  */

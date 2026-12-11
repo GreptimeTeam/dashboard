@@ -5,7 +5,7 @@ import {
   parseTableRefForSql,
   parseTsColumnFromSql,
 } from '@/views/dashboard/logs/query/until'
-import { bareTableName, getTableRefForSql, schemaFromTableRef } from './sql'
+import { bareTableName, getTableRefForSql, primaryTableNameFromSql, schemaFromTableRef } from './sql'
 
 describe('getTableRefForSql', () => {
   it('quotes bare table with database (builder / normalized code mode)', () => {
@@ -35,6 +35,20 @@ describe('getTableRefForSql', () => {
 
   it('escapes embedded quotes in bare identifiers', () => {
     expect(getTableRefForSql({ table: 'weird"name', database: 'db' })).toBe('"db"."weird""name"')
+  })
+})
+
+describe('primaryTableNameFromSql', () => {
+  it('extracts bare name from qualified SELECT', () => {
+    expect(
+      primaryTableNameFromSql('SELECT * FROM "public"."container_blockio_io_service_bytes_recursive_total" LIMIT 100')
+    ).toBe('container_blockio_io_service_bytes_recursive_total')
+  })
+
+  it('handles INSERT / UPDATE and ignores subqueries', () => {
+    expect(primaryTableNameFromSql('INSERT INTO metrics VALUES (1)')).toBe('metrics')
+    expect(primaryTableNameFromSql('UPDATE public.cpu SET v = 1')).toBe('cpu')
+    expect(primaryTableNameFromSql('SELECT * FROM (SELECT 1) t')).toBe('')
   })
 })
 

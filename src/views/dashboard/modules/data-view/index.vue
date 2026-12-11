@@ -132,6 +132,7 @@ a-tabs.panel-tabs(
   import type { PromForm, ResultType } from '@/store/modules/code-run/types'
   import { normalizeRecordsToTableModel } from '@/utils/table-normalizer'
   import type { NormalizedTableModel } from '@/utils/table-normalizer'
+  import { primaryTableNameFromSql } from '@/utils/sql'
   import ExplainTabs from '@/components/explain-tabs/index.vue'
   import { runWithFormat } from '@/services/code-run'
   import { useQuerySession } from '@/views/dashboard/query/use-query-session'
@@ -208,12 +209,20 @@ a-tabs.panel-tabs(
     syncActiveResultKey(key, true)
   }
 
+  const shortenTableLabel = (name: string, max = 28) => {
+    if (name.length <= max) return name
+    return `${name.slice(0, max - 1)}…`
+  }
+
+  /** Prefer `table · #N`; fall back to result ordinal when table/statement unknown. */
   const resultTabLabel = (result: ResultType) => {
-    const base = `${t('dashboard.result')} ${Number(result.key) - startKey.value + 1}`
-    if (typeof result.statementIndex === 'number') {
-      return `${base} · #${result.statementIndex + 1}`
-    }
-    return base
+    const table = result.query ? shortenTableLabel(primaryTableNameFromSql(result.query)) : ''
+    const stmt = typeof result.statementIndex === 'number' ? `#${result.statementIndex + 1}` : ''
+
+    if (table && stmt) return `${table} · ${stmt}`
+    if (table) return table
+    if (stmt) return stmt
+    return `${t('dashboard.result')} ${Number(result.key) - startKey.value + 1}`
   }
 
   const canRevealInEditor = (result: ResultType) =>
