@@ -344,28 +344,65 @@ a-modal(
     codeUpdate('promql')
   }
 
+  const buildEditorRevision = (doc: string) => `${doc.length}:${doc.slice(0, 32)}:${doc.slice(-32)}`
+
   const executeRunAll = async () => {
-    const res = await runQuery(codes.value[queryType.value].trim(), queryType.value, false, promForm, 'run-all')
+    const code = codes.value[queryType.value].trim()
+    const provenance =
+      queryType.value === 'sql'
+        ? {
+            sourceStatements: parseSqlStatements(code),
+            editorRevision: buildEditorRevision(code),
+          }
+        : { editorRevision: buildEditorRevision(code) }
+    const res = await runQuery(code, queryType.value, false, promForm, 'run-all', provenance)
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)
     if (res?.log) session.appendLog(res.log)
   }
 
-  const resolveStatementToRun = () => {
+  const resolveStatementToRun = (): {
+    code: string
+    provenance?: {
+      sourceStatements: ReturnType<typeof parseSqlStatements>
+      executedStatementIndexes: number[]
+      editorRevision: string
+    }
+  } => {
     if (queryType.value === 'promql') {
-      return currentStatement.value || codes.value.promql
+      const code = currentStatement.value || codes.value.promql
+      return {
+        code,
+        provenance: {
+          sourceStatements: [{ text: code, start: 0, end: Math.max(0, code.length - 1) }],
+          executedStatementIndexes: [0],
+          editorRevision: buildEditorRevision(code),
+        },
+      }
     }
     const view = sqlView.value
     if (view) {
-      const statements = parseSqlStatements(view.state.doc.toString())
+      const doc = view.state.doc.toString()
+      const statements = parseSqlStatements(doc)
       const result = findStatementAtPosition(statements, view.state.selection.main.from)
-      if (result) return result.statement.text
+      if (result) {
+        return {
+          code: result.statement.text,
+          provenance: {
+            sourceStatements: statements,
+            executedStatementIndexes: [result.index],
+            editorRevision: buildEditorRevision(doc),
+          },
+        }
+      }
     }
-    return currentStatement.value
+    const code = currentStatement.value
+    return { code }
   }
 
   const executePartQuery = async () => {
-    const res = await runQuery(resolveStatementToRun(), queryType.value, false, promForm, 'run-part')
+    const { code, provenance } = resolveStatementToRun()
+    const res = await runQuery(code, queryType.value, false, promForm, 'run-part', provenance)
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)
     if (res?.log) session.appendLog(res.log)
