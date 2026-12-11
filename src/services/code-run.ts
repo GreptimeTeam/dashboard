@@ -59,6 +59,30 @@ const resolveStatementMeta = (
   return { statementIndex, queryText, sourceRange }
 }
 
+/** Statement refs for a failed run so the editor gutter can show error marks. */
+const buildErrorStatementRefs = (codeInfo: string, type: string, provenance?: RunCodeProvenance): LogStatementRef[] => {
+  const sourceStatements =
+    provenance?.sourceStatements ||
+    (type === 'sql'
+      ? parseSqlStatements(codeInfo)
+      : [{ text: codeInfo, start: 0, end: Math.max(0, codeInfo.length - 1) }])
+
+  const indexes =
+    provenance?.executedStatementIndexes && provenance.executedStatementIndexes.length > 0
+      ? provenance.executedStatementIndexes
+      : sourceStatements.map((_, index) => index)
+
+  return indexes.map((statementIndex) => {
+    const stmt = sourceStatements[statementIndex] || sourceStatements[0]
+    return {
+      statementIndex,
+      queryText: stmt?.text || codeInfo,
+      sourceRange: stmt ? { start: stmt.start, end: stmt.end } : undefined,
+      status: 'error' as const,
+    }
+  })
+}
+
 const abortControllers: Partial<Record<RunCodeAbortKey, AbortController>> = {}
 
 const isRequestCancelled = (error: unknown) =>
@@ -311,6 +335,8 @@ export const runCode = async (
       runId,
       editorRevision: provenance?.editorRevision,
       ...error,
+      // Keep after spread so failed runs always carry gutter status ranges.
+      statements: buildErrorStatementRefs(codeInfo, type, provenance),
     }
     if (isObject(error) && Reflect.has(error, 'error')) return { log, error: 'error' }
     return { error: 'error' }

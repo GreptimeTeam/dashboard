@@ -4,7 +4,7 @@
     .execution-strip__main
       template(v-if="displayLog")
         icon-close-circle.execution-strip__icon.danger-color(v-if="isError")
-        icon-check-circle.execution-strip__icon.success-color(v-else)
+        icon-check-circle.execution-strip__icon.accent-color(v-else)
         span.execution-strip__meta(v-if="displayLog.startTime") {{ displayLog.startTime }}
         span.execution-strip__meta(v-if="statementLabel") {{ statementLabel }}
         span.execution-strip__summary(v-if="summaryText" :class="{ 'is-error': isError }") {{ summaryText }}
@@ -191,6 +191,10 @@
     width: 14px;
     height: 14px;
     font-size: 14px;
+
+    &.accent-color {
+      color: var(--gpt-accent-ts);
+    }
   }
 
   .execution-strip__meta,

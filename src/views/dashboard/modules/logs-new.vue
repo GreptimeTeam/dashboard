@@ -13,7 +13,7 @@ a-card.log(:bordered="false")
             | {{ log.startTime }}
           .tag
             .danger-color(v-if="log.error") [error]
-            .success-color(v-else) [info]
+            .accent-color(v-else) [info]
           a-popover(
             v-if="log.error && allowCodePopover"
             position="tl"

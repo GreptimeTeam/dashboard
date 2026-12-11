@@ -174,6 +174,7 @@ a-modal(
     createStatementDecorationExtension,
     isSourceRangeFresh,
     setStatementDecorations,
+    type StatementStatusMark,
   } from './statement-decorations'
   import { durationExamples, timeOptionsArray, getQueryTimeMap, getDurations } from '../config'
 
@@ -358,12 +359,34 @@ a-modal(
     return null
   }
 
-  /** Avoid dispatch→onUpdate→sync loops when the active statement range is unchanged. */
+  /** Avoid dispatch→onUpdate→sync loops when range + statuses are unchanged. */
   let lastDecoratedRange: { start: number; end: number } | null = null
+  let lastStatusesKey = ''
   let hasDecoratedRange = false
 
   const sameStatementRange = (a: { start: number; end: number } | null, b: { start: number; end: number } | null) =>
     (a == null && b == null) || (!!a && !!b && a.start === b.start && a.end === b.end)
+
+  const statusesKey = (statuses: StatementStatusMark[]) =>
+    statuses.map((item) => `${item.statementIndex}:${item.status}:${item.range.start}-${item.range.end}`).join('|')
+
+  const collectStatementStatuses = (doc: string): StatementStatusMark[] => {
+    const byIndex = new Map<number, StatementStatusMark>()
+    session.queryLogs.value.forEach((log) => {
+      if (!log.statements?.length) return
+      const status: StatementStatusMark['status'] = log.error ? 'error' : 'success'
+      log.statements.forEach((stmt) => {
+        if (!stmt.sourceRange) return
+        if (!isSourceRangeFresh(doc, stmt.sourceRange, stmt.queryText)) return
+        byIndex.set(stmt.statementIndex, {
+          statementIndex: stmt.statementIndex,
+          range: stmt.sourceRange,
+          status: stmt.status === 'error' || log.error ? 'error' : status,
+        })
+      })
+    })
+    return [...byIndex.values()]
+  }
 
   const syncStatementDecorations = () => {
     const view = sqlView.value
@@ -374,13 +397,22 @@ a-modal(
     const statements = parseSqlStatements(doc)
     const atCursor = findStatementAtPosition(statements, cursor)
     const currentRange = atCursor ? { start: atCursor.statement.start, end: atCursor.statement.end } : null
+    const statuses = collectStatementStatuses(doc)
+    const nextStatusesKey = statusesKey(statuses)
 
-    if (hasDecoratedRange && sameStatementRange(currentRange, lastDecoratedRange)) return
+    if (
+      hasDecoratedRange &&
+      sameStatementRange(currentRange, lastDecoratedRange) &&
+      nextStatusesKey === lastStatusesKey
+    ) {
+      return
+    }
 
     hasDecoratedRange = true
     lastDecoratedRange = currentRange
+    lastStatusesKey = nextStatusesKey
     view.dispatch({
-      effects: setStatementDecorations.of({ currentRange }),
+      effects: setStatementDecorations.of({ currentRange, statuses }),
     })
   }
 
