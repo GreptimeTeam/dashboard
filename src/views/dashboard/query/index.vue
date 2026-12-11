@@ -22,6 +22,8 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
           v-show="!focusMode"
           :logs="session.queryLogs.value"
           :active-statement-index="session.activeStatementIndex.value"
+          :active-result-key="session.activeResultKey.value"
+          :log-focus="session.logFocus.value"
           :visible="true"
         )
         .query-results-panel

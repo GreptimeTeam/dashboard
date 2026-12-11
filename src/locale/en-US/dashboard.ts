@@ -101,6 +101,8 @@ export default {
   'dashboard.searchDatabase': 'Search database...',
   'dashboard.tables': 'tables',
   'dashboard.rerunQuery': 'Rerun Query',
+  'dashboard.showInEditor': 'Show in editor',
+  'dashboard.showInEditorUnavailable': 'Could not locate this statement in the editor',
   'dashboard.clearResults': 'Clear results?',
   'dashboard.queryResultsEmpty': 'Run a query to see results here',
   'dashboard.executionStripEmpty': 'Run a query to see execution status here',

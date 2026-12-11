@@ -158,9 +158,9 @@ a-modal(
 <script lang="ts" setup name="Editor">
   import dayjs from 'dayjs'
   import { Codemirror as CodeMirror } from 'vue-codemirror'
-  import { keymap } from '@codemirror/view'
+  import { EditorView, keymap } from '@codemirror/view'
   import { acceptCompletion } from '@codemirror/autocomplete'
-  import type { PromForm } from '@/store/modules/code-run/types'
+  import type { PromForm, ResultType } from '@/store/modules/code-run/types'
   import { useStorage } from '@vueuse/core'
   import { useI18n } from 'vue-i18n'
   import { sqlFormatter, parseSqlStatements, findStatementAtPosition, promqlFormatter } from '@/utils/sql'
@@ -174,7 +174,6 @@ a-modal(
     createStatementDecorationExtension,
     isSourceRangeFresh,
     setStatementDecorations,
-    type StatementStatusMark,
   } from './statement-decorations'
   import { durationExamples, timeOptionsArray, getQueryTimeMap, getDurations } from '../config'
 
@@ -312,6 +311,7 @@ a-modal(
       currentQueryNumber.value = 0
       currentStatement.value = sql
       session.activeStatementIndex.value = 0
+      session.logFocus.value = 'cursor'
       return
     }
 
@@ -322,6 +322,10 @@ a-modal(
       const { statement, index } = result
       currentQueryNumber.value = index + 1
       currentStatement.value = statement.text
+      // Switching statements reclaims strip from result-tab focus.
+      if (session.activeStatementIndex.value !== index) {
+        session.logFocus.value = 'cursor'
+      }
       session.activeStatementIndex.value = index
 
       // Create a preview version (first few words) of the SQL statement
@@ -335,32 +339,9 @@ a-modal(
     }
   }
 
-  const collectStatementStatuses = (doc: string): StatementStatusMark[] => {
-    const byIndex = new Map<number, StatementStatusMark>()
-    session.queryLogs.value.forEach((log) => {
-      if (!log.statements?.length) return
-      const status: StatementStatusMark['status'] = log.error ? 'error' : 'success'
-      log.statements.forEach((stmt) => {
-        if (!stmt.sourceRange) return
-        if (!isSourceRangeFresh(doc, stmt.sourceRange, stmt.queryText)) return
-        byIndex.set(stmt.statementIndex, {
-          statementIndex: stmt.statementIndex,
-          range: stmt.sourceRange,
-          status: stmt.status === 'error' || log.error ? 'error' : status,
-        })
-      })
-    })
-    return [...byIndex.values()]
-  }
-
   const normalizeSqlText = (sql: string) => sql.replace(/\s+/g, ' ').trim()
 
-  const resolveLinkedRange = (doc: string) => {
-    const key = session.activeResultKey.value
-    if (key == null) return null
-    const result = session.results.value.find((item) => item.key === key)
-    if (!result) return null
-
+  const resolveResultSourceRange = (doc: string, result: ResultType) => {
     if (result.sourceRange && result.query && isSourceRangeFresh(doc, result.sourceRange, result.query)) {
       return result.sourceRange
     }
@@ -388,13 +369,35 @@ a-modal(
     const currentRange = atCursor ? { start: atCursor.statement.start, end: atCursor.statement.end } : null
 
     view.dispatch({
-      effects: setStatementDecorations.of({
-        currentRange,
-        linkedRange: resolveLinkedRange(doc),
-        statuses: collectStatementStatuses(doc),
-      }),
+      effects: setStatementDecorations.of({ currentRange }),
     })
   }
+
+  /** User-initiated: scroll/select the statement that produced a result (does not run on tab switch). */
+  const revealResultInEditor = (result: ResultType) => {
+    const view = sqlView.value
+    if (!view || result.type !== 'sql') return false
+
+    const doc = view.state.doc.toString()
+    const range = resolveResultSourceRange(doc, result)
+    if (!range) {
+      Message.warning(t('dashboard.showInEditorUnavailable'))
+      return false
+    }
+
+    // Place caret only — do not select the whole statement. Full selection paints a
+    // second wash and, with duplicate SQL lines, lights up every identical copy.
+    const from = Math.max(0, Math.min(range.start, doc.length))
+    view.focus()
+    view.dispatch({
+      selection: { anchor: from },
+      effects: EditorView.scrollIntoView(from, { y: 'center' }),
+    })
+    nextTick(() => syncStatementDecorations())
+    return true
+  }
+
+  session.registerRevealInEditor(revealResultInEditor)
 
   const codeUpdate = (type: string) => {
     const view = type === 'sql' ? sqlView.value : promqlView.value
@@ -617,7 +620,7 @@ a-modal(
   const extensionsForPromql = [myKeymap, ...extensions.value.promql]
 
   watch(
-    [() => session.queryLogs.value.length, () => session.activeResultKey.value, () => session.results.value.length],
+    () => session.queryLogs.value.length,
     () => {
       nextTick(() => syncStatementDecorations())
     }

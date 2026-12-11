@@ -103,6 +103,8 @@ export default {
   'dashboard.searchDatabase': 'データベースを検索...',
   'dashboard.tables': 'テーブル',
   'dashboard.rerunQuery': 'クエリを再実行',
+  'dashboard.showInEditor': 'エディタで表示',
+  'dashboard.showInEditorUnavailable': 'エディタ内でこのステートメントを特定できません',
   'dashboard.clearResults': '結果をクリアしますか?',
   'dashboard.queryResultsEmpty': 'クエリを実行すると結果がここに表示されます',
   'dashboard.executionStripEmpty': 'クエリを実行すると実行ステータスがここに表示されます',

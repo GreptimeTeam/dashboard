@@ -100,6 +100,8 @@ export default {
   'dashboard.searchDatabase': '搜索数据库...',
   'dashboard.tables': '张表',
   'dashboard.rerunQuery': '重新执行查询',
+  'dashboard.showInEditor': '在编辑器中定位',
+  'dashboard.showInEditorUnavailable': '无法在编辑器中定位该语句',
   'dashboard.clearResults': '清除结果？',
   'dashboard.queryResultsEmpty': '运行查询后，结果将显示在此处',
   'dashboard.executionStripEmpty': '运行查询后，执行状态将显示在这里',

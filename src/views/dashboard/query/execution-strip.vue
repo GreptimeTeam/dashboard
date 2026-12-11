@@ -9,7 +9,14 @@
         span.execution-strip__meta(v-if="statementLabel") {{ statementLabel }}
         span.execution-strip__summary(v-if="summaryText" :class="{ 'is-error': isError }") {{ summaryText }}
         span.execution-strip__timing(v-if="timingText" :title="timingDetail") {{ timingText }}
-        span.execution-strip__sql(v-if="sqlPreview" :title="sqlFull") {{ sqlPreview }}
+        span.execution-strip__sql(
+          v-if="sqlDisplay"
+          role="button"
+          tabindex="0"
+          :title="sqlCopyTitle"
+          @click="copySql"
+          @keydown.enter.prevent="copySql"
+        ) {{ sqlDisplay }}
       span.execution-strip__empty(v-else) {{ $t('dashboard.executionStripEmpty') }}
     .execution-strip__actions
       a-button.gpt-btn-toolbar(
@@ -38,27 +45,56 @@
   const props = defineProps<{
     logs: Log[]
     activeStatementIndex?: number | null
+    /** When a result tab is focused, strip can show that result's log entry. */
+    activeResultKey?: number | string | null
+    /** Last intent: result tab click vs editor cursor — last write wins. */
+    logFocus?: 'result' | 'cursor'
     visible?: boolean
   }>()
 
   const { t } = useI18n()
   const expanded = ref(false)
 
-  /** Prefer a log that contains the cursor statement; otherwise fall back to latest. */
-  const matched = computed((): { log: Log; stmt?: LogStatementRef } | null => {
-    if (!props.logs?.length) return null
-    const index = props.activeStatementIndex
-    if (index == null) {
-      return { log: props.logs[props.logs.length - 1] }
-    }
+  const findByResultKey = (key: number | string) => {
     const withStmt = [...props.logs]
+      .reverse()
+      .map((log) => ({
+        log,
+        stmt: log.statements?.find((item) => item.resultKey === key),
+      }))
+      .find((item) => item.stmt)
+    if (withStmt?.stmt) return withStmt
+
+    const withKeys = [...props.logs].reverse().find((log) => log.resultKeys?.includes(key))
+    if (withKeys) return { log: withKeys, stmt: undefined }
+    return null
+  }
+
+  const findByStatementIndex = (index: number) => {
+    return [...props.logs]
       .reverse()
       .map((log) => ({
         log,
         stmt: log.statements?.find((item) => item.statementIndex === index),
       }))
       .find((item) => item.stmt)
-    if (withStmt?.stmt) return { log: withStmt.log, stmt: withStmt.stmt }
+  }
+
+  /** Follow last user intent (result tab vs cursor); fall back to the other, then latest. */
+  const matched = computed((): { log: Log; stmt?: LogStatementRef } | null => {
+    if (!props.logs?.length) return null
+
+    const byResult = props.activeResultKey != null ? findByResultKey(props.activeResultKey) : null
+    const byCursor = props.activeStatementIndex != null ? findByStatementIndex(props.activeStatementIndex) : null
+
+    if (props.logFocus === 'result') {
+      if (byResult) return byResult
+      if (byCursor?.stmt) return byCursor
+    } else {
+      if (byCursor?.stmt) return byCursor
+      if (byResult) return byResult
+    }
+
     return { log: props.logs[props.logs.length - 1] }
   })
 
@@ -73,7 +109,8 @@
   })
 
   const statementLabel = computed(() => {
-    if (props.activeStatementIndex == null || !activeStmt.value) return ''
+    if (activeStmt.value) return `#${activeStmt.value.statementIndex + 1}`
+    if (props.activeStatementIndex == null) return ''
     return `#${props.activeStatementIndex + 1}`
   })
 
@@ -93,11 +130,12 @@
 
   const sqlFull = computed(() => activeStmt.value?.queryText || displayLog.value?.codeInfo || '')
 
-  const sqlPreview = computed(() => {
-    const text = sqlFull.value.replace(/\s+/g, ' ').trim()
-    if (!text) return ''
-    if (text.length <= 72) return text
-    return `${text.slice(0, 72)}…`
+  /** Full SQL on one line; CSS ellipsis only if the strip runs out of width. */
+  const sqlDisplay = computed(() => sqlFull.value.replace(/\s+/g, ' ').trim())
+
+  const sqlCopyTitle = computed(() => {
+    if (!sqlFull.value) return ''
+    return `${sqlFull.value}\n(${t('dashboard.copySql')})`
   })
 
   const networkOnlyMs = (log: Log) => {
@@ -185,26 +223,27 @@
 
   .execution-strip__meta,
   .execution-strip__timing {
-    flex-shrink: 0;
+    flex: 0 0 auto;
     white-space: nowrap;
     color: var(--gpt-text-secondary);
   }
 
   .execution-strip__summary {
-    flex-shrink: 0;
+    flex: 0 1 auto;
+    max-width: 28%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--gpt-text-primary);
 
     &.is-error {
       color: var(--danger-color, #f53f3f);
       max-width: 40%;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
   }
 
   .execution-strip__sql {
-    flex: 1;
+    flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -213,6 +252,11 @@
     font-size: var(--gpt-font-base);
     line-height: 20px;
     color: var(--gpt-text-secondary);
+    cursor: pointer;
+
+    &:hover {
+      color: var(--gpt-text-primary);
+    }
   }
 
   .execution-strip__empty {
