@@ -2,6 +2,7 @@ import { format as sqlFormat } from 'sql-formatter'
 import { formatPromqlQuery, type PromqlFormatResponse } from '@/api/formatter'
 import { Message } from '@arco-design/web-vue'
 import i18n from '@/locale'
+import compactFormattedSql from './sql-format-compact'
 
 /** Store offsets for the trimmed statement content so they match the editor document. */
 const pushSqlStatement = (
@@ -118,6 +119,7 @@ export const findStatementAtPosition = (
 export const sqlFormatter = (code: string) => {
   try {
     const trimmed = code.trim()
+    if (!trimmed) return code
     const isInsert = /^INSERT\s+INTO/i.test(trimmed)
     let formatted
 
@@ -125,21 +127,20 @@ export const sqlFormatter = (code: string) => {
       formatted = sqlFormat(trimmed, {
         language: 'postgresql',
         keywordCase: 'preserve',
-        expressionWidth: isInsert ? 160 : 80, // Higher value for INSERT to avoid breaking VALUES
+        // Wider expressions + compact post-pass → fewer wasted lines per statement.
+        expressionWidth: isInsert ? 160 : 100,
+        tabWidth: 2,
+        linesBetweenQueries: 1,
       })
 
       // Special post-processing for INSERT statements to keep VALUES on single line
       if (isInsert) {
-        // Regex to find multi-line value groups and make them single line
         formatted = formatted.replace(
           /\(\s+(['"][^'"]*['"]|[^,)]+)\s*,\s*(['"][^'"]*['"]|[^,)]+)\s*(?:,\s*(['"][^'"]*['"]|[^,)]+)\s*)*\)/g,
-          (match) => {
-            // Convert newlines and excess spaces to a single space within the value group
-            return match.replace(/\s+/g, ' ')
-          }
+          (match) => match.replace(/\s+/g, ' ')
         )
       }
-      formatted = formatted.endsWith(';') ? formatted : `${formatted};`
+      formatted = compactFormattedSql(formatted)
     } catch (formattingError) {
       console.warn(`Failed to format SQL statement: ${formattingError}`)
       Message.warning(i18n.global.t('sql.formatFailed'))

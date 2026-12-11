@@ -499,16 +499,54 @@ a-modal(
     nextTick(() => syncStatementDecorations())
   }
 
+  /** Format selection if any; otherwise only the statement under the cursor. */
   const formatSql = async () => {
-    if (queryType.value === 'sql' && codes.value.sql.trim().length > 0) {
-      codes.value.sql = sqlFormatter(codes.value.sql)
-    } else if (queryType.value === 'promql' && codes.value.promql.trim().length > 0) {
+    if (queryType.value === 'promql') {
+      if (!codes.value.promql.trim()) return
       try {
         codes.value.promql = await promqlFormatter(codes.value.promql)
-      } catch (error) {
+      } catch {
         //
       }
+      return
     }
+
+    if (queryType.value !== 'sql') return
+
+    const view = sqlView.value
+    const doc = view?.state.doc.toString() ?? codes.value.sql
+    if (!doc.trim()) return
+
+    if (!view) {
+      codes.value.sql = sqlFormatter(doc)
+      return
+    }
+
+    const sel = view.state.selection.main
+    let from: number
+    let to: number
+    let raw: string
+
+    if (sel.from !== sel.to) {
+      ;({ from, to } = sel)
+      raw = doc.slice(from, to)
+    } else {
+      const statements = parseSqlStatements(doc)
+      const hit = findStatementAtPosition(statements, sel.head)
+      if (!hit) return
+      from = hit.statement.start
+      to = hit.statement.end + 1
+      raw = hit.statement.text
+    }
+
+    if (!raw.trim()) return
+    const formatted = sqlFormatter(raw)
+    view.dispatch({
+      changes: { from, to, insert: formatted },
+      selection: { anchor: from, head: from + formatted.length },
+      scrollIntoView: true,
+    })
+    nextTick(() => syncStatementDecorations())
   }
 
   const isTqlEvalStatement = (sql: string) => {
