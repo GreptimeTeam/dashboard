@@ -25,6 +25,12 @@ export interface DimensionType {
   name: string
 }
 
+/** Absolute offsets into the editor document at execution time. */
+export interface StatementSourceRange {
+  start: number
+  end: number
+}
+
 export interface ResultType {
   records: RecordsType
   dimensionsAndXName: { dimensions: DimensionType[]; xAxis: string }
@@ -36,6 +42,14 @@ export interface ResultType {
   refreshCount?: number
   /** True while an analyze/stream SSE explain is in progress */
   streaming?: boolean
+  /** Ties this result to one execution (shared with Log). */
+  runId?: string
+  /** 0-based statement index in the editor buffer at run time. */
+  statementIndex?: number
+  /** Editor offsets for the statement that produced this result. */
+  sourceRange?: StatementSourceRange
+  /** Content fingerprint used to detect stale editor mapping. */
+  editorRevision?: string
 }
 
 export interface SeriesType {

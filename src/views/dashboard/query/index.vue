@@ -18,6 +18,14 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
       ) 
         .editor-block(v-show="!focusMode")
           Editor(:focus-mode="focusMode")
+        ExecutionStrip(
+          v-show="!focusMode"
+          :logs="session.queryLogs.value"
+          :active-statement-index="session.activeStatementIndex.value"
+          :active-result-key="session.activeResultKey.value"
+          :log-focus="session.logFocus.value"
+          :visible="true"
+        )
         .query-results-panel
           DataView(
             v-if="!!session.results.value?.length || session.explainResults.value.length > 0"
@@ -29,15 +37,6 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
               template(#image)
                 svg.icon-32.query-results-empty-icon
                   use(href="#tableview")
-      a-resize-box.panel-resize.logs-panel-resize(
-        v-model:height="logsHeight"
-        v-show="!focusMode"
-        :directions="['top']"
-        :style="{ 'max-height': '40vh', 'min-height': '66px' }"
-      )
-        a-tabs.panel-tabs
-          a-tab-pane(title="Log" key="log")
-            LogsNew(:logs="session.queryLogs.value")
 </template>
 
 <script lang="ts" setup name="query">
@@ -48,6 +47,7 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
   import useUrlQueryRun from '@/hooks/use-url-query-run'
   import { decodeMaybeEncoded } from '@/utils/query-url'
   import { provideQuerySession } from './use-query-session'
+  import ExecutionStrip from './execution-strip.vue'
 
   defineOptions({
     name: 'Query',
@@ -61,7 +61,6 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
   const originalDatabase = ref<string | undefined>(undefined)
   const { queryType, codes, runQuery, inputFromNewLineToQueryCode, sqlView } = useQueryCode()
   const session = provideQuerySession()
-  const logsHeight = ref(66)
   const focusMode = useQueryFocusMode()
 
   const sidebarWidth = useUiPref('querySidebarWidth', 228)
@@ -218,6 +217,9 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
         }
       }
       &:nth-of-type(2) {
+        flex-shrink: 0;
+      }
+      &:nth-of-type(3) {
         flex: 1;
         min-height: 0;
         overflow: hidden;
@@ -229,10 +231,6 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
 
   .editor-block {
     width: 100%;
-  }
-
-  :deep(.panel-resize) {
-    background: var(--gpt-bg-panel);
   }
 
   .query-results-panel {

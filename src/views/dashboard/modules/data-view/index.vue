@@ -33,7 +33,7 @@ a-tabs.panel-tabs(
     ExplainTabs(:data="explainResult")
   a-tab-pane(v-for="(result) of session.results.value" :key="result.key" closable)
     template(#title)
-      span {{ `${$t('dashboard.result')} ${Number(result.key) - startKey + 1}` }}
+      span.result-tab-title {{ resultTabLabel(result) }}
     .result-container.gpt-table-panel
       .result-toolbar.gpt-results-toolbar(v-if="result.query")
         .view-switch
@@ -57,17 +57,19 @@ a-tabs.panel-tabs(
             )
               svg.icon-16
                 use(href="#chart")
-        .query-display
-          a-popover(
-            trigger="click"
-            position="bl"
-            content-class="code-tooltip"
-            :content="result.query"
-          )
-            a-typography-text.query-text(code :ellipsis="{ rows: 1, css: true }") {{ result.query }}
-
+        .toolbar-spacer
         .toolbar-actions
           a-space(:size="0")
+            a-tooltip(mini position="tr" :content="$t('dashboard.showInEditor')")
+              a-button(
+                v-if="canRevealInEditor(result)"
+                type="text"
+                size="small"
+                @click="revealInEditor(result)"
+              )
+                template(#icon)
+                  svg.icon-12
+                    use(href="#code")
             a-tooltip(mini position="tr" :content="$t('dashboard.rerunQuery')")
               a-button(
                 v-if="result.type === 'sql'"
@@ -130,6 +132,7 @@ a-tabs.panel-tabs(
   import type { PromForm, ResultType } from '@/store/modules/code-run/types'
   import { normalizeRecordsToTableModel } from '@/utils/table-normalizer'
   import type { NormalizedTableModel } from '@/utils/table-normalizer'
+  import { primaryTableNameFromSql } from '@/utils/sql'
   import ExplainTabs from '@/components/explain-tabs/index.vue'
   import { runWithFormat } from '@/services/code-run'
   import { useQuerySession } from '@/views/dashboard/query/use-query-session'
@@ -189,8 +192,44 @@ a-tabs.panel-tabs(
     }
   }
 
+  const syncActiveResultKey = (key: string | number | undefined, takeLogFocus = false) => {
+    if (key == null) {
+      session.activeResultKey.value = null
+      return
+    }
+    const isResult = session.results.value.some((item) => item.key === key)
+    session.activeResultKey.value = isResult ? key : null
+    if (isResult && takeLogFocus) {
+      session.logFocus.value = 'result'
+    }
+  }
+
   const tabClick = (key: string | number) => {
     activeTabKey.value = key
+    syncActiveResultKey(key, true)
+  }
+
+  const shortenTableLabel = (name: string, max = 28) => {
+    if (name.length <= max) return name
+    return `${name.slice(0, max - 1)}…`
+  }
+
+  /** Prefer `table · #N`; fall back to result ordinal when table/statement unknown. */
+  const resultTabLabel = (result: ResultType) => {
+    const table = result.query ? shortenTableLabel(primaryTableNameFromSql(result.query)) : ''
+    const stmt = typeof result.statementIndex === 'number' ? `#${result.statementIndex + 1}` : ''
+
+    if (table && stmt) return `${table} · ${stmt}`
+    if (table) return table
+    if (stmt) return stmt
+    return `${t('dashboard.result')} ${Number(result.key) - startKey.value + 1}`
+  }
+
+  const canRevealInEditor = (result: ResultType) =>
+    result.type === 'sql' && (!!result.sourceRange || typeof result.statementIndex === 'number')
+
+  const revealInEditor = (result: ResultType) => {
+    session.revealResultInEditor(result)
   }
 
   const clearResults = () => {
@@ -245,7 +284,9 @@ a-tabs.panel-tabs(
     () => session.results.value.length,
     (len, oldLen) => {
       if (len > oldLen) {
-        activeTabKey.value = session.results.value.slice(-1)[0].key
+        const newest = session.results.value.slice(-1)[0]
+        activeTabKey.value = newest.key
+        syncActiveResultKey(newest.key, true)
       }
     }
   )
@@ -255,10 +296,13 @@ a-tabs.panel-tabs(
     (len, oldLen) => {
       if (len > oldLen && session.explainResults.value.length > 0) {
         activeTabKey.value = session.explainResults.value.slice(-1)[0].key
+        syncActiveResultKey(activeTabKey.value)
       }
     },
     { immediate: true }
   )
+
+  watch(activeTabKey, (key) => syncActiveResultKey(key), { immediate: true })
 </script>
 
 <style lang="less">
@@ -274,6 +318,11 @@ a-tabs.panel-tabs(
 </style>
 
 <style lang="less" scoped>
+  .result-tab-title {
+    display: inline-flex;
+    align-items: center;
+  }
+
   .result-container.gpt-table-panel {
     display: flex;
     flex-direction: column;
@@ -281,26 +330,9 @@ a-tabs.panel-tabs(
   }
 
   .result-toolbar {
-    .query-display {
+    .toolbar-spacer {
       flex: 1;
-      margin-right: 6px;
       min-width: 0;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-
-      :deep(.arco-typography.query-text) {
-        margin: 0;
-        white-space: nowrap;
-        code {
-          color: var(--gpt-brand-700);
-          background: transparent;
-          border-radius: 0;
-          padding: 4px 8px;
-          font-size: var(--gpt-font-sm);
-          font-family: var(--font-mono);
-        }
-      }
     }
 
     .toolbar-actions {

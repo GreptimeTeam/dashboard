@@ -11,14 +11,77 @@ import { HttpResponse, OutputType } from '@/api/interceptor'
 import { isObject } from '@/utils/is'
 import { formatInDashboardTz } from '@/utils/timezone'
 import { parseSqlStatements } from '@/utils/sql'
-import { Log, ResultInLog } from '@/types/log'
-import { ResultType, DimensionType, SchemaType, PromForm } from '@/store/modules/code-run/types'
+import { Log, LogStatementRef, ResultInLog } from '@/types/log'
+import { ResultType, DimensionType, SchemaType, PromForm, StatementSourceRange } from '@/store/modules/code-run/types'
 
 const resultKeyCount = reactive<{ [key: string]: number }>({})
 const explainResultKeyCount = ref(0)
 const refreshCounter = ref(0)
+let runIdCounter = 0
 
 export type RunCodeAbortKey = 'run-part' | 'run-all' | 'explain' | 'tour-sql' | 'url-sql'
+
+/** Absolute editor ranges for the statements being executed. */
+export interface RunCodeProvenance {
+  sourceStatements?: Array<{ text: string; start: number; end: number }>
+  /** Indices into sourceStatements for this request (Run part = one index). */
+  executedStatementIndexes?: number[]
+  editorRevision?: string
+}
+
+const nextRunId = () => {
+  runIdCounter += 1
+  return `run-${Date.now()}-${runIdCounter}`
+}
+
+const resolveStatementMeta = (
+  codeInfo: string,
+  type: string,
+  indexInOutput: number,
+  provenance?: RunCodeProvenance
+): { statementIndex: number; queryText: string; sourceRange?: StatementSourceRange } => {
+  const sourceStatements =
+    provenance?.sourceStatements ||
+    (type === 'sql'
+      ? parseSqlStatements(codeInfo)
+      : [{ text: codeInfo, start: 0, end: Math.max(0, codeInfo.length - 1) }])
+
+  const executedIndexes = provenance?.executedStatementIndexes
+  const statementIndex =
+    executedIndexes && executedIndexes.length > 0
+      ? executedIndexes[Math.min(indexInOutput, executedIndexes.length - 1)]
+      : indexInOutput
+
+  const stmt = sourceStatements[statementIndex] || sourceStatements[0]
+  const queryText = stmt?.text || codeInfo
+  const sourceRange: StatementSourceRange | undefined = stmt ? { start: stmt.start, end: stmt.end } : undefined
+
+  return { statementIndex, queryText, sourceRange }
+}
+
+/** Statement refs for a failed run so the editor gutter can show error marks. */
+const buildErrorStatementRefs = (codeInfo: string, type: string, provenance?: RunCodeProvenance): LogStatementRef[] => {
+  const sourceStatements =
+    provenance?.sourceStatements ||
+    (type === 'sql'
+      ? parseSqlStatements(codeInfo)
+      : [{ text: codeInfo, start: 0, end: Math.max(0, codeInfo.length - 1) }])
+
+  const indexes =
+    provenance?.executedStatementIndexes && provenance.executedStatementIndexes.length > 0
+      ? provenance.executedStatementIndexes
+      : sourceStatements.map((_, index) => index)
+
+  return indexes.map((statementIndex) => {
+    const stmt = sourceStatements[statementIndex] || sourceStatements[0]
+    return {
+      statementIndex,
+      queryText: stmt?.text || codeInfo,
+      sourceRange: stmt ? { start: stmt.start, end: stmt.end } : undefined,
+      status: 'error' as const,
+    }
+  })
+}
 
 const abortControllers: Partial<Record<RunCodeAbortKey, AbortController>> = {}
 
@@ -87,7 +150,13 @@ const createResultFromOutput = (
   query: string,
   type: string,
   resultType: string,
-  key?: number | string
+  key?: number | string,
+  provenanceMeta?: {
+    runId?: string
+    statementIndex?: number
+    sourceRange?: StatementSourceRange
+    editorRevision?: string
+  }
 ): ResultType => {
   const rowLength = output.records.rows.length
   const pageType = CODE_TO_PAGE[type]
@@ -115,6 +184,10 @@ const createResultFromOutput = (
     name: resultType,
     executionTime: 0,
     query,
+    runId: provenanceMeta?.runId,
+    statementIndex: provenanceMeta?.statementIndex,
+    sourceRange: provenanceMeta?.sourceRange,
+    editorRevision: provenanceMeta?.editorRevision,
   }
 }
 
@@ -123,7 +196,13 @@ const createLogFromResponse = (
   codeInfo: string,
   type: string,
   params: PromForm,
-  resultsInLog: Array<ResultInLog>
+  resultsInLog: Array<ResultInLog>,
+  extras?: {
+    runId?: string
+    resultKeys?: Array<number | string>
+    statements?: LogStatementRef[]
+    editorRevision?: string
+  }
 ): Log => {
   const message = resultsInLog
     .map((result: ResultInLog) =>
@@ -137,6 +216,10 @@ const createLogFromResponse = (
     codeInfo,
     message,
     codeTooltip: codeInfo,
+    runId: extras?.runId,
+    resultKeys: extras?.resultKeys,
+    statements: extras?.statements,
+    editorRevision: extras?.editorRevision,
   }
 
   if (type === 'promql') {
@@ -167,31 +250,60 @@ export const runCode = async (
   withoutSave = false,
   params = {} as PromForm,
   resultType = 'result',
-  abortKey: RunCodeAbortKey = 'run-part'
+  abortKey: RunCodeAbortKey = 'run-part',
+  provenance: RunCodeProvenance | undefined = undefined
 ) => {
   cancelRunCode(abortKey)
   const abortController = new AbortController()
   abortControllers[abortKey] = abortController
   const requestConfig = { signal: abortController.signal } as AxiosRequestConfig
+  const runId = nextRunId()
 
   try {
-    const queries = type === 'sql' ? parseSqlStatements(codeInfo).map((stmt) => stmt.text) : [codeInfo]
     const createdResults: ResultType[] = []
     let oneResult = {} as ResultType
     const res: HttpResponse = await API_MAP[type](codeInfo, params, requestConfig)
     const resultsInLog: Array<ResultInLog> = []
+    const statementRefs: LogStatementRef[] = []
+    const resultKeys: Array<number | string> = []
 
     res.output.forEach((oneRes: OutputType, indexInOutput: number) => {
+      const meta = resolveStatementMeta(codeInfo, type, indexInOutput, provenance)
+
       if (Reflect.has(oneRes, 'records')) {
         const rowLength = oneRes.records.rows.length
         resultsInLog.push({ type: 'select', rowCount: rowLength })
-        const correspondingQuery = queries[indexInOutput] || codeInfo
-        oneResult = createResultFromOutput(oneRes, correspondingQuery, type, resultType)
+        oneResult = createResultFromOutput(oneRes, meta.queryText, type, resultType, undefined, {
+          runId,
+          statementIndex: meta.statementIndex,
+          sourceRange: meta.sourceRange,
+          editorRevision: provenance?.editorRevision,
+        })
         oneResult.executionTime = res.execution_time_ms
-        if (!withoutSave) createdResults.push(oneResult)
+        if (!withoutSave) {
+          createdResults.push(oneResult)
+          resultKeys.push(oneResult.key)
+        }
+        statementRefs.push({
+          statementIndex: meta.statementIndex,
+          queryText: meta.queryText,
+          sourceRange: meta.sourceRange,
+          resultKey: withoutSave ? undefined : oneResult.key,
+          kind: 'select',
+          rowCount: rowLength,
+          status: 'success',
+        })
       }
       if (Reflect.has(oneRes, 'affectedrows')) {
         resultsInLog.push({ type: 'affect', rowCount: oneRes.affectedrows })
+        statementRefs.push({
+          statementIndex: meta.statementIndex,
+          queryText: meta.queryText,
+          sourceRange: meta.sourceRange,
+          kind: 'affect',
+          rowCount: oneRes.affectedrows,
+          status: 'success',
+        })
       }
     })
 
@@ -206,13 +318,26 @@ export const runCode = async (
       })
     }
 
-    const log = createLogFromResponse(res, codeInfo, type, params, resultsInLog)
+    const log = createLogFromResponse(res, codeInfo, type, params, resultsInLog, {
+      runId,
+      resultKeys,
+      statements: statementRefs,
+      editorRevision: provenance?.editorRevision,
+    })
     return { log, results: createdResults, lastResult: oneResult }
   } catch (error: any) {
     if (isRequestCancelled(error)) {
       return { cancelled: true }
     }
-    const log: Log = { type, codeInfo, ...error }
+    const log: Log = {
+      type,
+      codeInfo,
+      runId,
+      editorRevision: provenance?.editorRevision,
+      ...error,
+      // Keep after spread so failed runs always carry gutter status ranges.
+      statements: buildErrorStatementRefs(codeInfo, type, provenance),
+    }
     if (isObject(error) && Reflect.has(error, 'error')) return { log, error: 'error' }
     return { error: 'error' }
   } finally {
@@ -223,22 +348,40 @@ export const runCode = async (
 }
 
 export const refreshResult = async (query: string, key: number | string, type: string, params = {} as PromForm) => {
+  const runId = nextRunId()
   try {
     const res: HttpResponse = await API_MAP[type](query, params)
     if (res.output && res.output.length > 0 && Reflect.has(res.output[0], 'records')) {
-      const updatedResult = createResultFromOutput(res.output[0], query, type, 'result', key)
+      const updatedResult = createResultFromOutput(res.output[0], query, type, 'result', key, {
+        runId,
+        statementIndex: 0,
+        sourceRange: { start: 0, end: Math.max(0, query.length - 1) },
+      })
       updatedResult.executionTime = res.execution_time_ms
       refreshCounter.value += 1
       updatedResult.refreshCount = refreshCounter.value
       const rowLength = res.output[0].records.rows.length
-      const log = createLogFromResponse(res, query, type, params, [{ type: 'select', rowCount: rowLength }])
+      const log = createLogFromResponse(res, query, type, params, [{ type: 'select', rowCount: rowLength }], {
+        runId,
+        resultKeys: [key],
+        statements: [
+          {
+            statementIndex: 0,
+            queryText: query,
+            resultKey: key,
+            kind: 'select',
+            rowCount: rowLength,
+            status: 'success',
+          },
+        ],
+      })
       Message.success({ content: log.message, duration: 2 * 1000 })
       return { log, updatedResult }
     }
-    const log = createLogFromResponse(res, query, type, params, [])
+    const log = createLogFromResponse(res, query, type, params, [], { runId })
     return { log }
   } catch (error: any) {
-    const log: Log = { type, codeInfo: query, ...error }
+    const log: Log = { type, codeInfo: query, runId, ...error }
     if (isObject(error) && Reflect.has(error, 'error')) return { log, error: 'error' }
     return { error: 'error' }
   }

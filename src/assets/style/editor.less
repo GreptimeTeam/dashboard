@@ -100,6 +100,12 @@
     line-height: var(--gpt-editor-line-height);
   }
 
+  // Tighten gap between status glyph and line numbers (CM default padding-left is 5px).
+  .cm-lineNumbers .cm-gutterElement,
+  .ͼ1 .cm-lineNumbers .cm-gutterElement {
+    padding-left: 2px;
+  }
+
   &.cm-focused .cm-selectionBackground,
   & .cm-selectionBackground {
     background: var(--gpt-bg-code-selection) !important;

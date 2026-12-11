@@ -158,9 +158,9 @@ a-modal(
 <script lang="ts" setup name="Editor">
   import dayjs from 'dayjs'
   import { Codemirror as CodeMirror } from 'vue-codemirror'
-  import { keymap } from '@codemirror/view'
+  import { EditorView, keymap } from '@codemirror/view'
   import { acceptCompletion } from '@codemirror/autocomplete'
-  import type { PromForm } from '@/store/modules/code-run/types'
+  import type { PromForm, ResultType } from '@/store/modules/code-run/types'
   import { useStorage } from '@vueuse/core'
   import { useI18n } from 'vue-i18n'
   import { sqlFormatter, parseSqlStatements, findStatementAtPosition, promqlFormatter } from '@/utils/sql'
@@ -170,6 +170,12 @@ a-modal(
   import useUiPref from '@/composables/use-ui-pref'
   import { useQuerySession } from './use-query-session'
   import { runLiveExplain } from './run-live-explain'
+  import {
+    createStatementDecorationExtension,
+    isSourceRangeFresh,
+    setStatementDecorations,
+    type StatementStatusMark,
+  } from './statement-decorations'
   import { durationExamples, timeOptionsArray, getQueryTimeMap, getDurations } from '../config'
 
   const { t } = useI18n()
@@ -298,12 +304,15 @@ a-modal(
     if (!sql) {
       currentQueryNumber.value = 0
       currentStatement.value = ''
+      session.activeStatementIndex.value = null
       return
     }
 
     if (queryType.value === 'promql') {
       currentQueryNumber.value = 0
       currentStatement.value = sql
+      session.activeStatementIndex.value = 0
+      session.logFocus.value = 'cursor'
       return
     }
 
@@ -314,6 +323,11 @@ a-modal(
       const { statement, index } = result
       currentQueryNumber.value = index + 1
       currentStatement.value = statement.text
+      // Switching statements reclaims strip from result-tab focus.
+      if (session.activeStatementIndex.value !== index) {
+        session.logFocus.value = 'cursor'
+      }
+      session.activeStatementIndex.value = index
 
       // Create a preview version (first few words) of the SQL statement
       const previewText = statement.text.replace(/\s+/g, ' ').substring(0, 25).trim()
@@ -321,9 +335,112 @@ a-modal(
     } else {
       currentQueryNumber.value = 0
       currentStatement.value = ''
+      session.activeStatementIndex.value = null
       currentSqlPreview.value = 'dashboard.runSQL'
     }
   }
+
+  const normalizeSqlText = (sql: string) => sql.replace(/\s+/g, ' ').trim()
+
+  const resolveResultSourceRange = (doc: string, result: ResultType) => {
+    if (result.sourceRange && result.query && isSourceRangeFresh(doc, result.sourceRange, result.query)) {
+      return result.sourceRange
+    }
+
+    // Fallback when stored offsets were taken from a trimmed buffer or the doc shifted slightly.
+    if (typeof result.statementIndex === 'number') {
+      const statements = parseSqlStatements(doc)
+      const stmt = statements[result.statementIndex]
+      if (!stmt) return null
+      if (result.query && normalizeSqlText(stmt.text) !== normalizeSqlText(result.query)) return null
+      return { start: stmt.start, end: stmt.end }
+    }
+
+    return null
+  }
+
+  /** Avoid dispatch→onUpdate→sync loops when range + statuses are unchanged. */
+  let lastDecoratedRange: { start: number; end: number } | null = null
+  let lastStatusesKey = ''
+  let hasDecoratedRange = false
+
+  const sameStatementRange = (a: { start: number; end: number } | null, b: { start: number; end: number } | null) =>
+    (a == null && b == null) || (!!a && !!b && a.start === b.start && a.end === b.end)
+
+  const statusesKey = (statuses: StatementStatusMark[]) =>
+    statuses.map((item) => `${item.statementIndex}:${item.status}:${item.range.start}-${item.range.end}`).join('|')
+
+  const collectStatementStatuses = (doc: string): StatementStatusMark[] => {
+    const byIndex = new Map<number, StatementStatusMark>()
+    session.queryLogs.value.forEach((log) => {
+      if (!log.statements?.length) return
+      const status: StatementStatusMark['status'] = log.error ? 'error' : 'success'
+      log.statements.forEach((stmt) => {
+        if (!stmt.sourceRange) return
+        if (!isSourceRangeFresh(doc, stmt.sourceRange, stmt.queryText)) return
+        byIndex.set(stmt.statementIndex, {
+          statementIndex: stmt.statementIndex,
+          range: stmt.sourceRange,
+          status: stmt.status === 'error' || log.error ? 'error' : status,
+        })
+      })
+    })
+    return [...byIndex.values()]
+  }
+
+  const syncStatementDecorations = () => {
+    const view = sqlView.value
+    if (!view || queryType.value !== 'sql') return
+
+    const doc = view.state.doc.toString()
+    const cursor = view.state.selection.main.from
+    const statements = parseSqlStatements(doc)
+    const atCursor = findStatementAtPosition(statements, cursor)
+    const currentRange = atCursor ? { start: atCursor.statement.start, end: atCursor.statement.end } : null
+    const statuses = collectStatementStatuses(doc)
+    const nextStatusesKey = statusesKey(statuses)
+
+    if (
+      hasDecoratedRange &&
+      sameStatementRange(currentRange, lastDecoratedRange) &&
+      nextStatusesKey === lastStatusesKey
+    ) {
+      return
+    }
+
+    hasDecoratedRange = true
+    lastDecoratedRange = currentRange
+    lastStatusesKey = nextStatusesKey
+    view.dispatch({
+      effects: setStatementDecorations.of({ currentRange, statuses }),
+    })
+  }
+
+  /** User-initiated: scroll/select the statement that produced a result (does not run on tab switch). */
+  const revealResultInEditor = (result: ResultType) => {
+    const view = sqlView.value
+    if (!view || result.type !== 'sql') return false
+
+    const doc = view.state.doc.toString()
+    const range = resolveResultSourceRange(doc, result)
+    if (!range) {
+      Message.warning(t('dashboard.showInEditorUnavailable'))
+      return false
+    }
+
+    // Place caret only — do not select the whole statement. Full selection paints a
+    // second wash and, with duplicate SQL lines, lights up every identical copy.
+    const from = Math.max(0, Math.min(range.start, doc.length))
+    view.focus()
+    view.dispatch({
+      selection: { anchor: from },
+      effects: EditorView.scrollIntoView(from, { y: 'center' }),
+    })
+    nextTick(() => syncStatementDecorations())
+    return true
+  }
+
+  session.registerRevealInEditor(revealResultInEditor)
 
   const codeUpdate = (type: string) => {
     const view = type === 'sql' ? sqlView.value : promqlView.value
@@ -332,6 +449,7 @@ a-modal(
       cursorAt.value = [ranges[0].from, ranges[0].to]
 
       updateCurrentStatement(view.state.doc.toString(), ranges[0].from)
+      if (type === 'sql') syncStatementDecorations()
     }
   }
 
@@ -344,43 +462,123 @@ a-modal(
     codeUpdate('promql')
   }
 
+  const buildEditorRevision = (doc: string) => `${doc.length}:${doc.slice(0, 32)}:${doc.slice(-32)}`
+
   const executeRunAll = async () => {
-    const res = await runQuery(codes.value[queryType.value].trim(), queryType.value, false, promForm, 'run-all')
+    // Provenance offsets must come from the live editor document, not a trimmed copy.
+    const doc =
+      queryType.value === 'sql' ? sqlView.value?.state.doc.toString() ?? codes.value.sql : codes.value[queryType.value]
+    const code = doc.trim()
+    const provenance =
+      queryType.value === 'sql'
+        ? {
+            sourceStatements: parseSqlStatements(doc),
+            editorRevision: buildEditorRevision(doc),
+          }
+        : { editorRevision: buildEditorRevision(doc) }
+    const res = await runQuery(code, queryType.value, false, promForm, 'run-all', provenance)
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)
     if (res?.log) session.appendLog(res.log)
+    nextTick(() => syncStatementDecorations())
   }
 
-  const resolveStatementToRun = () => {
+  const resolveStatementToRun = (): {
+    code: string
+    provenance?: {
+      sourceStatements: ReturnType<typeof parseSqlStatements>
+      executedStatementIndexes: number[]
+      editorRevision: string
+    }
+  } => {
     if (queryType.value === 'promql') {
-      return currentStatement.value || codes.value.promql
+      const code = currentStatement.value || codes.value.promql
+      return {
+        code,
+        provenance: {
+          sourceStatements: [{ text: code, start: 0, end: Math.max(0, code.length - 1) }],
+          executedStatementIndexes: [0],
+          editorRevision: buildEditorRevision(code),
+        },
+      }
     }
     const view = sqlView.value
     if (view) {
-      const statements = parseSqlStatements(view.state.doc.toString())
+      const doc = view.state.doc.toString()
+      const statements = parseSqlStatements(doc)
       const result = findStatementAtPosition(statements, view.state.selection.main.from)
-      if (result) return result.statement.text
+      if (result) {
+        return {
+          code: result.statement.text,
+          provenance: {
+            sourceStatements: statements,
+            executedStatementIndexes: [result.index],
+            editorRevision: buildEditorRevision(doc),
+          },
+        }
+      }
     }
-    return currentStatement.value
+    const code = currentStatement.value
+    return { code }
   }
 
   const executePartQuery = async () => {
-    const res = await runQuery(resolveStatementToRun(), queryType.value, false, promForm, 'run-part')
+    const { code, provenance } = resolveStatementToRun()
+    const res = await runQuery(code, queryType.value, false, promForm, 'run-part', provenance)
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)
     if (res?.log) session.appendLog(res.log)
+    nextTick(() => syncStatementDecorations())
   }
 
+  /** Format selection if any; otherwise only the statement under the cursor. */
   const formatSql = async () => {
-    if (queryType.value === 'sql' && codes.value.sql.trim().length > 0) {
-      codes.value.sql = sqlFormatter(codes.value.sql)
-    } else if (queryType.value === 'promql' && codes.value.promql.trim().length > 0) {
+    if (queryType.value === 'promql') {
+      if (!codes.value.promql.trim()) return
       try {
         codes.value.promql = await promqlFormatter(codes.value.promql)
-      } catch (error) {
+      } catch {
         //
       }
+      return
     }
+
+    if (queryType.value !== 'sql') return
+
+    const view = sqlView.value
+    const doc = view?.state.doc.toString() ?? codes.value.sql
+    if (!doc.trim()) return
+
+    if (!view) {
+      codes.value.sql = sqlFormatter(doc)
+      return
+    }
+
+    const sel = view.state.selection.main
+    let from: number
+    let to: number
+    let raw: string
+
+    if (sel.from !== sel.to) {
+      ;({ from, to } = sel)
+      raw = doc.slice(from, to)
+    } else {
+      const statements = parseSqlStatements(doc)
+      const hit = findStatementAtPosition(statements, sel.head)
+      if (!hit) return
+      from = hit.statement.start
+      to = hit.statement.end + 1
+      raw = hit.statement.text
+    }
+
+    if (!raw.trim()) return
+    const formatted = sqlFormatter(raw)
+    view.dispatch({
+      changes: { from, to, insert: formatted },
+      selection: { anchor: from, head: from + formatted.length },
+      scrollIntoView: true,
+    })
+    nextTick(() => syncStatementDecorations())
   }
 
   const isTqlEvalStatement = (sql: string) => {
@@ -499,8 +697,15 @@ a-modal(
     },
   ])
 
-  const extensionsForSql = [myKeymap, ...extensions.value.sql]
+  const extensionsForSql = [myKeymap, createStatementDecorationExtension(), ...extensions.value.sql]
   const extensionsForPromql = [myKeymap, ...extensions.value.promql]
+
+  watch(
+    () => session.queryLogs.value.length,
+    () => {
+      nextTick(() => syncStatementDecorations())
+    }
+  )
   const placeholder = `Paste response from explain analyze format json here. Example format:
   {
     "output": [
