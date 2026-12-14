@@ -1232,6 +1232,13 @@
       rowIndex: typeof nextRow.__rowIndex === 'number' ? nextRow.__rowIndex : focus.rowIndex,
       field: nextField,
     }
+    // Keep keyboard focus visible: VXE virtual rows/columns may be off-screen.
+    const api = resolveGridApi() as
+      | (VxeGridInstance & {
+          scrollToRow?: (row: TableData, field?: string) => Promise<void> | void
+        })
+      | null
+    api?.scrollToRow?.(nextRow, nextField)
   }
 
   function onGridKeydown(event: KeyboardEvent) {
@@ -1685,7 +1692,16 @@
     }
 
     :deep(.vxe-body--column.dg-cell-focused) {
-      box-shadow: inset 0 0 0 1.5px var(--gpt-brand-700, #6b4f8a);
+      position: relative;
+    }
+
+    :deep(.vxe-body--column.dg-cell-focused)::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border: 1px solid var(--gpt-brand-700, #6b4f8a);
+      pointer-events: none;
+      z-index: 1;
     }
 
     &--cell-copy {
