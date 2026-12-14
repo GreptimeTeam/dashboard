@@ -1,92 +1,136 @@
-import { nextTick, onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
-import getCellString from '../utils/cell-text'
-import type { LogsColumnMode, TableData } from '../types'
+import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
 
-const CELL_DETAIL_OPEN_DELAY_MS = 200
-const CELL_DETAIL_DRAG_THRESHOLD_PX = 4
+const HOVER_OPEN_DELAY_MS = 350
+/** Hit area above the cell covering the popover gap (px). */
+const TIP_BRIDGE_HEIGHT_PX = 72
 
-/**
- * Cell detail popup: every non-empty normal cell can show its raw value.
- * Opening is delayed for one click and suppressed for drags/selections, so
- * selecting or double-click selecting text never fights with the popup.
- */
-export default function useCellDetail(options: { rootEl: Ref<HTMLElement | null>; columnMode: () => LogsColumnMode }) {
-  const { rootEl, columnMode } = options
+export type CellDetailContent = { title: string; content: string }
 
-  const cellDetail = ref<{ title: string; content: string } | null>(null)
-  const cellDetailVisible = ref(false)
-  const cellDetailAnchorStyle = ref<Record<string, string>>({ display: 'none' })
-  let cellDetailOpenTimer: ReturnType<typeof setTimeout> | null = null
-  let cellDetailPointerStart: { x: number; y: number; hadSelection: boolean } | null = null
-  let detailHoverCell: HTMLElement | null = null
+function asElement(node: EventTarget | Node | null): Element | null {
+  if (node instanceof Element) {
+    return node
+  }
+  // Clicks on text inside <pre> yield a Text node — walk up to the element.
+  if (node instanceof Node) {
+    return node.parentElement
+  }
+  return null
+}
 
-  /**
-   * Whether the current selection lives inside `cell`.
-   *
-   * Scoped on purpose: a selection left over from another cell (e.g. the user
-   * double-clicked a value to copy it, then clicked a different cell) must not
-   * suppress the popup — that click collapses the old selection anyway.
-   */
-  function selectionInsideCell(cell: Element | null): boolean {
-    if (!cell) {
-      return false
-    }
-    const selection = window.getSelection()
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
-      return false
-    }
-    for (let i = 0; i < selection.rangeCount; i += 1) {
-      const range = selection.getRangeAt(i)
-      if (cell.contains(range.startContainer) || cell.contains(range.endContainer)) {
-        return true
-      }
-    }
+function isInsideTip(node: EventTarget | Node | null): boolean {
+  const el = asElement(node)
+  if (!el) {
     return false
   }
+  return Boolean(el.closest('.dg-cell-detail, .dg-cell-detail-popover, .dg-cell-tip-bridge, .arco-trigger-popup'))
+}
 
-  function cancelCellDetailOpen() {
-    if (cellDetailOpenTimer != null) {
-      clearTimeout(cellDetailOpenTimer)
-      cellDetailOpenTimer = null
+function isDetailCell(node: EventTarget | Node | null): HTMLElement | null {
+  const el = asElement(node)
+  if (!el) {
+    return null
+  }
+  return el.closest('.vxe-body--column.dg-detail-cell')
+}
+
+/** True while the user is dragging a text selection inside the tip. */
+function selectionInsideTip(): boolean {
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+    return false
+  }
+  const tip = document.querySelector('.dg-cell-detail')
+  if (!tip) {
+    return false
+  }
+  for (let i = 0; i < selection.rangeCount; i += 1) {
+    const range = selection.getRangeAt(i)
+    if (tip.contains(range.commonAncestorContainer)) {
+      return true
     }
+  }
+  return false
+}
+
+/**
+ * Overflow tip = Arco popover portaled to body (avoids table overflow:hidden).
+ * Cell + invisible bridge + popover form one hover unit — no leave-delay timer.
+ * Do not mount the popup inside the cell: VXE overflow/transform would clip it.
+ */
+export default function useCellDetail(options: {
+  rootEl: Ref<HTMLElement | null>
+  enabled?: () => boolean
+  resolveDetail: (cell: HTMLElement) => CellDetailContent | null
+}) {
+  const { rootEl, resolveDetail } = options
+  const isEnabled = () => options.enabled?.() ?? true
+
+  const cellDetail = ref<CellDetailContent | null>(null)
+  const cellDetailVisible = ref(false)
+  const cellDetailAnchorStyle = ref<Record<string, string>>({ display: 'none' })
+  /** Transparent hit strip in the gap between cell and popover. */
+  const tipBridgeStyle = ref<Record<string, string>>({ display: 'none' })
+
+  let openTimer: ReturnType<typeof setTimeout> | null = null
+  let pointerCell: HTMLElement | null = null
+  let sourceCell: HTMLElement | null = null
+  let tipHovered = false
+
+  function cancelOpen() {
+    if (openTimer != null) {
+      clearTimeout(openTimer)
+      openTimer = null
+    }
+  }
+
+  function clearPointerCell() {
+    pointerCell?.classList.remove('dg-detail-cell--overflow')
+    pointerCell = null
+  }
+
+  function hideBridge() {
+    tipBridgeStyle.value = { display: 'none' }
   }
 
   function closeCellDetail() {
-    cancelCellDetailOpen()
+    cancelOpen()
+    tipHovered = false
+    sourceCell = null
+    hideBridge()
     cellDetailVisible.value = false
   }
 
-  function onDetailKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
-      closeCellDetail()
+  function isInsideUnit(node: EventTarget | Node | null): boolean {
+    if (isInsideTip(node)) {
+      return true
+    }
+    const cell = isDetailCell(node)
+    return Boolean(cell && sourceCell && cell === sourceCell)
+  }
+
+  function setCellDetailAnchor(cell: Element) {
+    const rect = cell.getBoundingClientRect()
+    cellDetailAnchorStyle.value = {
+      position: 'fixed',
+      display: 'block',
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      width: `${Math.max(rect.width, 1)}px`,
+      height: `${Math.max(rect.height, 1)}px`,
+    }
+    // Bridge sits above the cell (popover side), not over cell content.
+    const top = Math.max(0, rect.top - TIP_BRIDGE_HEIGHT_PX)
+    tipBridgeStyle.value = {
+      position: 'fixed',
+      display: 'block',
+      left: `${rect.left}px`,
+      top: `${top}px`,
+      width: `${Math.max(rect.width, 1)}px`,
+      height: `${rect.top - top}px`,
+      zIndex: '2999',
     }
   }
 
-  function onDetailPointerDown(event: PointerEvent) {
-    cancelCellDetailOpen()
-    if (cellDetailVisible.value) {
-      closeCellDetail()
-    }
-    const cell = (event.target as Element | null)?.closest('.vxe-body--column') ?? null
-    cellDetailPointerStart =
-      event.button === 0 ? { x: event.clientX, y: event.clientY, hadSelection: selectionInsideCell(cell) } : null
-  }
-
-  function clearDetailHoverCell() {
-    detailHoverCell?.classList.remove('dg-detail-cell--overflow')
-    detailHoverCell = null
-  }
-
-  /**
-   * A cell is "openable" exactly when its rendered text is clipped. This drives
-   * BOTH the affordance (cursor + hover ring, computed on hover) and the click
-   * behaviour — otherwise the cursor says "nothing to see" while clicking still
-   * pops up a copy of the text that is already fully visible.
-   *
-   * Measured lazily instead of at render time: the check costs a scrollWidth read,
-   * and doing it for every cell while rendering columns would be a layout read per
-   * cell (the same reason width measurement was removed).
-   */
   function isDetailContentOverflowing(cell: HTMLElement) {
     const targets = [
       cell.querySelector('.dg-cell-text'),
@@ -101,16 +145,164 @@ export default function useCellDetail(options: { rootEl: Ref<HTMLElement | null>
     })
   }
 
+  function openForCell(cell: HTMLElement) {
+    if (!isEnabled()) {
+      return
+    }
+    const detail = resolveDetail(cell)
+    if (!detail?.content || !isDetailContentOverflowing(cell)) {
+      return
+    }
+    sourceCell = cell
+    setCellDetailAnchor(cell)
+    cellDetail.value = detail
+    cellDetailVisible.value = true
+  }
+
+  function scheduleOpen(cell: HTMLElement) {
+    cancelOpen()
+    if (!isEnabled()) {
+      return
+    }
+    openTimer = setTimeout(() => {
+      openTimer = null
+      if (pointerCell === cell) {
+        openForCell(cell)
+      }
+    }, HOVER_OPEN_DELAY_MS)
+  }
+
   function updateDetailHoverCell(event: Event) {
     const target = event.target as Element | null
-    const cell = target?.closest<HTMLElement>('.vxe-body--column.dg-detail-cell') || null
-    if (cell === detailHoverCell) {
+    if (isInsideTip(target)) {
+      return
+    }
+    const cell = isDetailCell(target)
+    if (cell === pointerCell) {
       return
     }
 
-    clearDetailHoverCell()
-    detailHoverCell = cell
-    cell?.classList.toggle('dg-detail-cell--overflow', isDetailContentOverflowing(cell))
+    cancelOpen()
+    clearPointerCell()
+    pointerCell = cell
+
+    if (!cell || !isEnabled()) {
+      // Left the source cell into gap/bridge/outside — tip stays until unit exit.
+      return
+    }
+
+    if (cell === sourceCell && cellDetailVisible.value) {
+      cell.classList.toggle('dg-detail-cell--overflow', true)
+      return
+    }
+
+    const overflowing = isDetailContentOverflowing(cell)
+    cell.classList.toggle('dg-detail-cell--overflow', overflowing)
+    if (overflowing) {
+      if (sourceCell && sourceCell !== cell && cellDetailVisible.value) {
+        closeCellDetail()
+      }
+      scheduleOpen(cell)
+    }
+  }
+
+  function onRootMouseLeave(event: MouseEvent) {
+    cancelOpen()
+    const to = event.relatedTarget
+    if (isInsideUnit(to)) {
+      if (isInsideTip(to)) {
+        tipHovered = true
+      }
+      clearPointerCell()
+      return
+    }
+    clearPointerCell()
+    // Tip stays open while pointer crosses the bridge; document mouseover closes if needed.
+  }
+
+  function onTipEnter() {
+    tipHovered = true
+  }
+
+  function onTipLeave(event: MouseEvent) {
+    tipHovered = false
+    // Dragging a selection past the tip edge must not dismiss it.
+    if (selectionInsideTip()) {
+      return
+    }
+    if (isInsideUnit(event.relatedTarget)) {
+      if (isDetailCell(event.relatedTarget) === sourceCell) {
+        pointerCell = sourceCell
+      }
+      return
+    }
+    // Left tip into outside (not bridge/cell) — close.
+    if (!isInsideTip(event.relatedTarget)) {
+      closeCellDetail()
+    }
+  }
+
+  function onBridgeEnter() {
+    tipHovered = true
+  }
+
+  function onBridgeLeave(event: MouseEvent) {
+    if (selectionInsideTip() || isInsideUnit(event.relatedTarget)) {
+      return
+    }
+    tipHovered = false
+    closeCellDetail()
+  }
+
+  /** Close only when pointer is over something outside the unit. */
+  function onDocumentMouseOver(event: MouseEvent) {
+    if (!cellDetailVisible.value) {
+      return
+    }
+    if (tipHovered || selectionInsideTip() || isInsideUnit(event.target)) {
+      return
+    }
+    closeCellDetail()
+  }
+
+  function onDetailKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      closeCellDetail()
+    }
+  }
+
+  function onDetailPointerDown(event: PointerEvent) {
+    if (event.button !== 0) {
+      return
+    }
+    // Tip content: keep open (text select / click).
+    if (isInsideTip(event.target)) {
+      cancelOpen()
+      return
+    }
+    const cell = isDetailCell(event.target)
+    // Click on the source cell while tip is open — still inside the unit; keep open.
+    if (cell && sourceCell && cell === sourceCell && cellDetailVisible.value) {
+      cancelOpen()
+      return
+    }
+    const onAction = Boolean(asElement(event.target)?.closest('button, a, .dg-cell-action'))
+    // Quick click on an overflow cell: open now (hover open is delayed).
+    if (cell && !onAction && isEnabled() && isDetailContentOverflowing(cell)) {
+      cancelOpen()
+      pointerCell = cell
+      cell.classList.add('dg-detail-cell--overflow')
+      openForCell(cell)
+      return
+    }
+    cancelOpen()
+    if (!cellDetailVisible.value) {
+      return
+    }
+    if (isInsideUnit(event.target)) {
+      return
+    }
+    closeCellDetail()
   }
 
   function isDetailCellTarget(event: MouseEvent | undefined) {
@@ -118,75 +310,21 @@ export default function useCellDetail(options: { rootEl: Ref<HTMLElement | null>
     return Boolean(target?.closest('button, a, .dg-cell-action'))
   }
 
-  function isPlainDetailClick(event: MouseEvent | undefined) {
-    if (!event || event.button !== 0 || event.detail > 1 || !cellDetailPointerStart) {
-      return false
-    }
-    const cell = (event.target as Element | null)?.closest('.vxe-body--column') ?? null
-    if (cellDetailPointerStart.hadSelection || selectionInsideCell(cell)) {
-      return false
-    }
-    const movedX = event.clientX - cellDetailPointerStart.x
-    const movedY = event.clientY - cellDetailPointerStart.y
-    return Math.hypot(movedX, movedY) <= CELL_DETAIL_DRAG_THRESHOLD_PX
-  }
-
-  function setCellDetailAnchor(cell: Element) {
-    const rect = cell.getBoundingClientRect()
-    cellDetailAnchorStyle.value = {
-      position: 'fixed',
-      display: 'block',
-      left: `${rect.left}px`,
-      top: `${rect.top}px`,
-      width: `${Math.max(rect.width, 1)}px`,
-      height: `${Math.max(rect.height, 1)}px`,
-    }
-  }
-
-  function openCellDetail(row: TableData, field: string, event?: MouseEvent) {
-    const merge = columnMode() !== 'separate'
-    const cell = (event?.target as Element | null)?.closest<HTMLElement>('.vxe-body--column')
-    const content = merge ? String(row.__merged_message || '') : getCellString(row[field])
-    if (!cell || !content) {
-      return
-    }
-    // Nothing is clipped → the popup would just repeat what is already on screen.
-    if (!isDetailContentOverflowing(cell)) {
-      return
-    }
-
-    setCellDetailAnchor(cell)
-    cellDetail.value = {
-      title: merge ? 'message' : field,
-      content,
-    }
-    cellDetailVisible.value = true
-  }
-
-  function scheduleCellDetail(row: TableData, field: string, event?: MouseEvent) {
-    cancelCellDetailOpen()
-    if (!isPlainDetailClick(event)) {
-      return
-    }
-    cellDetailOpenTimer = setTimeout(() => {
-      cellDetailOpenTimer = null
-      openCellDetail(row, field, event)
-    }, CELL_DETAIL_OPEN_DELAY_MS)
-  }
-
   onMounted(() => {
-    rootEl.value?.addEventListener('pointerdown', onDetailPointerDown)
     rootEl.value?.addEventListener('mouseover', updateDetailHoverCell)
-    rootEl.value?.addEventListener('mouseleave', clearDetailHoverCell)
+    rootEl.value?.addEventListener('mouseleave', onRootMouseLeave)
     window.addEventListener('keydown', onDetailKeydown)
+    document.addEventListener('pointerdown', onDetailPointerDown)
+    document.addEventListener('mouseover', onDocumentMouseOver, true)
   })
 
   onBeforeUnmount(() => {
-    clearDetailHoverCell()
-    rootEl.value?.removeEventListener('pointerdown', onDetailPointerDown)
+    clearPointerCell()
     rootEl.value?.removeEventListener('mouseover', updateDetailHoverCell)
-    rootEl.value?.removeEventListener('mouseleave', clearDetailHoverCell)
+    rootEl.value?.removeEventListener('mouseleave', onRootMouseLeave)
     window.removeEventListener('keydown', onDetailKeydown)
+    document.removeEventListener('pointerdown', onDetailPointerDown)
+    document.removeEventListener('mouseover', onDocumentMouseOver, true)
     closeCellDetail()
   })
 
@@ -194,10 +332,13 @@ export default function useCellDetail(options: { rootEl: Ref<HTMLElement | null>
     cellDetail,
     cellDetailVisible,
     cellDetailAnchorStyle,
-    scheduleCellDetail,
-    openCellDetail,
+    tipBridgeStyle,
     closeCellDetail,
-    clearDetailHoverCell,
+    clearDetailHoverCell: clearPointerCell,
     isDetailCellTarget,
+    onTipEnter,
+    onTipLeave,
+    onBridgeEnter,
+    onBridgeLeave,
   }
 }

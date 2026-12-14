@@ -66,17 +66,36 @@
     @update:current="onPageChange"
     @update:page-size="onPageSizeChange"
   )
+  Teleport(to="body")
+    .dg-cell-tip-bridge(
+      v-show="cellDetailVisible"
+      aria-hidden="true"
+      :style="tipBridgeStyle"
+      @mouseenter="onBridgeEnter"
+      @mouseleave="onBridgeLeave"
+    )
   a-popover(
     v-model:popup-visible="cellDetailVisible"
     trigger="click"
     position="top"
     popup-container="body"
     content-class="dg-cell-detail-popover"
+    :click-to-close="false"
+    :click-outside-to-close="false"
+    :popup-hover-stay="true"
   )
     .dg-cell-detail-anchor(aria-hidden="true" :style="cellDetailAnchorStyle")
     template(#content)
-      .dg-cell-detail
-        .dg-cell-detail__title {{ cellDetail?.title }}
+      .dg-cell-detail(
+        @mouseenter="onTipEnter"
+        @mouseleave="onTipLeave"
+        @mousedown.stop
+        @click.stop
+        @pointerdown.stop
+      )
+        .dg-cell-detail__header
+          .dg-cell-detail__title {{ cellDetail?.title }}
+          a-button.dg-cell-detail__copy(type="text" size="mini" @click.stop="copyCellDetail") {{ t('common.copy') }}
         pre.dg-cell-detail__content {{ cellDetail?.content }}
   a-dropdown#dg-td-context(
     v-model:popup-visible="contextMenu.contextMenuVisible.value"
@@ -95,6 +114,7 @@
 
 <script setup lang="ts">
   import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
+  import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
   import { useDebounceFn, useElementSize } from '@vueuse/core'
   import { VxeGrid } from 'vxe-table'
@@ -123,6 +143,7 @@
   } from './utils/column-widths'
   import { buildDisplayRows, getSeparateFields, isTimeColumn } from './utils/table-data'
   import { buildVxeColumns } from './utils/vxe-columns'
+  import getCellString from './utils/cell-text'
   import type { TableData } from './types'
 
   type VxeColumnInfo = { field?: string; renderWidth: number; renderAutoWidth: number }
@@ -849,19 +870,61 @@
     onFilter: (payload) => emit('filterConditionAdd', payload),
   })
 
+  function resolveCellDetail(cell: HTMLElement) {
+    const marked = cell.querySelector('[data-dg-field]') as HTMLElement | null
+    if (!marked) {
+      return null
+    }
+    const field = marked.dataset.dgField || ''
+    const rowIndex = Number(marked.dataset.dgRow)
+    if (!field || !Number.isFinite(rowIndex) || rowIndex < 0) {
+      return null
+    }
+    const row = props.data[rowIndex]
+    if (!row) {
+      return null
+    }
+    if (field === '__merged_message') {
+      const content = String(row.__merged_message || '')
+      return content ? { title: 'message', content } : null
+    }
+    const meta = resolveColumn(field)
+    const content = isTimeField(field)
+      ? formatTsDisplay(row[field], meta, props.tsToggle ? undefined : false)
+      : getCellString(row[field])
+    return content ? { title: field, content } : null
+  }
+
   const cellDetailApi = useCellDetail({
     rootEl,
-    columnMode: () => props.columnMode,
+    enabled: () => !props.wrapLine,
+    resolveDetail: resolveCellDetail,
   })
   const {
     cellDetail,
     cellDetailVisible,
     cellDetailAnchorStyle,
-    scheduleCellDetail,
+    tipBridgeStyle,
     closeCellDetail,
     clearDetailHoverCell,
-    isDetailCellTarget,
+    onTipEnter,
+    onTipLeave,
+    onBridgeEnter,
+    onBridgeLeave,
   } = cellDetailApi
+
+  async function copyCellDetail() {
+    const text = cellDetail.value?.content
+    if (!text) {
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      Message.success(t('metrics.copiedToClipboard'))
+    } catch {
+      Message.error(t('dashboard.copyFailed'))
+    }
+  }
 
   function onLinkClick(columnName: string, value: string, event: Event, row?: TableData) {
     event.stopPropagation()
@@ -917,6 +980,7 @@
       : formatCellText(row[field], meta, isHideJsonNulls(field))
     const isLink = Boolean(props.linkColumn && field === props.linkColumn)
 
+    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : ''
     const textNode = isLink
       ? h(
           'button',
@@ -927,7 +991,15 @@
           },
           text
         )
-      : h('span', { class: 'dg-cell-text' }, text)
+      : h(
+          'span',
+          {
+            'class': 'dg-cell-text',
+            'data-dg-field': field,
+            'data-dg-row': String(rowIndex),
+          },
+          text
+        )
 
     return h('div', { class: 'dg-cell-inner' }, [textNode, renderActionIcon(row, field)])
   }
@@ -962,7 +1034,18 @@
     })
     // Wrap in `.dg-cell-text` so nowrap + ellipsis apply — bare spans inside the
     // flex slot are hard-clipped by VXE with no `...`.
-    return h('div', { class: 'dg-cell-inner dg-merged-cell' }, [h('span', { class: 'dg-cell-text' }, nodes)])
+    const rowIndex = typeof params.row.__rowIndex === 'number' ? params.row.__rowIndex : ''
+    return h('div', { class: 'dg-cell-inner dg-merged-cell' }, [
+      h(
+        'span',
+        {
+          'class': 'dg-cell-text',
+          'data-dg-field': '__merged_message',
+          'data-dg-row': String(rowIndex),
+        },
+        nodes
+      ),
+    ])
   }
 
   function hasColumnSlot(field: string) {
@@ -1022,7 +1105,7 @@
     return ''
   }
 
-  function onCellClick({ row, column, $event }: { row: TableData; column: { field?: string }; $event?: MouseEvent }) {
+  function onCellClick({ row, column }: { row: TableData; column: { field?: string }; $event?: MouseEvent }) {
     const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
     const original = getOriginalRow(row)
     const field = column?.field
@@ -1036,23 +1119,8 @@
       }
       return
     }
-    if (field && isTimeColumn(props.columns.find((c) => c.name === field))) {
-      if (props.tsToggle) {
-        changeTsView()
-      }
-      return
-    }
-    if (isDetailCellTarget($event)) {
-      return
-    }
-    if (props.columnMode === 'separate') {
-      if (field && !isTimeField(field) && field !== props.linkColumn && row[field]) {
-        scheduleCellDetail(row, field, $event)
-      }
-      return
-    }
-    if (field === '__merged_message' && row.__merged_message) {
-      scheduleCellDetail(row, field, $event)
+    if (field && isTimeColumn(props.columns.find((c) => c.name === field)) && props.tsToggle) {
+      changeTsView()
     }
   }
 
@@ -1171,7 +1239,15 @@
 
   watch(
     () =>
-      [props.data, props.data.length, props.columns, props.displayedColumns, props.columnMode, props.tsColumn] as const,
+      [
+        props.data,
+        props.data.length,
+        props.columns,
+        props.displayedColumns,
+        props.columnMode,
+        props.tsColumn,
+        props.wrapLine,
+      ] as const,
     () => {
       closeCellDetail()
       clearDetailHoverCell()
@@ -1269,9 +1345,8 @@
       cursor: default;
     }
 
-    // Clipped cells are openable (click → popup). The only affordance is the pointer
-    // cursor: a per-cell hover ring reads as a selection and doesn't match the rest of
-    // the table, whose hover language is the row background.
+    // Clipped cells show a hover tip. Pointer cursor is the only affordance —
+    // a per-cell hover ring reads as selection and fights the row hover language.
     :deep(.vxe-body--column.dg-detail-cell--overflow) {
       cursor: pointer;
     }
@@ -1472,6 +1547,12 @@
 </style>
 
 <style lang="less">
+  /* Invisible hit strip in the cell↔popover gap (not painted over the cell). */
+  .dg-cell-tip-bridge {
+    pointer-events: auto;
+    background: transparent;
+  }
+
   .dg-cell-detail-popover {
     max-width: 600px;
     padding: 10px;
@@ -1481,13 +1562,35 @@
       min-width: 220px;
       flex-direction: column;
       gap: 6px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .dg-cell-detail__header {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      justify-content: space-between;
     }
 
     .dg-cell-detail__title {
+      flex: 1;
+      min-width: 0;
       color: var(--color-text-2, #4e5969);
       font-size: 12px;
       font-weight: 600;
       word-break: break-word;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .dg-cell-detail__copy {
+      flex-shrink: 0;
+      height: auto;
+      padding: 0 4px;
+      color: var(--gpt-link-color, #702fed);
+      font-size: 12px;
+      user-select: none;
     }
 
     .dg-cell-detail__content {
@@ -1498,7 +1601,9 @@
       font-family: inherit;
       font-size: 12px;
       line-height: 1.5;
+      cursor: text;
       user-select: text;
+      -webkit-user-select: text;
       white-space: pre-wrap;
       word-break: break-word;
     }
