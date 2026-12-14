@@ -13,8 +13,8 @@ import { formatInDashboardTz } from '@/utils/timezone'
 import { parseSqlStatements } from '@/utils/sql'
 import { Log, LogStatementRef, ResultInLog } from '@/types/log'
 import { ResultType, DimensionType, SchemaType, PromForm, StatementSourceRange } from '@/store/modules/code-run/types'
-import { shapeScrollPagingSql, type ScrollPagingMeta } from '@/utils/table-query-paging'
-import lookupTimeIndexForSql from '@/utils/table-query-schema-lookup'
+import { isScrollPagingCandidate, shapeScrollPagingSql, type ScrollPagingMeta } from '@/utils/table-query-paging'
+import lookupTimeIndexForSql, { lookupTimeIndexForSqlAsync } from '@/utils/table-query-schema-lookup'
 
 const resultKeyCount = reactive<{ [key: string]: number }>({})
 const explainResultKeyCount = ref(0)
@@ -239,16 +239,16 @@ const createLogFromResponse = (
 
 export const getExplainResultKeyCount = () => explainResultKeyCount
 
-function prepareScrollPagingCode(
+async function prepareScrollPagingCode(
   codeInfo: string,
   type: string,
   provenance: RunCodeProvenance | undefined,
   options: RunCodeOptions | undefined
-): {
+): Promise<{
   execCode: string
   /** Per source-statement index → paging meta when shaped. */
   pagingByStatement: Map<number, Omit<ScrollPagingMeta, 'hasMore' | 'loadingMore'>>
-} {
+}> {
   const pagingByStatement = new Map<number, Omit<ScrollPagingMeta, 'hasMore' | 'loadingMore'>>()
   if (type !== 'sql' || !options?.scrollPaging) {
     return { execCode: codeInfo, pagingByStatement }
@@ -261,18 +261,29 @@ function prepareScrollPagingCode(
       : sourceStatements.map((_, index) => index)
 
   const shapedByIndex = new Map<number, string>()
-  indexes.forEach((statementIndex) => {
+  for (const statementIndex of indexes) {
     const stmt = sourceStatements[statementIndex]
-    if (!stmt?.text) return
-    const shaped = shapeScrollPagingSql(stmt.text, {
+    if (!stmt?.text) continue
+    const fallbackTs = lookupTimeIndexForSql(stmt.text)
+    let shaped = shapeScrollPagingSql(stmt.text, {
       pageSize: options.pageSize,
       tsColumnName: options.tsColumnName,
-      fallbackTsColumnName: lookupTimeIndexForSql(stmt.text),
+      fallbackTsColumnName: fallbackTs,
     })
-    if (!shaped) return
+    if (!shaped && !options.tsColumnName && !fallbackTs && isScrollPagingCandidate(stmt.text)) {
+      const schemaTs = await lookupTimeIndexForSqlAsync(stmt.text)
+      if (schemaTs) {
+        shaped = shapeScrollPagingSql(stmt.text, {
+          pageSize: options.pageSize,
+          tsColumnName: schemaTs,
+          fallbackTsColumnName: schemaTs,
+        })
+      }
+    }
+    if (!shaped) continue
     shapedByIndex.set(statementIndex, shaped.execSql)
     pagingByStatement.set(statementIndex, shaped.meta)
-  })
+  }
 
   if (!shapedByIndex.size) {
     return { execCode: codeInfo, pagingByStatement }
@@ -302,7 +313,7 @@ export const runCode = async (
   abortControllers[abortKey] = abortController
   const requestConfig = { signal: abortController.signal } as AxiosRequestConfig
 
-  const { execCode, pagingByStatement } = prepareScrollPagingCode(codeInfo, type, provenance, options)
+  const { execCode, pagingByStatement } = await prepareScrollPagingCode(codeInfo, type, provenance, options)
 
   try {
     const createdResults: ResultType[] = []

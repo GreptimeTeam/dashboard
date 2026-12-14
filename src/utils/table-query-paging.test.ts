@@ -35,6 +35,13 @@ describe('shapeScrollPagingSql', () => {
     expect(shapeScrollPagingSql('SELECT * FROM t', { pageSize: 1000 })).toBeNull()
   })
 
+  it('adds keyset ordering and page LIMIT to an unbounded SELECT *', () => {
+    const shaped = shapeScrollPagingSql('SELECT * FROM opentelemetry_logs;', {
+      tsColumnName: 'timestamp',
+    })
+    expect(shaped?.execSql).toBe('SELECT * FROM opentelemetry_logs ORDER BY "timestamp" DESC LIMIT 1000')
+  })
+
   it('does not shape non-select, aggregate, grouped or joined SQL', () => {
     expect(shapeScrollPagingSql('DELETE FROM t WHERE ts > now()', { tsColumnName: 'ts' })).toBeNull()
     expect(shapeScrollPagingSql('SELECT count(*) FROM t', { fallbackTsColumnName: 'ts' })).toBeNull()

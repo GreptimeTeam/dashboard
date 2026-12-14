@@ -110,7 +110,7 @@ export function resolveTsColumnName(
  * Only plain row-returning selects can be keyset-paged on a time column.
  * Aggregates / grouping / joins / set operations / subqueries / DML must run as-is.
  */
-function isScrollPagingCandidate(sql: string): boolean {
+export function isScrollPagingCandidate(sql: string): boolean {
   const statement = maskSqlLiterals(sql).trimStart()
   if (!/^SELECT\b/i.test(statement)) return false
 
