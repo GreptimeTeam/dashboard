@@ -19,7 +19,6 @@ import lookupTimeIndexForSql from '@/utils/table-query-schema-lookup'
 const resultKeyCount = reactive<{ [key: string]: number }>({})
 const explainResultKeyCount = ref(0)
 const refreshCounter = ref(0)
-let runIdCounter = 0
 
 export type RunCodeAbortKey = 'run-part' | 'run-all' | 'explain' | 'tour-sql' | 'url-sql'
 
@@ -28,18 +27,14 @@ export interface RunCodeProvenance {
   sourceStatements?: Array<{ text: string; start: number; end: number }>
   /** Indices into sourceStatements for this request (Run part = one index). */
   executedStatementIndexes?: number[]
-  editorRevision?: string
 }
 
 export type RunCodeOptions = {
   /** Table Query: enable time-keyset scroll paging for SELECT results. */
   scrollPaging?: boolean
   pageSize?: number
-}
-
-const nextRunId = () => {
-  runIdCounter += 1
-  return `run-${Date.now()}-${runIdCounter}`
+  /** Known keyset column (used by refresh so paging does not depend on sidebar state). */
+  tsColumnName?: string
 }
 
 const resolveStatementMeta = (
@@ -160,10 +155,8 @@ const createResultFromOutput = (
   resultType: string,
   key?: number | string,
   provenanceMeta?: {
-    runId?: string
     statementIndex?: number
     sourceRange?: StatementSourceRange
-    editorRevision?: string
   }
 ): ResultType => {
   const rowLength = output.records.rows.length
@@ -192,10 +185,8 @@ const createResultFromOutput = (
     name: resultType,
     executionTime: 0,
     query,
-    runId: provenanceMeta?.runId,
     statementIndex: provenanceMeta?.statementIndex,
     sourceRange: provenanceMeta?.sourceRange,
-    editorRevision: provenanceMeta?.editorRevision,
   }
 }
 
@@ -206,10 +197,8 @@ const createLogFromResponse = (
   params: PromForm,
   resultsInLog: Array<ResultInLog>,
   extras?: {
-    runId?: string
     resultKeys?: Array<number | string>
     statements?: LogStatementRef[]
-    editorRevision?: string
   }
 ): Log => {
   const message = resultsInLog
@@ -224,10 +213,8 @@ const createLogFromResponse = (
     codeInfo,
     message,
     codeTooltip: codeInfo,
-    runId: extras?.runId,
     resultKeys: extras?.resultKeys,
     statements: extras?.statements,
-    editorRevision: extras?.editorRevision,
   }
 
   if (type === 'promql') {
@@ -277,10 +264,9 @@ function prepareScrollPagingCode(
   indexes.forEach((statementIndex) => {
     const stmt = sourceStatements[statementIndex]
     if (!stmt?.text) return
-    const orderTs = stmt.text.match(/\bORDER\s+BY\s+"?([\w$]+)"?/i)?.[1]
     const shaped = shapeScrollPagingSql(stmt.text, {
       pageSize: options.pageSize,
-      tsColumnName: orderTs,
+      tsColumnName: options.tsColumnName,
       fallbackTsColumnName: lookupTimeIndexForSql(stmt.text),
     })
     if (!shaped) return
@@ -292,13 +278,12 @@ function prepareScrollPagingCode(
     return { execCode: codeInfo, pagingByStatement }
   }
 
-  // Rebuild only the executed slice when Run-part; otherwise rewrite all statements in doc order.
-  if (provenance?.executedStatementIndexes?.length === 1) {
-    const only = provenance.executedStatementIndexes[0]
-    return { execCode: shapedByIndex.get(only) || codeInfo, pagingByStatement }
-  }
-
-  const execCode = sourceStatements.map((stmt, index) => shapedByIndex.get(index) || stmt.text).join(';\n')
+  // Rebuild only the executed slice (Run part / selected statements / Run All).
+  // parseSqlStatements keeps the trailing semicolon in `text`; strip before re-joining.
+  const execCode = indexes
+    .map((index) => (shapedByIndex.get(index) || sourceStatements[index]?.text || '').trim().replace(/;+\s*$/, ''))
+    .filter(Boolean)
+    .join(';\n')
   return { execCode, pagingByStatement }
 }
 
@@ -316,7 +301,6 @@ export const runCode = async (
   const abortController = new AbortController()
   abortControllers[abortKey] = abortController
   const requestConfig = { signal: abortController.signal } as AxiosRequestConfig
-  const runId = nextRunId()
 
   const { execCode, pagingByStatement } = prepareScrollPagingCode(codeInfo, type, provenance, options)
 
@@ -335,10 +319,8 @@ export const runCode = async (
         const rowLength = oneRes.records.rows.length
         resultsInLog.push({ type: 'select', rowCount: rowLength })
         oneResult = createResultFromOutput(oneRes, meta.queryText, type, resultType, undefined, {
-          runId,
           statementIndex: meta.statementIndex,
           sourceRange: meta.sourceRange,
-          editorRevision: provenance?.editorRevision,
         })
         oneResult.executionTime = res.execution_time_ms
         const pagingMeta = pagingByStatement.get(meta.statementIndex)
@@ -391,10 +373,8 @@ export const runCode = async (
     }
 
     const log = createLogFromResponse(res, codeInfo, type, params, resultsInLog, {
-      runId,
       resultKeys,
       statements: statementRefs,
-      editorRevision: provenance?.editorRevision,
     })
     return { log, results: createdResults, lastResult: oneResult }
   } catch (error: any) {
@@ -404,8 +384,6 @@ export const runCode = async (
     const log: Log = {
       type,
       codeInfo,
-      runId,
-      editorRevision: provenance?.editorRevision,
       ...error,
       // Keep after spread so failed runs always carry gutter status ranges.
       statements: buildErrorStatementRefs(codeInfo, type, provenance),
@@ -420,12 +398,10 @@ export const runCode = async (
 }
 
 export const refreshResult = async (query: string, key: number | string, type: string, params = {} as PromForm) => {
-  const runId = nextRunId()
   try {
     const res: HttpResponse = await API_MAP[type](query, params)
     if (res.output && res.output.length > 0 && Reflect.has(res.output[0], 'records')) {
       const updatedResult = createResultFromOutput(res.output[0], query, type, 'result', key, {
-        runId,
         statementIndex: 0,
         sourceRange: { start: 0, end: Math.max(0, query.length - 1) },
       })
@@ -434,7 +410,6 @@ export const refreshResult = async (query: string, key: number | string, type: s
       updatedResult.refreshCount = refreshCounter.value
       const rowLength = res.output[0].records.rows.length
       const log = createLogFromResponse(res, query, type, params, [{ type: 'select', rowCount: rowLength }], {
-        runId,
         resultKeys: [key],
         statements: [
           {
@@ -450,10 +425,10 @@ export const refreshResult = async (query: string, key: number | string, type: s
       Message.success({ content: log.message, duration: 2 * 1000 })
       return { log, updatedResult }
     }
-    const log = createLogFromResponse(res, query, type, params, [], { runId })
+    const log = createLogFromResponse(res, query, type, params, [])
     return { log }
   } catch (error: any) {
-    const log: Log = { type, codeInfo: query, runId, ...error }
+    const log: Log = { type, codeInfo: query, ...error }
     if (isObject(error) && Reflect.has(error, 'error')) return { log, error: 'error' }
     return { error: 'error' }
   }

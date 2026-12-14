@@ -1,4 +1,5 @@
 import { compareColumnTime } from './log-keyset-window'
+import { topLevelSql } from './sql-top-level'
 
 export type KeysetOrderDir = 'DESC' | 'ASC'
 /** older = page toward smaller keys under DESC; newer = opposite. */
@@ -94,15 +95,15 @@ export function isRowBeyondCursor(
   return pageDirection === 'older' ? cmp < 0 : cmp > 0
 }
 
-/** Index of the first trailing clause (GROUP BY / ORDER BY / LIMIT / …), or length. */
+/** Index of the first top-level trailing clause (GROUP BY / ORDER BY / LIMIT / …), or length. */
 export function findSqlTrailingClauseIndex(sql: string): number {
-  const match = /\b(GROUP\s+BY|ORDER\s+BY|LIMIT|UNION|HAVING)\b/i.exec(sql)
+  const match = /\b(GROUP\s+BY|ORDER\s+BY|LIMIT|UNION|HAVING)\b/i.exec(topLevelSql(sql))
   return match?.index ?? sql.length
 }
 
 /**
  * Insert or AND a predicate before ORDER BY / LIMIT / GROUP BY / end.
- * Uses word-boundary matching so newlines between clauses still work.
+ * Clause matching ignores strings, comments and nested subqueries.
  */
 export function andWherePredicate(sql: string, predicate: string): string {
   if (!predicate.trim()) return sql
@@ -111,27 +112,35 @@ export function andWherePredicate(sql: string, predicate: string): string {
   const head = trimmed.slice(0, cut).trimEnd()
   const tail = trimmed.slice(cut).trimStart()
   const tailPart = tail ? ` ${tail}` : ''
-  if (/\bWHERE\b/i.test(head)) {
+  if (/\bWHERE\b/i.test(topLevelSql(head))) {
     return `${head} AND ${predicate}${tailPart}`.trim()
   }
   return `${head} WHERE ${predicate}${tailPart}`.trim()
 }
 
 /**
- * Replace existing ORDER BY … or append before LIMIT.
+ * Replace existing top-level ORDER BY … or append before LIMIT.
  * `orderByClause` should include the `ORDER BY` keyword.
  */
 export function replaceOrInsertOrderBy(sql: string, orderByClause: string): string {
   const trimmed = sql.trim().replace(/;+\s*$/, '')
-  const orderByRe = /\bORDER\s+BY\b[\s\S]*?(?=\bLIMIT\b|$)/i
-  if (orderByRe.test(trimmed)) {
-    return trimmed.replace(orderByRe, `${orderByClause.trim()} `).trim()
+  const flat = topLevelSql(trimmed)
+  const orderMatch = /\bORDER\s+BY\b/i.exec(flat)
+  if (orderMatch) {
+    const afterOrderBy = flat.slice(orderMatch.index + orderMatch[0].length)
+    const limitMatch = /\bLIMIT\b/i.exec(afterOrderBy)
+    const end = limitMatch ? orderMatch.index + orderMatch[0].length + limitMatch.index : trimmed.length
+    const before = trimmed.slice(0, orderMatch.index).trimEnd()
+    const after = trimmed.slice(end).trimStart()
+    return `${before} ${orderByClause.trim()}${after ? ` ${after}` : ''}`.trim()
   }
-  const limitMatch = trimmed.match(/\bLIMIT\b/i)
-  if (limitMatch && limitMatch.index != null) {
-    return `${trimmed.slice(0, limitMatch.index).trim()} ${orderByClause} ${trimmed.slice(limitMatch.index)}`.trim()
+  const limitMatch = /\bLIMIT\b/i.exec(flat)
+  if (limitMatch) {
+    const before = trimmed.slice(0, limitMatch.index).trimEnd()
+    const after = trimmed.slice(limitMatch.index)
+    return `${before} ${orderByClause.trim()} ${after}`.trim()
   }
-  return `${trimmed} ${orderByClause}`.trim()
+  return `${trimmed} ${orderByClause.trim()}`.trim()
 }
 
 export const DEFAULT_SCROLL_PAGE_SIZE = 1000

@@ -2,6 +2,7 @@ import type { SchemaType } from '@/store/modules/code-run/types'
 import { formatInDashboardTz } from '@/utils/timezone'
 import type { TSColumn } from '@/types/query'
 import { bareTableName, getTableRefForSql, schemaFromTableRef } from '@/utils/sql'
+import { topLevelSql } from '@/utils/sql-top-level'
 
 function findWhereClausePosition(sql: string) {
   // Normalize case for easier comparison
@@ -241,18 +242,21 @@ export function parseLimit(sql: string) {
 }
 
 export function updateLimitInSql(sql: string, newLimit: number): string {
-  const limitMatch = sql.match(/\bLIMIT\s+\d+/i)
-  if (limitMatch) {
-    // Replace existing LIMIT clause
-    return sql.replace(/\bLIMIT\s+\d+/i, `LIMIT ${newLimit}`)
+  const flat = topLevelSql(sql)
+  const match = /\bLIMIT\s+\d+\b/i.exec(flat)
+  if (match) {
+    // Replace only the top-level LIMIT clause
+    return `${sql.slice(0, match.index)}LIMIT ${newLimit}${sql.slice(match.index + match[0].length)}`.trim()
   }
   // Add LIMIT clause if it doesn't exist
   return `${sql.trim()} LIMIT ${newLimit}`
 }
 
 export function removeLimitFromSql(sql: string): string {
-  // Remove LIMIT clause (case-insensitive)
-  return sql.replace(/\bLIMIT\s+\d+\s*/i, '').trim()
+  const flat = topLevelSql(sql)
+  const match = /\bLIMIT\s+\d+\b/i.exec(flat)
+  if (!match) return sql.trim()
+  return `${sql.slice(0, match.index)}${sql.slice(match.index + match[0].length)}`.trim()
 }
 
 export function parseOrderBy(sql: string) {
@@ -263,15 +267,18 @@ export function parseOrderBy(sql: string) {
 /**
  * Time column the SQL actually filters/orders on (code mode).
  * Prefer $timestart/$timeend, then now()/FROM_UNIXTIME bounds, then ORDER BY.
+ * Callers that need only a real time filter can disable the ORDER BY fallback.
  */
-export function parseTsColumnFromSql(sql: string): string | null {
+export function parseTsColumnFromSql(sql: string, options: { includeOrderBy?: boolean } = {}): string | null {
   if (!sql) return null
 
   const patterns = [
     /(?:"([^"]+)"|`([^`]+)`|([a-zA-Z_][\w$]*))\s*(?:<=|>=|<|>)\s*\$(?:timestart|timeend)\b/i,
     /(?:"([^"]+)"|`([^`]+)`|([a-zA-Z_][\w$]*))\s*(?:<=|>=|<|>)\s*(?:now\s*\(|FROM_UNIXTIME\s*\()/i,
-    /ORDER\s+BY\s+(?:"([^"]+)"|`([^`]+)`|([a-zA-Z_][\w$]*))/i,
   ]
+  if (options.includeOrderBy !== false) {
+    patterns.push(/ORDER\s+BY\s+(?:"([^"]+)"|`([^`]+)`|([a-zA-Z_][\w$]*))/i)
+  }
   const matched = patterns.map((re) => re.exec(sql)).find((match) => match != null)
   if (!matched) return null
   return matched[1] || matched[2] || matched[3] || null

@@ -1,4 +1,5 @@
 import { ResultType, PromForm } from '@/store/modules/code-run/types'
+import type { Log } from '@/types/log'
 import { TableTreeParent } from '@/store/modules/database/types'
 import { EditorSelection } from '@codemirror/state'
 import { sqlFormatter } from '@/utils/sql'
@@ -35,6 +36,47 @@ const codes = ref({
   sql: sqlCode,
   promql: promQLCode,
 } as stringType)
+
+type RefreshResponse = {
+  cancelled?: boolean
+  error?: string
+  log?: Log
+  updatedResult?: ResultType
+}
+
+/**
+ * Refresh is a new execution, but the result tab and its statement mapping stay
+ * the same. The new result/log must keep pointing at that tab and statement.
+ */
+const preserveRefreshMapping = <T extends RefreshResponse>(res: T, result: ResultType): T => {
+  if (res.cancelled) return res
+  if (res.updatedResult) {
+    res.updatedResult.query = result.query
+    if (result.statementIndex !== undefined) {
+      res.updatedResult.statementIndex = result.statementIndex
+    }
+    if (result.sourceRange) {
+      res.updatedResult.sourceRange = result.sourceRange
+    }
+  }
+  if (res.log) {
+    if (result.query) {
+      res.log.codeInfo = result.query
+      res.log.codeTooltip = result.query
+    }
+    res.log.resultKeys = [result.key]
+    if (res.log.statements?.length) {
+      res.log.statements = res.log.statements.map((statement) => ({
+        ...statement,
+        resultKey: result.key,
+        statementIndex: result.statementIndex ?? statement.statementIndex,
+        sourceRange: result.sourceRange ?? statement.sourceRange,
+        queryText: result.query || statement.queryText,
+      }))
+    }
+  }
+  return res
+}
 
 export default function useQueryCode() {
   const inputFromNewLineToQueryCode = (code: string, cursorBack: number) => {
@@ -151,27 +193,25 @@ export default function useQueryCode() {
     }
   }
 
-  const refreshResult = async (result: ResultType, params: PromForm = {} as PromForm) => {
+  const refreshResult = async (result: ResultType, params: PromForm = {} as PromForm): Promise<RefreshResponse> => {
     const userSql = result.paging?.baseSql || result.query
     // Re-run through runCode so scrollPaging shaping stays consistent with the first run.
     if (result.type === 'sql' && result.paging?.scrollPaging && userSql) {
       const res = await runCode(userSql, result.type, true, params, 'result', 'run-part', undefined, {
         scrollPaging: true,
         pageSize: result.paging.pageSize,
+        tsColumnName: result.paging.tsColumnName,
       })
       if ((res as { cancelled?: boolean })?.cancelled) return res
       const updated = (res as { lastResult?: ResultType }).lastResult
       if (updated) {
         updated.key = result.key
         updated.refreshCount = (result.refreshCount || 0) + 1
-        updated.sourceRange = result.sourceRange
-        updated.statementIndex = result.statementIndex
-        updated.editorRevision = result.editorRevision
-        return { log: (res as { log?: unknown }).log, updatedResult: updated }
+        return preserveRefreshMapping({ log: (res as { log?: Log }).log, updatedResult: updated }, result)
       }
     }
     const res = await refreshCodeRunResult(userSql || result.query, result.key, result.type, params)
-    return res
+    return preserveRefreshMapping(res, result)
   }
 
   return {

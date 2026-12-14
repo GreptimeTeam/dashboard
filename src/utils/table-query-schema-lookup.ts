@@ -7,7 +7,7 @@ export default function lookupTimeIndexForSql(sql: string): string | null {
     const table = parseTable(sql)
     if (!table) return null
     const store = useDataBaseStore()
-    const node = store.originTablesTree.value.find((item) => item.title === table)
+    const node = store.originTablesTree.find((item) => item.title === table)
     if (node?.timeIndexName && node.timeIndexName !== '%TIMESTAMP%') {
       return node.timeIndexName
     }

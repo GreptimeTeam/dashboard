@@ -144,7 +144,7 @@
     scaleWidthsToContainer,
     type LeftoverStrategy,
   } from './utils/column-widths'
-  import { buildDisplayRows, getSeparateFields, isTimeColumn } from './utils/table-data'
+  import { buildDisplayRows, getSeparateFields, isAppendedRows, isTimeColumn } from './utils/table-data'
   import { buildVxeColumns } from './utils/vxe-columns'
   import getCellString from './utils/cell-text'
   import type { TableData } from './types'
@@ -554,6 +554,8 @@
    */
   const displayData = shallowRef<TableData[]>([])
   const displayDataCacheLen = ref(0)
+  let displayDataSource: TableData[] = []
+  let displayDataAppended = false
 
   watch(
     () =>
@@ -580,13 +582,15 @@
         })
 
       if (!props.hasMore || paginationEnabled.value) {
-        displayDataCacheLen.value = 0
         displayData.value = buildAll()
+        displayDataCacheLen.value = source.length
+        displayDataSource = source
+        displayDataAppended = false
         return
       }
 
       const prevLen = displayDataCacheLen.value
-      if (prevLen > 0 && source.length > prevLen && displayData.value.length === prevLen) {
+      if (prevLen > 0 && displayData.value.length === prevLen && isAppendedRows(displayDataSource, source)) {
         const tail = buildDisplayRows({
           ...fieldsInput.value,
           data: source.slice(prevLen).map((row, index) => ({
@@ -598,11 +602,15 @@
         })
         displayData.value = displayData.value.concat(tail)
         displayDataCacheLen.value = source.length
+        displayDataSource = source
+        displayDataAppended = true
         return
       }
 
       displayData.value = buildAll()
       displayDataCacheLen.value = source.length
+      displayDataSource = source
+      displayDataAppended = false
     },
     { immediate: true }
   )
@@ -853,6 +861,7 @@
       const len = displayData.value.length
       if (
         props.hasMore &&
+        displayDataAppended &&
         widthEstimateRowCount > 0 &&
         len > widthEstimateRowCount &&
         Object.keys(columnWidthRules.value).length > 0

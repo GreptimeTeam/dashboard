@@ -8,10 +8,8 @@ import {
 } from '@/utils/log-keyset-window'
 import {
   andWherePredicate,
-  buildKeysetOrderBy,
   buildKeysetPredicate,
   isRowBeyondCursor,
-  replaceOrInsertOrderBy,
   toSqlLiteral,
   type KeysetPageDirection,
 } from '@/utils/time-keyset'
@@ -109,12 +107,6 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     }
   }
 
-  function ensureKeysetOrderBy(sql: string, tsName: string | undefined, orderBy: string): string {
-    if (!tsName) return sql
-    const dir = (orderBy || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC'
-    return replaceOrInsertOrderBy(sql, buildKeysetOrderBy(tsName, dir))
-  }
-
   async function executeQuery(isNewQuery = true) {
     let currentSql = ''
     if (!isNewQuery) {
@@ -158,14 +150,10 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
       })
     }
 
-    const tsName = queryState.tsColumn?.name
-
     // Process $timestart and $timeend in the SQL string
     const currentTimeRanges = timeRange.timeRangeValues.value
     currentSql = replaceTimePlaceholders(currentSql, currentTimeRanges)
     if (!currentSql) return []
-
-    currentSql = ensureKeysetOrderBy(currentSql, tsName, queryState.orderBy || 'DESC')
 
     loading.value = true
     try {
@@ -254,7 +242,6 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
       return
     }
 
-    pageSql = ensureKeysetOrderBy(pageSql, tsName, queryState.orderBy || 'DESC')
     pageSql = andWherePredicate(pageSql, buildKeysetPredicate(tsName, cursorRow, direction))
 
     const limit = resolvePageSize()

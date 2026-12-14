@@ -106,7 +106,14 @@ export const findStatementAtPosition = (
     return { statement, index: statements.indexOf(statement) }
   }
 
-  // Cursor in trailing whitespace after a statement (e.g. on empty lines below `;`)
+  // Whitespace before a statement belongs to that upcoming statement
+  // (leading indentation/blank lines), not the previous one.
+  const nextStatement = statements.findIndex((stmt) => position < stmt.start)
+  if (nextStatement >= 0) {
+    return { statement: statements[nextStatement], index: nextStatement }
+  }
+
+  // Cursor in trailing whitespace after the last statement (e.g. below `;`)
   for (let i = statements.length - 1; i >= 0; i -= 1) {
     if (position > statements[i].start) {
       return { statement: statements[i], index: i }
@@ -114,6 +121,19 @@ export const findStatementAtPosition = (
   }
 
   return null
+}
+
+/** Statements intersecting a CodeMirror selection `[from, to)` (to exclusive). */
+export const findStatementsInSelection = (
+  statements: { text: string; start: number; end: number }[],
+  from: number,
+  to: number
+) => {
+  if (to <= from) return []
+  const lastSelected = to - 1
+  return statements
+    .map((statement, index) => ({ statement, index }))
+    .filter(({ statement }) => statement.end >= from && statement.start <= lastSelected)
 }
 
 export const sqlFormatter = (code: string) => {

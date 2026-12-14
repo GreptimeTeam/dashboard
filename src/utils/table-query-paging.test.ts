@@ -34,6 +34,47 @@ describe('shapeScrollPagingSql', () => {
   it('returns null without a timestamp column', () => {
     expect(shapeScrollPagingSql('SELECT * FROM t', { pageSize: 1000 })).toBeNull()
   })
+
+  it('does not shape non-select, aggregate, grouped or joined SQL', () => {
+    expect(shapeScrollPagingSql('DELETE FROM t WHERE ts > now()', { tsColumnName: 'ts' })).toBeNull()
+    expect(shapeScrollPagingSql('SELECT count(*) FROM t', { fallbackTsColumnName: 'ts' })).toBeNull()
+    expect(
+      shapeScrollPagingSql('SELECT service, count(*) FROM t GROUP BY service ORDER BY count(*) DESC', {
+        fallbackTsColumnName: 'ts',
+      })
+    ).toBeNull()
+    expect(shapeScrollPagingSql('SELECT * FROM a JOIN b ON a.id = b.id', { fallbackTsColumnName: 'ts' })).toBeNull()
+  })
+
+  it('keeps explicit non-timestamp ordering and offset queries untouched', () => {
+    expect(
+      shapeScrollPagingSql('SELECT * FROM t ORDER BY duration_nano DESC LIMIT 100', { tsColumnName: 'ts' })
+    ).toBeNull()
+    expect(
+      shapeScrollPagingSql('SELECT * FROM t ORDER BY ts DESC LIMIT 10 OFFSET 5', { tsColumnName: 'ts' })
+    ).toBeNull()
+  })
+
+  it('falls back to a simple ORDER BY column when schema metadata is unavailable', () => {
+    const shaped = shapeScrollPagingSql('SELECT * FROM t ORDER BY ts DESC LIMIT 100')
+    expect(shaped).not.toBeNull()
+    if (!shaped) return
+    expect(shaped.meta.tsColumnName).toBe('ts')
+    expect(shaped.execSql).toMatch(/ORDER BY "ts" DESC LIMIT 100/)
+  })
+
+  it('handles qualified timestamp ORDER BY and ignores keywords inside literals', () => {
+    const shaped = shapeScrollPagingSql(
+      "SELECT * FROM t WHERE note = 'ORDER BY not_ts LIMIT 7' ORDER BY t.ts DESC LIMIT 100",
+      { tsColumnName: 'ts' }
+    )
+    expect(shaped).not.toBeNull()
+    if (!shaped) return
+    expect(shaped.meta.pageSize).toBe(100)
+    expect(shaped.execSql).toMatch(/ORDER BY "ts" DESC/)
+    expect(shaped.execSql).toContain("'ORDER BY not_ts LIMIT 7'")
+    expect(shaped.execSql).toMatch(/LIMIT 100/)
+  })
 })
 
 describe('parseUserLimit', () => {

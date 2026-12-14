@@ -63,6 +63,20 @@ describe('andWherePredicate / replaceOrInsertOrderBy', () => {
       'SELECT * FROM t ORDER BY "ts" DESC LIMIT 10'
     )
   })
+
+  it('ignores clause keywords inside string literals', () => {
+    const sql = replaceOrInsertOrderBy(
+      `SELECT * FROM t WHERE note = 'ORDER BY x LIMIT 9' ORDER BY "ts" DESC LIMIT 10`,
+      'ORDER BY "ts" ASC'
+    )
+    expect(sql).toContain(`'ORDER BY x LIMIT 9'`)
+    expect(sql).toMatch(/ORDER BY "ts" ASC LIMIT 10$/)
+  })
+
+  it('inserts WHERE after a WHERE keyword inside a literal', () => {
+    const sql = andWherePredicate(`SELECT * FROM t WHERE note = 'x WHERE y' ORDER BY "ts" DESC`, '"ts" < 5')
+    expect(sql).toContain(`note = 'x WHERE y' AND "ts" < 5`)
+  })
 })
 
 describe('toSqlLiteral', () => {
