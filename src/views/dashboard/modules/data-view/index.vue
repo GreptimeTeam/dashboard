@@ -225,15 +225,21 @@ a-tabs.panel-tabs(
     return `${name.slice(0, max - 1)}…`
   }
 
-  /** Prefer `table · #N`; fall back to result ordinal when table/statement unknown. */
+  /**
+   * Tab ids follow result order, not the source statement: running #2 twice
+   * creates two results and must get distinct tab numbers.
+   */
+  const resultTabNumber = (result: ResultType) => {
+    const index = session.results.value.findIndex((item) => item.key === result.key && item.type === result.type)
+    if (index >= 0) return index + 1
+    const key = Number(result.key)
+    return Number.isFinite(key) ? Math.max(1, key - startKey.value + 1) : 1
+  }
+
   const resultTabLabel = (result: ResultType) => {
     const table = result.query ? shortenTableLabel(primaryTableNameFromSql(result.query)) : ''
-    const stmt = typeof result.statementIndex === 'number' ? `#${result.statementIndex + 1}` : ''
-
-    if (table && stmt) return `${table} · ${stmt}`
-    if (table) return table
-    if (stmt) return stmt
-    return `${t('dashboard.result')} ${Number(result.key) - startKey.value + 1}`
+    const tabNumber = resultTabNumber(result)
+    return table ? `${table} · #${tabNumber}` : `${t('dashboard.result')} ${tabNumber}`
   }
 
   const formatRowCount = (n: number) => n.toLocaleString()
