@@ -7,8 +7,12 @@
     :loading-more="loadingMore"
     :active-row-key="detailVisible ? selectedRowKey : null"
     :ts-cell-detail="true"
+    :enable-cell-copy="true"
+    :column-drag="true"
+    :pinned-column-fields="pinnedColumnFields"
     @ts-cell-click="handleTsClick"
     @reach-end="emit('reachEnd')"
+    @column-order-change="(fields) => emit('columnOrderChange', fields)"
   )
     template(v-for="(_, name) in $slots" #[name]="slotProps")
       slot(v-bind="slotProps || {}" :name="name")
@@ -26,7 +30,7 @@
 
 <script lang="ts" setup>
   import { computed, ref, useAttrs } from 'vue'
-  import type { ColumnType } from '@/types/query'
+  import type { ColumnType, TSColumn } from '@/types/query'
   import LogDetail from '@/views/dashboard/logs/query/LogDetail.vue'
   import DataGrid from '@/components/data-grid/DataGrid.vue'
 
@@ -51,11 +55,17 @@
 
   const emit = defineEmits<{
     (e: 'reachEnd'): void
+    (e: 'columnOrderChange', fields: string[]): void
   }>()
 
   const attrs = useAttrs()
 
   const useClientPagination = computed(() => !props.scrollPaging)
+
+  const tsColumn = computed(() => (attrs.tsColumn || attrs['ts-column'] || null) as TSColumn | null)
+
+  /** Freeze timestamp on the left; also keeps it out of drag reorder. */
+  const pinnedColumnFields = computed(() => (tsColumn.value?.name ? [tsColumn.value.name] : []))
 
   const gridAttrs = computed(() => {
     const next = { ...attrs } as Record<string, unknown>

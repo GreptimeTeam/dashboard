@@ -1,8 +1,10 @@
 <template lang="pug">
 .data-grid(
   ref="rootEl"
-  :class="{ 'data-grid--wrap': wrapLine, 'data-grid--paged': paginationEnabled, 'data-grid--auto-height': !fillHeight }"
+  :tabindex="enableCellCopy ? 0 : undefined"
+  :class="{ 'data-grid--wrap': wrapLine, 'data-grid--paged': paginationEnabled, 'data-grid--auto-height': !fillHeight, 'data-grid--cell-copy': enableCellCopy }"
   :style="cellTypographyStyle"
+  @keydown="onGridKeydown"
 )
   .dg-grid-host(ref="gridHostEl")
     component(
@@ -28,6 +30,7 @@
       :resizable-config="resizableConfig"
       :show-header="showHeader"
       :row-class-name="rowClassName"
+      :cell-class-name="cellClassName"
       @scroll="loadMore.onScroll"
       @cell-click="onCellClick"
       @data-rendered="onDataRendered"
@@ -219,7 +222,8 @@
       columnDrag?: boolean
       /**
        * Column fields that must stay put (e.g. timestamp / trace_id). They are
-       * excluded from drag and from `column-order-change` payloads.
+       * excluded from drag / `column-order-change`, and frozen left (`fixed`).
+       * Timestamp is also drag-pinned when `tsColumn` is set.
        */
       pinnedColumnFields?: string[]
     }>(),
@@ -456,6 +460,34 @@
       return
     }
     emit('columnOrderChange', fields)
+  }
+
+  /** Focused body cell for ⌘/Ctrl+C and arrow navigation (enableCellCopy). */
+  const focusedCell = ref<{ rowIndex: number; field: string } | null>(null)
+
+  function setFocusedCell(row: TableData, field: string | undefined) {
+    if (!props.enableCellCopy || !field) {
+      return
+    }
+    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
+    if (rowIndex < 0) {
+      return
+    }
+    focusedCell.value = { rowIndex, field }
+    // Keep keyboard nav / ⌘C on the grid host after cell click.
+    rootEl.value?.focus({ preventScroll: true })
+  }
+
+  function cellClassName({ row, column }: { row: TableData; column: { field?: string } }) {
+    if (!props.enableCellCopy || !focusedCell.value) {
+      return ''
+    }
+    const field = column?.field
+    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
+    if (field && rowIndex === focusedCell.value.rowIndex && field === focusedCell.value.field) {
+      return 'dg-cell-focused'
+    }
+    return ''
   }
 
   // Drag floor only — column minWidth stays at the content estimate so VXE `fit`
@@ -1087,6 +1119,8 @@
       tsToggle: props.tsToggle,
       wrapLine: props.wrapLine,
       widthRules: columnWidthRules.value,
+      // Only explicit pins get `fixed: 'left'` (ts is drag-pinned separately).
+      frozenFields: props.pinnedColumnFields.filter(Boolean),
       renderSeparateCell,
       renderMergedCell,
       renderHeader,
@@ -1109,6 +1143,7 @@
     const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
     const original = getOriginalRow(row)
     const field = column?.field
+    setFocusedCell(row, field)
     if (field && props.tsColumn?.name && field === props.tsColumn.name) {
       if (props.tsCellDetail) {
         emit('tsCellClick', original, rowIndex)
@@ -1121,6 +1156,119 @@
     }
     if (field && isTimeColumn(props.columns.find((c) => c.name === field)) && props.tsToggle) {
       changeTsView()
+    }
+  }
+
+  function readableCellText(rowIndex: number, field: string): string {
+    const row = props.data[rowIndex]
+    if (!row) {
+      return ''
+    }
+    if (field === '__merged_message') {
+      return String(row.__merged_message || '')
+    }
+    const meta = resolveColumn(field)
+    if (isTimeField(field)) {
+      return formatTsDisplay(row[field], meta, props.tsToggle ? undefined : false)
+    }
+    return getCellString(row[field])
+  }
+
+  async function copyFocusedCell() {
+    const focus = focusedCell.value
+    if (!focus) {
+      return
+    }
+    const text = readableCellText(focus.rowIndex, focus.field)
+    if (!text) {
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      Message.success(t('metrics.copiedToClipboard'))
+    } catch {
+      Message.error(t('dashboard.copyFailed'))
+    }
+  }
+
+  function visibleNavFields(): string[] {
+    return (vxeColumns.value || [])
+      .map((col) => (col as { field?: string }).field)
+      .filter((field): field is string => Boolean(field))
+  }
+
+  function moveFocusedCell(dRow: number, dCol: number) {
+    const focus = focusedCell.value
+    if (!focus) {
+      return
+    }
+    const fields = visibleNavFields()
+    const colIndex = fields.indexOf(focus.field)
+    if (colIndex < 0) {
+      return
+    }
+    const rows = displayData.value
+    const rowPos = rows.findIndex((row) => row.__rowIndex === focus.rowIndex)
+    if (rowPos < 0) {
+      return
+    }
+    const nextRowPos = Math.min(Math.max(rowPos + dRow, 0), rows.length - 1)
+    const nextColIndex = Math.min(Math.max(colIndex + dCol, 0), fields.length - 1)
+    const nextRow = rows[nextRowPos]
+    const nextField = fields[nextColIndex]
+    if (!nextRow || !nextField) {
+      return
+    }
+    focusedCell.value = {
+      rowIndex: typeof nextRow.__rowIndex === 'number' ? nextRow.__rowIndex : focus.rowIndex,
+      field: nextField,
+    }
+  }
+
+  function onGridKeydown(event: KeyboardEvent) {
+    if (!props.enableCellCopy) {
+      return
+    }
+    const target = event.target as HTMLElement | null
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      return
+    }
+
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c') {
+      const sel = window.getSelection()
+      if (sel && !sel.isCollapsed && sel.toString().trim()) {
+        return
+      }
+      if (!focusedCell.value) {
+        return
+      }
+      event.preventDefault()
+      copyFocusedCell()
+      return
+    }
+
+    if (!focusedCell.value) {
+      return
+    }
+    switch (event.key) {
+      case 'ArrowUp':
+        event.preventDefault()
+        moveFocusedCell(-1, 0)
+        break
+      case 'ArrowDown':
+        event.preventDefault()
+        moveFocusedCell(1, 0)
+        break
+      case 'ArrowLeft':
+        event.preventDefault()
+        moveFocusedCell(0, -1)
+        break
+      case 'ArrowRight':
+        event.preventDefault()
+        moveFocusedCell(0, 1)
+        break
+      default:
+        break
     }
   }
 
@@ -1526,6 +1674,18 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    :deep(.vxe-body--column.dg-cell-focused) {
+      box-shadow: inset 0 0 0 1.5px var(--gpt-brand-700, #6b4f8a);
+    }
+
+    &--cell-copy {
+      outline: none;
+
+      :deep(.vxe-body--column) {
+        cursor: cell;
+      }
     }
 
     &--wrap {

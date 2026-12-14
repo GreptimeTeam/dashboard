@@ -109,7 +109,7 @@ a-tabs.panel-tabs(
             :result-key="result.key"
             :data="tableModelMap[result.key]?.rows || []"
             :columns="tableModelMap[result.key]?.columns || []"
-            :displayed-columns="tableModelMap[result.key]?.displayedColumns ?? null"
+            :displayed-columns="displayedColumnsFor(result.key)"
             :ts-column="tableModelMap[result.key]?.tsColumn || null"
             :show-context-menu="false"
             :wrap-line="wrapLines"
@@ -118,6 +118,7 @@ a-tabs.panel-tabs(
             :has-more="!!result.paging?.hasMore"
             :loading-more="!!result.paging?.loadingMore"
             @reach-end="onResultReachEnd(result)"
+            @column-order-change="(fields) => onResultColumnOrderChange(result.key, fields)"
           )
         DataChart(
           v-else-if="useDataChart(result).hasChart.value"
@@ -165,6 +166,9 @@ a-tabs.panel-tabs(
   const { compactRows } = storeToRefs(useAppStore())
   const tableSize = computed(() => (compactRows.value ? 'mini' : 'medium'))
   const wrapLines = ref(false)
+  /** Session-only column order per result tab (not persisted). */
+  const columnOrderMap = ref<Record<string, string[]>>({})
+
   // Add a method to select specific tab
   const selectTab = (key: number | string) => {
     activeTabKey.value = key
@@ -193,6 +197,7 @@ a-tabs.panel-tabs(
       startKey.value = session.results.value[0].key as number
     }
     session.removeResult({ key, type: session.results.value[index].type })
+    delete columnOrderMap.value[String(key)]
     if (activeTabKey.value === key) {
       activeTabKey.value = session.results.value[index]?.key || session.results.value.slice(-1)[0].key
     }
@@ -257,6 +262,7 @@ a-tabs.panel-tabs(
 
   const clearResults = () => {
     startKey.value = session.results.value[0]?.key as number
+    columnOrderMap.value = {}
     session.clearAll()
   }
 
@@ -302,6 +308,30 @@ a-tabs.panel-tabs(
       return acc
     }, {} as Record<string, NormalizedTableModel>)
   })
+
+  /** Apply session drag order; keep timestamp first when present. */
+  const displayedColumnsFor = (resultKey: string | number): string[] | null => {
+    const model = tableModelMap.value[String(resultKey)]
+    if (!model) return null
+    const base = model.displayedColumns
+    const order = columnOrderMap.value[String(resultKey)]
+    if (!order?.length) return base
+
+    const available = new Set(base)
+    const ordered = order.filter((name) => available.has(name))
+    const rest = base.filter((name) => !ordered.includes(name))
+    const merged = [...ordered, ...rest]
+    const ts = model.tsColumn?.name
+    if (ts && merged.includes(ts)) {
+      return [ts, ...merged.filter((name) => name !== ts)]
+    }
+    return merged
+  }
+
+  const onResultColumnOrderChange = (resultKey: string | number, fields: string[]) => {
+    const ts = tableModelMap.value[String(resultKey)]?.tsColumn?.name
+    columnOrderMap.value[String(resultKey)] = ts ? fields.filter((name) => name !== ts) : [...fields]
+  }
 
   const onResultReachEnd = async (result: ResultType) => {
     if (!result.paging?.scrollPaging || !result.paging.hasMore || result.paging.loadingMore) {
