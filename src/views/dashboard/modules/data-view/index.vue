@@ -58,6 +58,7 @@ a-tabs.panel-tabs(
               svg.icon-16
                 use(href="#chart")
         .toolbar-spacer
+        span.result-row-count(v-if="result.paging?.scrollPaging" :title="resultRowCountTitle(result)") {{ resultRowCountLabel(result) }}
         .toolbar-actions
           a-space(:size="0")
             a-tooltip(mini position="tr" :content="$t('dashboard.showInEditor')")
@@ -113,6 +114,10 @@ a-tabs.panel-tabs(
             :show-context-menu="false"
             :wrap-line="wrapLines"
             :size="tableSize"
+            :scroll-paging="!!result.paging?.scrollPaging"
+            :has-more="!!result.paging?.hasMore"
+            :loading-more="!!result.paging?.loadingMore"
+            @reach-end="onResultReachEnd(result)"
           )
         DataChart(
           v-else-if="useDataChart(result).hasChart.value"
@@ -135,6 +140,7 @@ a-tabs.panel-tabs(
   import { primaryTableNameFromSql } from '@/utils/sql'
   import ExplainTabs from '@/components/explain-tabs/index.vue'
   import { runWithFormat } from '@/services/code-run'
+  import loadMoreTableQueryResult from '@/hooks/use-table-query-load-more'
   import { useQuerySession } from '@/views/dashboard/query/use-query-session'
 
   const { t } = useI18n()
@@ -225,6 +231,23 @@ a-tabs.panel-tabs(
     return `${t('dashboard.result')} ${Number(result.key) - startKey.value + 1}`
   }
 
+  const formatRowCount = (n: number) => n.toLocaleString()
+
+  const resultRowCountLabel = (result: ResultType) => {
+    const loaded = formatRowCount(result.records?.rows?.length || 0)
+    const total = result.paging?.totalRowCount
+    const unit = t('dashboard.matchingRows')
+    if (total != null) {
+      return `${loaded}/${formatRowCount(total)} ${unit}`
+    }
+    if (result.paging?.countingTotal) {
+      return `${loaded}/… ${unit}`
+    }
+    return `${loaded} ${unit}`
+  }
+
+  const resultRowCountTitle = (result: ResultType) => resultRowCountLabel(result)
+
   const canRevealInEditor = (result: ResultType) =>
     result.type === 'sql' && (!!result.sourceRange || typeof result.statementIndex === 'number')
 
@@ -280,6 +303,17 @@ a-tabs.panel-tabs(
     }, {} as Record<string, NormalizedTableModel>)
   })
 
+  const onResultReachEnd = async (result: ResultType) => {
+    if (!result.paging?.scrollPaging || !result.paging.hasMore || result.paging.loadingMore) {
+      return
+    }
+    const index = session.results.value.findIndex((item) => item.key === result.key && item.type === result.type)
+    if (index < 0) return
+    await loadMoreTableQueryResult(session.results.value[index])
+    // Replace slot so consumers recompute rows after in-place records mutation.
+    session.results.value = session.results.value.map((item, i) => (i === index ? { ...item } : item))
+  }
+
   watch(
     () => session.results.value.length,
     (len, oldLen) => {
@@ -333,6 +367,15 @@ a-tabs.panel-tabs(
     .toolbar-spacer {
       flex: 1;
       min-width: 0;
+    }
+
+    .result-row-count {
+      flex-shrink: 0;
+      margin-right: 8px;
+      font-size: var(--gpt-font-sm);
+      color: var(--gpt-text-secondary);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
 
     .toolbar-actions {

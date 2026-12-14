@@ -51,12 +51,15 @@ a-tooltip(position="right" :content="getCodeInfo().code")
 
   const getCodeAndCursorPos = (type: string, node: TreeChild, parent: TableTreeParent) => {
     const timeIndexName = parent.timeIndexName && parent.timeIndexName !== '%TIMESTAMP%' ? parent.timeIndexName : ''
-    const orderBy = timeIndexName ? ` ORDER BY "${timeIndexName}" ` : ' '
+    // With a time index: no hard LIMIT in the editor — Table Query scrollPaging injects page size.
+    // Without: keep LIMIT 100 so unbounded SELECT * cannot pull the whole table.
+    const orderBySuffix = timeIndexName ? ` ORDER BY "${timeIndexName}" DESC` : ''
+    const limitClause = timeIndexName ? '' : ' LIMIT 100'
     const from = getTableRefForSql({ table: parent.title, database: props.database })
     switch (type) {
       case 'select*100':
         return {
-          code: formatter(`SELECT * FROM ${from}${orderBy}DESC LIMIT 100;`),
+          code: formatter(`SELECT * FROM ${from}${orderBySuffix}${limitClause};`),
           cursorPosition: 0,
         }
       case 'count':
@@ -64,14 +67,17 @@ a-tooltip(position="right" :content="getCodeInfo().code")
           code: formatter(`SELECT count(*) FROM ${from} GROUP BY "${node.title}";`),
           cursorPosition: 0,
         }
-      case 'where=':
+      case 'where=': {
+        // Cursor sits before ORDER BY so the user can type the comparison value.
+        const tail = `${orderBySuffix};`
         return {
-          code: formatter(`SELECT * FROM ${from} WHERE "${node.title}" = ${orderBy}DESC;`),
-          cursorPosition: `${orderBy}DESC;`.length,
+          code: formatter(`SELECT * FROM ${from} WHERE "${node.title}" = ${tail}`),
+          cursorPosition: tail.length,
         }
+      }
       case 'select100':
         return {
-          code: formatter(`SELECT "${node.title}" FROM ${from}${orderBy}DESC LIMIT 100;`),
+          code: formatter(`SELECT "${node.title}" FROM ${from}${orderBySuffix}${limitClause};`),
           cursorPosition: 0,
         }
       case 'max':
@@ -84,11 +90,13 @@ a-tooltip(position="right" :content="getCodeInfo().code")
           code: formatter(`SELECT min("${node.title}") FROM ${from};`),
           cursorPosition: 0,
         }
-      case 'where<':
+      case 'where<': {
+        const tail = `${orderBySuffix}${limitClause};`
         return {
-          code: formatter(`SELECT * FROM ${from} WHERE "${timeIndexName || node.title}" < ${orderBy}DESC LIMIT 100;`),
-          cursorPosition: `${orderBy}DESC LIMIT 100;`.length,
+          code: formatter(`SELECT * FROM ${from} WHERE "${timeIndexName || node.title}" < ${tail}`),
+          cursorPosition: tail.length,
         }
+      }
       default:
         return {
           code: '',

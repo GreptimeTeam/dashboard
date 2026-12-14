@@ -49,6 +49,7 @@ export default {
   'dashboard.result': 'Result',
   'dashboard.results': 'Results: ',
   'dashboard.rowCount': 'Row count',
+  'dashboard.matchingRows': 'rows',
   'dashboard.runAll': 'Run All',
   'dashboard.runLine': 'Run Line',
   'dashboard.runLines': 'Run Lines',

@@ -3,8 +3,11 @@ import type { TableData } from '../types'
 
 /** Distance from the bottom where the footer hint shows up (Grafana behavior). */
 const NEAR_END_PX = 120
-/** Distance from the bottom that auto-loads the next page. */
-const AUTO_LOAD_PX = 8
+/**
+ * Prefetch when this much content remains (Quest-like: start before the cliff).
+ * Still requires deliberate wheel/touch intent (see SCROLL_INTENT_MS).
+ */
+const AUTO_LOAD_PX = 360
 /** Scrolling this far back up re-arms the auto-load for the next bottom hit. */
 const REARM_PX = 120
 /**

@@ -1,12 +1,20 @@
 import { ref, reactive, computed, watch, shallowRef } from 'vue'
 import { replaceTimePlaceholders, getTableRefForSql } from '@/utils/sql'
-import { normalizeLogTimeBoundToMs } from '@/utils/log-time-cursor'
 import {
   buildKeysetIsoSqlRange,
   freezeUnixTimeRange,
   isCursorInsideFrozenWindow,
   type FrozenUnixRange,
 } from '@/utils/log-keyset-window'
+import {
+  andWherePredicate,
+  buildKeysetOrderBy,
+  buildKeysetPredicate,
+  isRowBeyondCursor,
+  replaceOrInsertOrderBy,
+  toSqlLiteral,
+  type KeysetPageDirection,
+} from '@/utils/time-keyset'
 import type { ColumnType, QueryState } from '@/types/query'
 
 const useQueryExecution = (builder, textEditor, timeRange) => {
@@ -101,6 +109,12 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     }
   }
 
+  function ensureKeysetOrderBy(sql: string, tsName: string | undefined, orderBy: string): string {
+    if (!tsName) return sql
+    const dir = (orderBy || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC'
+    return replaceOrInsertOrderBy(sql, buildKeysetOrderBy(tsName, dir))
+  }
+
   async function executeQuery(isNewQuery = true) {
     let currentSql = ''
     if (!isNewQuery) {
@@ -116,7 +130,7 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
       rows.value = []
     }
     // Freeze absolute bounds once per Run/refresh so loadMore never re-evaluates
-    // relative `now() - Interval` and never mutates toolbar time.
+    // relative `now()` - Interval and never mutates toolbar time.
     const frozen = freezeUnixTimeRange({
       time: timeRange.time.value,
       rangeTime: timeRange.rangeTime.value,
@@ -144,10 +158,15 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
       })
     }
 
+    const tsName = queryState.tsColumn?.name
+
     // Process $timestart and $timeend in the SQL string
     const currentTimeRanges = timeRange.timeRangeValues.value
     currentSql = replaceTimePlaceholders(currentSql, currentTimeRanges)
     if (!currentSql) return []
+
+    currentSql = ensureKeysetOrderBy(currentSql, tsName, queryState.orderBy || 'DESC')
+
     loading.value = true
     try {
       const { default: editorAPI } = await import('@/api/editor')
@@ -159,6 +178,7 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
           name: col.name,
           data_type: col.data_type,
           title: col.name,
+          semantic_type: col.semantic_type,
         }))
 
         const processedRows = records.rows.map((row) => {
@@ -189,28 +209,8 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     }
   }
 
-  /** Cursor value as a SQL literal (bare when numeric, quoted otherwise). */
-  function toSqlTimeLiteral(value: unknown): string {
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      return String(value)
-    }
-    const text = String(value ?? '')
-    if (/^\d+(\.\d+)?$/.test(text)) {
-      return text
-    }
-    return `'${text.replace(/'/g, "''")}'`
-  }
-
-  function isBeyondCursor(value: unknown, cursorMs: number, older: boolean): boolean {
-    const valueMs = normalizeLogTimeBoundToMs(value)
-    if (!Number.isFinite(valueMs)) {
-      return false
-    }
-    return older ? valueMs < cursorMs : valueMs > cursorMs
-  }
-
   /**
-   * Scroll loading: keyset older/newer pages without rewriting toolbar time.
+   * Scroll loading: time-only keyset older/newer pages without rewriting toolbar time.
    * Relative Run windows use absolute ISO bounds so `now()` does not drift.
    * Anytime (no frozen window) still keysets on the cursor with 1970 / now() defaults.
    */
@@ -225,15 +225,15 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     }
     const frozen = queryState.frozenUnixRange as FrozenUnixRange | null | undefined
     const older = (queryState.orderBy || 'DESC') === 'DESC'
-    const direction = older ? 'older' : 'newer'
-    const cursor = older ? rows.value[rows.value.length - 1]?.[tsName] : rows.value[0]?.[tsName]
-    const cursorMs = normalizeLogTimeBoundToMs(cursor)
-    if (!Number.isFinite(cursorMs)) {
+    const direction: KeysetPageDirection = older ? 'older' : 'newer'
+    const cursorRow = older ? rows.value[rows.value.length - 1] : rows.value[0]
+    const cursor = cursorRow?.[tsName]
+    if (cursor === null || cursor === undefined || cursor === '') {
       hasMore.value = false
       return
     }
 
-    const range = buildKeysetIsoSqlRange(frozen, cursor, direction, toSqlTimeLiteral(cursor))
+    const range = buildKeysetIsoSqlRange(frozen, cursor, direction, toSqlLiteral(cursor))
     if (!range) {
       hasMore.value = false
       return
@@ -254,12 +254,13 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
       return
     }
 
-    // Builder SQL uses inclusive bounds (`ts <= $timeend`). The cursor row is already
-    // on screen, so we drop it after fetch — request limit+1 to still append a full page.
+    pageSql = ensureKeysetOrderBy(pageSql, tsName, queryState.orderBy || 'DESC')
+    pageSql = andWherePredicate(pageSql, buildKeysetPredicate(tsName, cursorRow, direction))
+
     const limit = resolvePageSize()
     if (limit > 0) {
       const { updateLimitInSql } = await import('@/views/dashboard/logs/query/until')
-      pageSql = updateLimitInSql(pageSql, limit + 1)
+      pageSql = updateLimitInSql(pageSql, limit)
     }
 
     loadingMore.value = true
@@ -276,12 +277,13 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
         })
         return record
       })
-      // Inclusive window end includes the cursor — drop it (already displayed).
-      const appended = pageRows.filter((row) => isBeyondCursor(row[tsName], cursorMs, older))
+      // Exclusive SQL should already omit the cursor; keep a safety filter with exact compare.
+      const appended = pageRows.filter((row) => isRowBeyondCursor(row, cursorRow, tsName, direction))
       if (appended.length) {
         rows.value = [...rows.value, ...appended]
       }
-      const tip = appended.length ? appended[appended.length - 1]?.[tsName] : cursor
+      const tipRow = appended.length ? appended[appended.length - 1] : cursorRow
+      const tip = tipRow?.[tsName]
       // Anytime has no frozen edge; bounded windows stop at the toolbar start/end.
       const stillInside = !frozen || isCursorInsideFrozenWindow(tip, frozen, direction)
       // A full page of *new* rows means there may be more further out.

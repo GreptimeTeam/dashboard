@@ -494,18 +494,65 @@
     }))
   })
 
-  const displayData = computed(() => {
-    // Read tsViewStr here so toggling format always rebuilds display strings
-    // (merged + separate). Default-arg reads inside formatTsDisplay are easy to miss.
-    // tsToggle=false → always raw (API already readable / no format switch).
-    const tsFormatted = props.tsToggle ? tsViewStr.value : false
-    return buildDisplayRows({
-      ...fieldsInput.value,
-      data: pageSourceData.value,
-      columnMode: props.columnMode,
-      textOf: (value, column) => formatTsDisplay(value, column, tsFormatted),
-    })
-  })
+  /**
+   * When scroll-paging (`hasMore`), avoid rebuilding display rows for the entire
+   * loaded history on every append — only format the new tail (via watch, not
+   * computed side effects).
+   */
+  const displayData = shallowRef<TableData[]>([])
+  const displayDataCacheLen = ref(0)
+
+  watch(
+    () =>
+      [
+        pageSourceData.value,
+        props.hasMore,
+        paginationEnabled.value,
+        props.columnMode,
+        props.tsToggle ? tsViewStr.value : false,
+        fieldsInput.value.columns,
+        fieldsInput.value.displayedColumns,
+        fieldsInput.value.tsColumn,
+        fieldsInput.value.linkColumn,
+      ] as const,
+    () => {
+      const tsFormatted = props.tsToggle ? tsViewStr.value : false
+      const source = pageSourceData.value
+      const buildAll = () =>
+        buildDisplayRows({
+          ...fieldsInput.value,
+          data: source,
+          columnMode: props.columnMode,
+          textOf: (value, column) => formatTsDisplay(value, column, tsFormatted),
+        })
+
+      if (!props.hasMore || paginationEnabled.value) {
+        displayDataCacheLen.value = 0
+        displayData.value = buildAll()
+        return
+      }
+
+      const prevLen = displayDataCacheLen.value
+      if (prevLen > 0 && source.length > prevLen && displayData.value.length === prevLen) {
+        const tail = buildDisplayRows({
+          ...fieldsInput.value,
+          data: source.slice(prevLen).map((row, index) => ({
+            ...row,
+            __rowIndex: typeof row.__rowIndex === 'number' ? row.__rowIndex : prevLen + index,
+          })),
+          columnMode: props.columnMode,
+          textOf: (value, column) => formatTsDisplay(value, column, tsFormatted),
+        })
+        displayData.value = displayData.value.concat(tail)
+        displayDataCacheLen.value = source.length
+        return
+      }
+
+      displayData.value = buildAll()
+      displayDataCacheLen.value = source.length
+    },
+    { immediate: true }
+  )
 
   const layoutFields = computed(() => {
     if (props.columnMode !== 'separate') {
@@ -733,19 +780,34 @@
     gt: 0,
   }))
 
+  /** Skip full-table width rescan when scroll-paging only appends rows. */
+  let widthEstimateRowCount = 0
+
   watch(
     () =>
       [
         layoutFields.value.join('\0'),
-        displayData.value,
+        displayData.value.length,
         props.size,
         props.leftoverStrategy,
         flexFields.value.join('\0'),
         userWidths.value,
         props.fitContainer,
         hostWidth.value,
+        props.hasMore,
       ] as const,
     () => {
+      const len = displayData.value.length
+      if (
+        props.hasMore &&
+        widthEstimateRowCount > 0 &&
+        len > widthEstimateRowCount &&
+        Object.keys(columnWidthRules.value).length > 0
+      ) {
+        widthEstimateRowCount = len
+        return
+      }
+      widthEstimateRowCount = len
       const next = computeColumnWidthRules(
         layoutFields.value,
         estimateColumnWidths(),

@@ -85,7 +85,10 @@ export default function useQueryCode() {
     abortKey: RunCodeAbortKey = 'run-part',
     provenance: RunCodeProvenance | undefined = undefined
   ) => {
-    const res = await runCode(code, type, withoutSave, params, 'result', abortKey, provenance)
+    const res = await runCode(code, type, withoutSave, params, 'result', abortKey, provenance, {
+      // Table Query: explicit scroll paging for SQL selects (LIMIT does not decide enablement).
+      scrollPaging: type === 'sql',
+    })
     if ((res as { cancelled?: boolean })?.cancelled) {
       return res
     }
@@ -149,7 +152,25 @@ export default function useQueryCode() {
   }
 
   const refreshResult = async (result: ResultType, params: PromForm = {} as PromForm) => {
-    const res = await refreshCodeRunResult(result.query, result.key, result.type, params)
+    const userSql = result.paging?.baseSql || result.query
+    // Re-run through runCode so scrollPaging shaping stays consistent with the first run.
+    if (result.type === 'sql' && result.paging?.scrollPaging && userSql) {
+      const res = await runCode(userSql, result.type, true, params, 'result', 'run-part', undefined, {
+        scrollPaging: true,
+        pageSize: result.paging.pageSize,
+      })
+      if ((res as { cancelled?: boolean })?.cancelled) return res
+      const updated = (res as { lastResult?: ResultType }).lastResult
+      if (updated) {
+        updated.key = result.key
+        updated.refreshCount = (result.refreshCount || 0) + 1
+        updated.sourceRange = result.sourceRange
+        updated.statementIndex = result.statementIndex
+        updated.editorRevision = result.editorRevision
+        return { log: (res as { log?: unknown }).log, updatedResult: updated }
+      }
+    }
+    const res = await refreshCodeRunResult(userSql || result.query, result.key, result.type, params)
     return res
   }
 

@@ -13,6 +13,8 @@ import { formatInDashboardTz } from '@/utils/timezone'
 import { parseSqlStatements } from '@/utils/sql'
 import { Log, LogStatementRef, ResultInLog } from '@/types/log'
 import { ResultType, DimensionType, SchemaType, PromForm, StatementSourceRange } from '@/store/modules/code-run/types'
+import { shapeScrollPagingSql, type ScrollPagingMeta } from '@/utils/table-query-paging'
+import lookupTimeIndexForSql from '@/utils/table-query-schema-lookup'
 
 const resultKeyCount = reactive<{ [key: string]: number }>({})
 const explainResultKeyCount = ref(0)
@@ -27,6 +29,12 @@ export interface RunCodeProvenance {
   /** Indices into sourceStatements for this request (Run part = one index). */
   executedStatementIndexes?: number[]
   editorRevision?: string
+}
+
+export type RunCodeOptions = {
+  /** Table Query: enable time-keyset scroll paging for SELECT results. */
+  scrollPaging?: boolean
+  pageSize?: number
 }
 
 const nextRunId = () => {
@@ -244,6 +252,56 @@ const createLogFromResponse = (
 
 export const getExplainResultKeyCount = () => explainResultKeyCount
 
+function prepareScrollPagingCode(
+  codeInfo: string,
+  type: string,
+  provenance: RunCodeProvenance | undefined,
+  options: RunCodeOptions | undefined
+): {
+  execCode: string
+  /** Per source-statement index → paging meta when shaped. */
+  pagingByStatement: Map<number, Omit<ScrollPagingMeta, 'hasMore' | 'loadingMore'>>
+} {
+  const pagingByStatement = new Map<number, Omit<ScrollPagingMeta, 'hasMore' | 'loadingMore'>>()
+  if (type !== 'sql' || !options?.scrollPaging) {
+    return { execCode: codeInfo, pagingByStatement }
+  }
+
+  const sourceStatements = provenance?.sourceStatements || parseSqlStatements(codeInfo)
+  const indexes =
+    provenance?.executedStatementIndexes && provenance.executedStatementIndexes.length > 0
+      ? provenance.executedStatementIndexes
+      : sourceStatements.map((_, index) => index)
+
+  const shapedByIndex = new Map<number, string>()
+  indexes.forEach((statementIndex) => {
+    const stmt = sourceStatements[statementIndex]
+    if (!stmt?.text) return
+    const orderTs = stmt.text.match(/\bORDER\s+BY\s+"?([\w$]+)"?/i)?.[1]
+    const shaped = shapeScrollPagingSql(stmt.text, {
+      pageSize: options.pageSize,
+      tsColumnName: orderTs,
+      fallbackTsColumnName: lookupTimeIndexForSql(stmt.text),
+    })
+    if (!shaped) return
+    shapedByIndex.set(statementIndex, shaped.execSql)
+    pagingByStatement.set(statementIndex, shaped.meta)
+  })
+
+  if (!shapedByIndex.size) {
+    return { execCode: codeInfo, pagingByStatement }
+  }
+
+  // Rebuild only the executed slice when Run-part; otherwise rewrite all statements in doc order.
+  if (provenance?.executedStatementIndexes?.length === 1) {
+    const only = provenance.executedStatementIndexes[0]
+    return { execCode: shapedByIndex.get(only) || codeInfo, pagingByStatement }
+  }
+
+  const execCode = sourceStatements.map((stmt, index) => shapedByIndex.get(index) || stmt.text).join(';\n')
+  return { execCode, pagingByStatement }
+}
+
 export const runCode = async (
   codeInfo: string,
   type: string,
@@ -251,7 +309,8 @@ export const runCode = async (
   params = {} as PromForm,
   resultType = 'result',
   abortKey: RunCodeAbortKey = 'run-part',
-  provenance: RunCodeProvenance | undefined = undefined
+  provenance: RunCodeProvenance | undefined = undefined,
+  options: RunCodeOptions | undefined = undefined
 ) => {
   cancelRunCode(abortKey)
   const abortController = new AbortController()
@@ -259,10 +318,12 @@ export const runCode = async (
   const requestConfig = { signal: abortController.signal } as AxiosRequestConfig
   const runId = nextRunId()
 
+  const { execCode, pagingByStatement } = prepareScrollPagingCode(codeInfo, type, provenance, options)
+
   try {
     const createdResults: ResultType[] = []
     let oneResult = {} as ResultType
-    const res: HttpResponse = await API_MAP[type](codeInfo, params, requestConfig)
+    const res: HttpResponse = await API_MAP[type](execCode, params, requestConfig)
     const resultsInLog: Array<ResultInLog> = []
     const statementRefs: LogStatementRef[] = []
     const resultKeys: Array<number | string> = []
@@ -280,6 +341,17 @@ export const runCode = async (
           editorRevision: provenance?.editorRevision,
         })
         oneResult.executionTime = res.execution_time_ms
+        const pagingMeta = pagingByStatement.get(meta.statementIndex)
+        if (pagingMeta) {
+          const { pageSize } = pagingMeta
+          oneResult.paging = {
+            ...pagingMeta,
+            hasMore: rowLength > 0 && rowLength >= pageSize,
+            loadingMore: false,
+            totalRowCount: null,
+            countingTotal: true,
+          }
+        }
         if (!withoutSave) {
           createdResults.push(oneResult)
           resultKeys.push(oneResult.key)

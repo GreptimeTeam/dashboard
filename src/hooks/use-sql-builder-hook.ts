@@ -144,7 +144,8 @@ export function useSqlBuilderHook(options: SqlBuilderHookOptions) {
       sql += ` WHERE ${timeConditions.join(' ')}`
     }
     if (form.orderByField) {
-      sql += ` ORDER BY "${form.orderByField}" ${form.orderBy || 'DESC'}`
+      const dir = (form.orderBy || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC'
+      sql += ` ORDER BY "${form.orderByField}" ${dir}`
     }
     sql += ` LIMIT ${form.limit}`
 

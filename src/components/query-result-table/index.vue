@@ -2,10 +2,13 @@
 .query-result-table-container(ref="tableContainer" :id="containerId")
   DataGrid(
     v-bind="gridAttrs"
-    :pagination="true"
+    :pagination="useClientPagination"
+    :has-more="scrollPaging && hasMore"
+    :loading-more="loadingMore"
     :active-row-key="detailVisible ? selectedRowKey : null"
     :ts-cell-detail="true"
     @ts-cell-click="handleTsClick"
+    @reach-end="emit('reachEnd')"
   )
     template(v-for="(_, name) in $slots" #[name]="slotProps")
       slot(v-bind="slotProps || {}" :name="name")
@@ -31,15 +34,38 @@
     inheritAttrs: false,
   })
 
-  const props = defineProps<{
-    resultKey: string | number
+  const props = withDefaults(
+    defineProps<{
+      resultKey: string | number
+      /** Explicit Table Query server scroll paging (mutually exclusive with client pager). */
+      scrollPaging?: boolean
+      hasMore?: boolean
+      loadingMore?: boolean
+    }>(),
+    {
+      scrollPaging: false,
+      hasMore: false,
+      loadingMore: false,
+    }
+  )
+
+  const emit = defineEmits<{
+    (e: 'reachEnd'): void
   }>()
 
   const attrs = useAttrs()
 
-  const gridAttrs = computed(() => ({
-    ...attrs,
-  }))
+  const useClientPagination = computed(() => !props.scrollPaging)
+
+  const gridAttrs = computed(() => {
+    const next = { ...attrs } as Record<string, unknown>
+    // Avoid forwarding paging props twice via v-bind.
+    delete next.scrollPaging
+    delete next.hasMore
+    delete next.loadingMore
+    delete next.resultKey
+    return next
+  })
 
   const detailVisible = ref(false)
   const selectedRowKey = ref<number | null>(null)

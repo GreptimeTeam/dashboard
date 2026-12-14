@@ -48,6 +48,7 @@ export default {
   'dashboard.result': '結果',
   'dashboard.results': '結果: ',
   'dashboard.rowCount': '行数',
+  'dashboard.matchingRows': '行',
   'dashboard.runAll': 'すべて実行',
   'dashboard.runLine': '行を実行',
   'dashboard.runLines': '複数行を実行',
