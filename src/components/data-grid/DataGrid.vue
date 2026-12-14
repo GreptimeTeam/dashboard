@@ -1502,10 +1502,9 @@
       cursor: default;
     }
 
-    // Clipped cells show a hover tip. Pointer cursor is the only affordance —
-    // a per-cell hover ring reads as selection and fights the row hover language.
+    // Clipped cells show a hover tip — keep default cursor (not a click target).
     :deep(.vxe-body--column.dg-detail-cell--overflow) {
-      cursor: pointer;
+      cursor: default;
     }
 
     .dg-cell-detail-anchor {
