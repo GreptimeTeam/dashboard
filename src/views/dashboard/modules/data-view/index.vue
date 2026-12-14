@@ -135,12 +135,12 @@ a-tabs.panel-tabs(
   import fileDownload from 'js-file-download'
   import { useAppStore } from '@/store'
   import useDataChart from '@/hooks/data-chart'
-  import type { PromForm, ResultType } from '@/store/modules/code-run/types'
+  import type { ResultType } from '@/store/modules/code-run/types'
   import { normalizeRecordsToTableModel } from '@/utils/table-normalizer'
   import type { NormalizedTableModel } from '@/utils/table-normalizer'
+  import recordsToCsv from '@/utils/records-to-csv'
   import { primaryTableNameFromSql } from '@/utils/sql'
   import ExplainTabs from '@/components/explain-tabs/index.vue'
-  import { runWithFormat } from '@/services/code-run'
   import loadMoreTableQueryResult from '@/hooks/use-table-query-load-more'
   import { useQuerySession } from '@/views/dashboard/query/use-query-session'
 
@@ -278,13 +278,22 @@ a-tabs.panel-tabs(
     }
   }
 
-  const exportResultCsv = async (result: ResultType) => {
-    if (!result.query?.trim()) return
+  /** Export already-loaded rows only — never re-run SQL (scroll paging has no full LIMIT). */
+  const exportResultCsv = (result: ResultType) => {
+    const { records } = result
+    if (!records?.schema?.column_schemas?.length) {
+      Message.error(t('dashboard.exportCsvFailed'))
+      return
+    }
 
     exportingKeys.value.add(result.key)
     try {
-      const res = await runWithFormat(result.query, result.type, {} as PromForm, 'csvWithNames')
-      fileDownload(res as unknown as string, `export_${result.type}_${result.key}_greptimedb.csv`)
+      const csv = recordsToCsv(records)
+      if (!csv) {
+        Message.error(t('dashboard.exportCsvFailed'))
+        return
+      }
+      fileDownload(csv, `export_${result.type}_${result.key}_greptimedb.csv`)
       Message.success(t('dashboard.exportSuccess'))
     } catch (error) {
       console.error(error)

@@ -96,7 +96,7 @@ export default {
   'dashboard.download': 'ダウンロード',
   'dashboard.raw': '生データ',
   'dashboard.importExplain': '結果 JSON をインポート',
-  'dashboard.exportCSV': '結果を CSV でエクスポート',
+  'dashboard.exportCSV': '読み込み済み行を CSV でエクスポート',
   'dashboard.wrapLines': 'テキストを折り返す',
   'dashboard.compactRows': '行をコンパクト表示',
   'dashboard.hideSidebar': 'サイドバーを隠す',

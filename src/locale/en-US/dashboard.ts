@@ -94,7 +94,7 @@ export default {
   'dashboard.download': 'Download',
   'dashboard.raw': 'Raw',
   'dashboard.importExplain': 'Import Result JSON',
-  'dashboard.exportCSV': 'Export Result as CSV',
+  'dashboard.exportCSV': 'Export loaded rows as CSV',
   'dashboard.wrapLines': 'Wrap text',
   'dashboard.compactRows': 'Compact rows',
   'dashboard.hideSidebar': 'Hide sidebar',

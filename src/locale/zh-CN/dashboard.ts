@@ -93,7 +93,7 @@ export default {
   'dashboard.download': '下载',
   'dashboard.raw': '原始数据',
   'dashboard.importExplain': '导入结果 JSON',
-  'dashboard.exportCSV': '导出结果为 CSV',
+  'dashboard.exportCSV': '导出已加载行为 CSV',
   'dashboard.wrapLines': '自动换行',
   'dashboard.compactRows': '紧凑行高',
   'dashboard.hideSidebar': '隐藏侧边栏',
