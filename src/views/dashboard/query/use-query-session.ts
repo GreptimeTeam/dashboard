@@ -3,10 +3,21 @@ import type { ResultType } from '@/store/modules/code-run/types'
 import type { Log } from '@/types/log'
 import useQueryCode from '@/hooks/query-code'
 
+export type RevealResultInEditor = (result: ResultType) => boolean
+
 export interface QuerySessionState {
   results: Ref<ResultType[]>
   explainResults: Ref<ResultType[]>
   queryLogs: Ref<Log[]>
+  /** 0-based statement under the SQL editor cursor; null when unknown. */
+  activeStatementIndex: Ref<number | null>
+  /** Focused result tab key (no editor jump). */
+  activeResultKey: Ref<number | string | null>
+  /**
+   * Last user intent for the execution strip: result-tab click vs editor cursor move.
+   * Avoids result selection permanently blocking cursor↔log sync.
+   */
+  logFocus: Ref<'result' | 'cursor'>
   appendResults: (newResults: ResultType[]) => void
   appendLog: (log: Log) => void
   clearAll: () => void
@@ -17,6 +28,9 @@ export interface QuerySessionState {
   updateExplainResult: (result: ResultType) => void
   registerExplainAbort: (key: number | string, controller: AbortController) => void
   releaseExplainAbort: (key: number | string, controller?: AbortController) => void
+  /** Editor registers a handler; result panel calls this on demand (user click). */
+  registerRevealInEditor: (handler: RevealResultInEditor) => void
+  revealResultInEditor: (result: ResultType) => boolean
 }
 
 // Symbol.for so the key survives HMR module re-evaluation (plain Symbol() breaks inject).
@@ -36,6 +50,10 @@ export function provideQuerySession(): QuerySessionState {
   const results = ref<ResultType[]>([])
   const explainResults = ref<ResultType[]>([])
   const queryLogs = ref<Log[]>([])
+  const activeStatementIndex = ref<number | null>(null)
+  const activeResultKey = ref<number | string | null>(null)
+  const logFocus = ref<'result' | 'cursor'>('cursor')
+  let revealInEditorHandler: RevealResultInEditor | null = null
 
   // SSE explain streams need to be cancelled when their result tab is closed.
   const explainAbortControllers = new Map<number | string, AbortController>()
@@ -71,11 +89,29 @@ export function provideQuerySession(): QuerySessionState {
     results.value = []
     explainResults.value = []
     queryLogs.value = []
+    activeStatementIndex.value = null
+    activeResultKey.value = null
+    logFocus.value = 'cursor'
   }
 
   const removeResult = (payload: { key: number | string; type: string }) => {
     results.value = results.value.filter((item) => item.key !== payload.key || item.type !== payload.type)
+    if (activeResultKey.value === payload.key) {
+      activeResultKey.value = null
+      logFocus.value = 'cursor'
+    }
   }
+
+  const registerRevealInEditor = (handler: RevealResultInEditor) => {
+    revealInEditorHandler = handler
+    onScopeDispose(() => {
+      if (revealInEditorHandler === handler) {
+        revealInEditorHandler = null
+      }
+    })
+  }
+
+  const revealResultInEditor = (result: ResultType) => revealInEditorHandler?.(result) ?? false
 
   const removeExplainResult = (payload: { key: number | string }) => {
     abortExplainStream(payload.key)
@@ -114,6 +150,9 @@ export function provideQuerySession(): QuerySessionState {
     results,
     explainResults,
     queryLogs,
+    activeStatementIndex,
+    activeResultKey,
+    logFocus,
     appendResults,
     appendLog,
     clearAll,
@@ -124,6 +163,8 @@ export function provideQuerySession(): QuerySessionState {
     updateExplainResult,
     registerExplainAbort,
     releaseExplainAbort,
+    registerRevealInEditor,
+    revealResultInEditor,
   }
 
   activeQuerySession = session

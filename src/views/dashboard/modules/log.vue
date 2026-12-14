@@ -21,7 +21,7 @@ a-list-item.smaller-divider
         div(v-if="hasResult") {{ $t('dashboard.runScript', { name: log.codeInfo }) }}
         div(v-else) {{ $t('dashboard.saveName', { name: log.codeInfo }) }}
     a-space.info(fill)
-      icon-check-circle.success-color.icon-14(v-if="!log.error")
+      icon-check-circle.accent-color.icon-14(v-if="!log.error")
       icon-close-circle.danger-color(v-else)
       .start-time
         | {{ log.startTime }}

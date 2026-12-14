@@ -8,8 +8,9 @@ import requestTableSchema, {
   type TableSchemaScope,
 } from '@/api/table-schema-fetch'
 import { SEMANTIC_TYPE_MAP } from '@/views/dashboard/config'
-import { sql } from '@codemirror/lang-sql'
+import { PostgreSQL, sql } from '@codemirror/lang-sql'
 import { PromQLExtension } from '@prometheus-io/codemirror-promql'
+import createLazySqlCompletionExtension from '@/utils/sql-lazy-completion'
 import useAppStore from '../app'
 import { ScriptTreeData, TableDetail, TableTreeChild, TableTreeParent } from './types'
 import buildTableNodes from './table-nodes'
@@ -64,24 +65,15 @@ const useDataBaseStore = defineStore('database', () => {
     sql: any[]
     promql: any[]
   }>({
-    sql: [sql(hints.value.sql)],
+    // Keywords from lang-sql; tables/columns via on-demand CompletionSource (LIMIT search +
+    // per-table schema cache). Do not pass `schema:` here — completeFromSchema is O(tables×cols).
+    sql: [sql({ dialect: PostgreSQL, upperCaseKeywords: true }), createLazySqlCompletionExtension()],
     promql: [new PromQLExtension().asExtension()],
   })
 
-  // NOTE(perf): this watcher used to rebuild the editor extensions on every table-tree
-  // mutation (`hints` is invalidated by each page push / column load). Building them is
-  // eager: `sql({ schema })` pre-builds the full completion tree via completeFromSchema,
-  // which costs O(tables × columns) — ~0.2s at 10k tables, ~8.6s and tens of MB at 100k.
-  // The old `getTables` loop loaded 2000-row pages, so the watcher ran once per page and made
-  // sidebar loading O(pages × tables) of main-thread blocking (measured ~24s tree rebuild
-  // + minutes of extension rebuilds at 100k tables).
-  //
-  // It is also dead work today: `editor.vue` snapshots `extensions` into a plain array at
-  // setup time, so rebuilt extensions never reach the already-mounted editor. Disabled
-  // until autocomplete is reimplemented as an on-demand completion source (query
-  // information_schema on input, or complete only expanded/recent tables). The initial
-  // value above is kept so the editor still gets SQL/PromQL language support.
-  // TODO(query-perf): replace with a lazy CompletionSource instead of re-enabling this.
+  // NOTE(perf): a former watcher rebuilt `sql({ schema })` on every table-tree mutation.
+  // That eagerly built the full completion tree (O(tables × columns)) and blocked the UI
+  // at 10k–100k tables. Lazy completion above replaces it; do not re-enable schema dumps.
 
   const getIndexesForColumns = (columnSchemas: SchemaType[]) => {
     const columnNameIndex = columnSchemas.findIndex((schema: SchemaType) => {

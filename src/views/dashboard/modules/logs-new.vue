@@ -13,22 +13,20 @@ a-card.log(:bordered="false")
             | {{ log.startTime }}
           .tag
             .danger-color(v-if="log.error") [error]
-            .success-color(v-else) [info]
+            .accent-color(v-else) [info]
           a-popover(
-            v-if="log.error"
+            v-if="log.error && allowCodePopover"
             position="tl"
             content-class="ingest-log-tooltip"
             :content="log.error"
           )
             div {{ log.error }}
-          div(v-else-if="!simple && !log.codeTooltip && log.codeInfo")
-            .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
-            .file-info(v-else) {{ log.codeInfo }}
+          div(v-else-if="log.error") {{ log.error }}
           a-space(v-if="log.message" :size="3")
             | {{ log.message }}
             .total-time(v-if="!log.error")
               | {{ `in ${log.networkTime} ms` }}
-          a-popover(v-if="!simple && log.codeTooltip" position="tl" content-class="code-tooltip")
+          a-popover(v-if="!simple && log.codeTooltip && allowCodePopover" position="tl" content-class="code-tooltip")
             template(#content)
               div(v-if="log.type !== 'promql'") {{ log.codeTooltip }}
               a-list(
@@ -40,6 +38,9 @@ a-card.log(:bordered="false")
                 a-list-item(v-for="(value, name) in log.promInfo")
                   span.width-35 {{ name }}
                   a-typography-text.ml-4(code) {{ value }}
+            .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
+            .file-info(v-else) {{ log.codeInfo }}
+          div(v-else-if="!simple && log.codeInfo")
             .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
             .file-info(v-else) {{ log.codeInfo }}
 </template>
@@ -54,6 +55,11 @@ a-card.log(:bordered="false")
     simple: {
       type: Boolean,
       default: false,
+    },
+    /** When false, SQL/error show inline without hover popovers (execution strip). */
+    allowCodePopover: {
+      type: Boolean,
+      default: true,
     },
   })
 </script>

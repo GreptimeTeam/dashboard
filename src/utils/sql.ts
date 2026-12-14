@@ -2,6 +2,26 @@ import { format as sqlFormat } from 'sql-formatter'
 import { formatPromqlQuery, type PromqlFormatResponse } from '@/api/formatter'
 import { Message } from '@arco-design/web-vue'
 import i18n from '@/locale'
+import compactFormattedSql from './sql-format-compact'
+
+/** Store offsets for the trimmed statement content so they match the editor document. */
+const pushSqlStatement = (
+  statements: { text: string; start: number; end: number }[],
+  sql: string,
+  from: number,
+  toInclusive: number
+) => {
+  const raw = sql.substring(from, toInclusive + 1)
+  const text = raw.trim()
+  if (!text || text === ';') return
+
+  const lead = raw.length - raw.trimStart().length
+  const trail = raw.length - raw.trimEnd().length
+  const start = from + lead
+  const end = Math.max(start, toInclusive - trail)
+
+  statements.push({ text, start, end })
+}
 
 export const parseSqlStatements = (sql: string): { text: string; start: number; end: number }[] => {
   if (!sql) return []
@@ -51,30 +71,14 @@ export const parseSqlStatements = (sql: string): { text: string; start: number; 
 
     // When we find a semicolon outside a string and outside comments, we've found a statement boundary
     if (char === ';' && !inString && !inSingleLineComment && !inMultiLineComment) {
-      const statementText = sql.substring(currentStart, i + 1).trim()
-      // Only add non-empty statements (ignore standalone semicolons)
-      if (statementText && statementText !== ';') {
-        statements.push({
-          text: statementText,
-          start: currentStart,
-          end: i,
-        })
-      }
+      pushSqlStatement(statements, sql, currentStart, i)
       currentStart = i + 1
     }
   }
 
   // Add the last statement if it doesn't end with a semicolon
   if (currentStart < sql.length) {
-    const lastStatementText = sql.substring(currentStart).trim()
-    // Only add non-empty statements
-    if (lastStatementText) {
-      statements.push({
-        text: lastStatementText,
-        start: currentStart,
-        end: sql.length - 1,
-      })
-    }
+    pushSqlStatement(statements, sql, currentStart, sql.length - 1)
   }
 
   return statements
@@ -115,6 +119,7 @@ export const findStatementAtPosition = (
 export const sqlFormatter = (code: string) => {
   try {
     const trimmed = code.trim()
+    if (!trimmed) return code
     const isInsert = /^INSERT\s+INTO/i.test(trimmed)
     let formatted
 
@@ -122,21 +127,20 @@ export const sqlFormatter = (code: string) => {
       formatted = sqlFormat(trimmed, {
         language: 'postgresql',
         keywordCase: 'preserve',
-        expressionWidth: isInsert ? 160 : 80, // Higher value for INSERT to avoid breaking VALUES
+        // Wider expressions + compact post-pass → fewer wasted lines per statement.
+        expressionWidth: isInsert ? 160 : 100,
+        tabWidth: 2,
+        linesBetweenQueries: 1,
       })
 
       // Special post-processing for INSERT statements to keep VALUES on single line
       if (isInsert) {
-        // Regex to find multi-line value groups and make them single line
         formatted = formatted.replace(
           /\(\s+(['"][^'"]*['"]|[^,)]+)\s*,\s*(['"][^'"]*['"]|[^,)]+)\s*(?:,\s*(['"][^'"]*['"]|[^,)]+)\s*)*\)/g,
-          (match) => {
-            // Convert newlines and excess spaces to a single space within the value group
-            return match.replace(/\s+/g, ' ')
-          }
+          (match) => match.replace(/\s+/g, ' ')
         )
       }
-      formatted = formatted.endsWith(';') ? formatted : `${formatted};`
+      formatted = compactFormattedSql(formatted)
     } catch (formattingError) {
       console.warn(`Failed to format SQL statement: ${formattingError}`)
       Message.warning(i18n.global.t('sql.formatFailed'))
@@ -231,6 +235,20 @@ export function bareTableName(tableRef: string): string {
   const segments = trimmed.split('.')
   const last = segments[segments.length - 1] || ''
   return unquoteIdent(last)
+}
+
+/**
+ * Primary table name for UI labels (result tabs, etc.).
+ * Uses the first FROM / INTO / UPDATE / JOIN target; returns bare name without schema/quotes.
+ */
+const PRIMARY_TABLE_REG = /\b(?:from|into|update|join)\s+([^\s;,(]+)/i
+
+export function primaryTableNameFromSql(sql: string): string {
+  if (!sql?.trim()) return ''
+  const match = sql.match(PRIMARY_TABLE_REG)
+  const raw = match?.[1]?.trim()
+  if (!raw || raw === '(') return ''
+  return bareTableName(raw)
 }
 
 /**

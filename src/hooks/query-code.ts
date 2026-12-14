@@ -7,6 +7,7 @@ import {
   refreshResult as refreshCodeRunResult,
   runWithFormat,
   type RunCodeAbortKey,
+  type RunCodeProvenance,
 } from '@/services/code-run'
 import { stringType } from './types'
 
@@ -81,9 +82,10 @@ export default function useQueryCode() {
     type = queryType.value,
     withoutSave = false,
     params: PromForm = {} as PromForm,
-    abortKey: RunCodeAbortKey = 'run-part'
+    abortKey: RunCodeAbortKey = 'run-part',
+    provenance: RunCodeProvenance | undefined = undefined
   ) => {
-    const res = await runCode(code, type, withoutSave, params, 'result', abortKey)
+    const res = await runCode(code, type, withoutSave, params, 'result', abortKey, provenance)
     if ((res as { cancelled?: boolean })?.cancelled) {
       return res
     }
