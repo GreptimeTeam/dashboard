@@ -46,18 +46,35 @@ export function create(pipeFile: PipeFile) {
   return axios.postForm(`${url}/${name}?db=${appStore.database}`, formData)
 }
 
-export function list() {
-  return runSQL(
-    `SELECT name,max(created_at) as created_at FROM greptime_private.pipelines group by name order by created_at desc`,
-    undefined,
-    { suppressErrorToast: true }
-  ).then((result) => {
-    return result.output[0].records.rows.map((row: any) => {
-      return {
-        name: row[0],
-        version: nanoTimestampToUTCString(row[1]),
-      }
-    })
+const LIST_SQL = `SELECT name,max(created_at) as created_at FROM greptime_private.pipelines group by name order by created_at desc`
+
+/**
+ * `greptime_private.pipelines` only exists once a pipeline has been created on some
+ * deployments, so "table not found" is the normal empty state, not a failure to report.
+ * Any other rejection (a 403 for a SQL role without access to `greptime_private`, a
+ * gateway error, …) must reach the page: swallowing it left the sidebar looking like a
+ * database that simply has no pipelines.
+ */
+export function isPipelinesTableMissing(error: unknown): boolean {
+  // Interceptor rejections are `{ error, status }` payloads; raw failures are Error-like.
+  const payload = (error ?? {}) as { error?: unknown; message?: unknown }
+  const message = String(payload.error ?? payload.message ?? '')
+  return /table not found/i.test(message) && message.includes('pipelines')
+}
+
+export async function list(): Promise<PipeFile[]> {
+  let result
+  try {
+    result = await runSQL(LIST_SQL, undefined, { suppressErrorToast: true })
+  } catch (error) {
+    if (isPipelinesTableMissing(error)) return []
+    throw error
+  }
+  return result.output[0].records.rows.map((row: any) => {
+    return {
+      name: row[0],
+      version: nanoTimestampToUTCString(row[1]),
+    }
   })
 }
 

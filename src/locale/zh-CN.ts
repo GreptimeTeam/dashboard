@@ -68,6 +68,7 @@ export default {
   'pipeline.createTableFromPipeline': '从 Pipeline 创建表',
   'pipeline.createTitle': '创建 Pipeline',
   'pipeline.editTitle': '编辑 Pipeline - {name}',
+  'pipeline.loadFailed': '加载 Pipeline 列表失败:{msg}',
   'pipeline.description': 'Pipeline 是 GreptimeDB 中用于解析和转换日志数据的机制,',
   'pipeline.inputDescription': '输入原始日志,由当前 Pipeline 配置进行处理',
   'pipeline.outputDescription': '处理后的日志显示在这里。通过 API 摄入的日志将遵循此结构。',

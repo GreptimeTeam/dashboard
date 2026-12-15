@@ -830,10 +830,11 @@
           lockedFields
         )
       : widths
-    // User drag wins after fit-scale so a manual widen is not immediately undone.
+    // User drag wins over estimate maxWidth / fit-scale — apply last and unclamped.
     fields.forEach((field) => {
-      if (userWidths.value[field] != null) {
-        fitted[field] = userWidths.value[field]
+      const userPx = userWidths.value[field]
+      if (userPx != null) {
+        fitted[field] = userPx
       }
     })
     return fitted
@@ -848,14 +849,11 @@
     gt: 0,
   }))
 
-  /** Skip full-table width rescan when scroll-paging only appends rows. */
-  let widthEstimateRowCount = 0
-
   watch(
     () =>
       [
-        layoutFields.value.join('\0'),
         displayData.value.length,
+        layoutFields.value.join('\0'),
         props.size,
         props.leftoverStrategy,
         flexFields.value.join('\0'),
@@ -863,23 +861,24 @@
         props.fitContainer,
         hostWidth.value,
       ] as const,
-    () => {
-      const len = displayData.value.length
+    ([rowCount, ...widthSettings], previous) => {
+      // Keep the current widths on a pure append. Layout and manual width changes still apply.
       if (
         displayDataAppended &&
-        widthEstimateRowCount > 0 &&
-        len > widthEstimateRowCount &&
+        previous &&
+        rowCount > previous[0] &&
+        widthSettings.every((value, index) => value === previous[index + 1]) &&
         Object.keys(columnWidthRules.value).length > 0
       ) {
-        widthEstimateRowCount = len
         return
       }
-      widthEstimateRowCount = len
+      const lockedFields = Object.keys(userWidths.value)
       const next = computeColumnWidthRules(
         layoutFields.value,
         estimateColumnWidths(),
         props.leftoverStrategy,
-        flexFields.value
+        flexFields.value,
+        lockedFields
       )
       if (!areWidthRulesEqual(columnWidthRules.value, next)) {
         columnWidthRules.value = next

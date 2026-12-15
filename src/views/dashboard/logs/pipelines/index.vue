@@ -14,7 +14,7 @@ a-spin(style="width: 100%; height: 100%")
                       use(href="#file-add")
 
         a-scrollbar.gpt-vertical-scrollbar
-          a-empty(v-if="!pipelines.length")
+          a-empty(v-if="!pipelines.length" :description="loadError || undefined")
             template(#image)
               svg.icon-32
                 use(href="#empty")
@@ -39,14 +39,22 @@ a-spin(style="width: 100%; height: 100%")
 </template>
 
 <script lang="ts" name="PipeIndex" setup>
+  import { Message } from '@arco-design/web-vue'
+  import { useI18n } from 'vue-i18n'
   import { list } from '@/api/pipeline'
   import type { PipeFile } from '@/api/pipeline'
+  import getRequestErrorMessage from '@/utils/request-error'
   import PipeFileView from './PipeFileView.vue'
 
+  const { t } = useI18n()
   const route = useRoute()
   const { filename } = route.query
   const selectedKeys = ref<Array<string>>(filename ? [filename as string] : [])
   const pipelines = ref<Array<PipeFile>>([])
+  // A missing `greptime_private.pipelines` table is an empty list (silently); anything
+  // else — most importantly a 403 from a SQL role that cannot read `greptime_private` —
+  // must be visible instead of leaving a blank sidebar behind.
+  const loadError = ref('')
 
   const router = useRouter()
 
@@ -57,17 +65,26 @@ a-spin(style="width: 100%; height: 100%")
   /* global BigInt */
 
   const handleList = () =>
-    list().then((result) => {
-      pipelines.value = result
-      if (!pipelines.value.length) {
-        selectedKeys.value = []
-      }
-      if (!selectedKeys.value.length) {
-        if (pipelines.value.length) {
-          selectedKeys.value = [pipelines.value[0].name as string]
+    list()
+      .then((result) => {
+        loadError.value = ''
+        pipelines.value = result
+        if (!pipelines.value.length) {
+          selectedKeys.value = []
         }
-      }
-    })
+        if (!selectedKeys.value.length) {
+          if (pipelines.value.length) {
+            selectedKeys.value = [pipelines.value[0].name as string]
+          }
+        }
+      })
+      .catch((error) => {
+        console.error('Failed to load pipelines:', error)
+        loadError.value = getRequestErrorMessage(error, t('common.unknownError'))
+        pipelines.value = []
+        selectedKeys.value = []
+        Message.error(t('pipeline.loadFailed', { msg: loadError.value }))
+      })
 
   const handleDel = () => {
     selectedKeys.value = []

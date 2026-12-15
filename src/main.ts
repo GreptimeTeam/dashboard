@@ -18,9 +18,13 @@ const app: App = createApp(Apps)
 // Required * after label text (Arco default: before label)
 FormItem.props.asteriskPosition.default = 'end'
 
-app.config.errorHandler = (err, vm, info) => {
+app.config.errorHandler = (err, _vm, info) => {
   console.error(err, info)
-  // Optionally show an error message to users
+  // Soft-reload after HMR left setup bindings out of sync with the render fn
+  // (phantom "Cannot read properties of undefined (reading '…')" in SFCs).
+  if (import.meta.env.DEV) {
+    window.__viteDevRecovery?.reportVueError(err, info)
+  }
 }
 
 app.use(ArcoVue, {})

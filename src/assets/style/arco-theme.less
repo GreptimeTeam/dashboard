@@ -130,6 +130,9 @@
 
 @switch-color-bg_on: @gpt-main-purple;
 @switch-color-bg_on_hover: @color-primary-7;
+/* Off track: Arco default is color-fill-4 (neutral grey) which reads as disabled
+ * next to our light --color-fill-2 / #fafafa disabled fill. Use a tinted track. */
+@switch-color-bg_off: fade(@gpt-main-dark, 28%);
 
 /* Button-type radio (builder/code, view toggles): transparent idle, selected pill main-dark */
 @radio-group-button-color-bg: transparent;
