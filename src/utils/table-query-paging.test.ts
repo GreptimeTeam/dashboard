@@ -1,137 +1,87 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildCountSqlFromSelect,
   buildScrollPagingLoadMoreSql,
-  parseUserLimit,
+  isUnboundedSelect,
+  parseTimePagingSelect,
   shapeScrollPagingSql,
 } from './table-query-paging'
 
-describe('shapeScrollPagingSql', () => {
-  it('adds time-only ORDER BY + page LIMIT when ts is known and strips user LIMIT', () => {
-    const shaped = shapeScrollPagingSql('SELECT * FROM t ORDER BY "ts" DESC LIMIT 100', {
-      tsColumnName: 'ts',
-      pageSize: 1000,
-    })
-    expect(shaped).not.toBeNull()
-    if (!shaped) return
-    expect(shaped.meta.baseSql).not.toMatch(/LIMIT/i)
-    expect(shaped.execSql).toMatch(/ORDER BY "ts" DESC/)
-    expect(shaped.execSql).not.toMatch(/ORDER BY "ts" DESC,/)
-    expect(shaped.execSql).toMatch(/LIMIT 1000/)
+const schema = [
+  { name: 'ts', dataType: 'TimestampNanosecond', nullable: false },
+  { name: 'id', dataType: 'String', nullable: true },
+  { name: 'duration', dataType: 'Int64', nullable: true },
+]
+
+function shape(sql: string, clock?: string) {
+  const select = parseTimePagingSelect(sql)
+  return select && shapeScrollPagingSql(select, schema, clock, 2)
+}
+
+describe('Table Query paging SQL', () => {
+  it.each(['LIMIT 0', 'LIMIT 100', 'LIMIT ALL', 'FETCH FIRST 5 ROWS ONLY'])(
+    'preserves explicit row bounds: %s',
+    (clause) => {
+      const sql = `SELECT * FROM t ORDER BY ts DESC ${clause}`
+      expect(isUnboundedSelect(sql)).toBe(false)
+      expect(shape(sql)).toBeNull()
+    }
+  )
+
+  it.each([
+    'SELECT * FROM t',
+    'SELECT * FROM t ORDER BY duration DESC',
+    'SELECT id FROM t ORDER BY ts',
+    'SELECT ts AS x FROM t ORDER BY x',
+    'SELECT coalesce(ts, now()) FROM t ORDER BY ts',
+    'SELECT * FROM t ORDER BY ts OFFSET 10',
+    'SELECT * FROM t ORDER BY ts, length(id)',
+    'SELECT * FROM t WHERE ts >= current_timestamp ORDER BY ts',
+    "SELECT * FROM t WHERE ts > now('unsupported') ORDER BY ts",
+    'SELECT * FROM t WHERE id IN (SELECT id FROM other) ORDER BY ts',
+  ])('shows one execution when the query cannot be time-paged: %s', (sql) => {
+    expect(isUnboundedSelect(sql)).toBe(true)
+    expect(shape(sql)).toBeNull()
   })
 
-  it('uses user LIMIT as page size when options.pageSize is omitted', () => {
-    const shaped = shapeScrollPagingSql('SELECT * FROM t ORDER BY "ts" DESC LIMIT 100', {
-      tsColumnName: 'ts',
-    })
-    expect(shaped).not.toBeNull()
-    if (!shaped) return
-    expect(shaped.meta.pageSize).toBe(100)
-    expect(shaped.meta.baseSql).not.toMatch(/LIMIT/i)
-    expect(shaped.execSql).toMatch(/LIMIT 100/)
+  it('keeps qualified sources, the original sort, and line comments intact', () => {
+    const sql = 'SELECT t.ts, t.id FROM "db"."t" -- source\nORDER BY t.ts ASC, t.id DESC NULLS LAST -- order'
+    const result = shape(sql)!
+    expect(result.execSql).toBe(`${sql}\nLIMIT 3`)
+    const page = buildScrollPagingLoadMoreSql(result.plan, ['1700000000000000001', '007'], [0, 1])
+    expect(page.next).toContain('t.ts > CAST(1700000000000000001 AS TIMESTAMP(9))')
+    expect(page.next).toContain("t.ts = CAST(1700000000000000001 AS TIMESTAMP(9)) AND (t.id < '007' OR t.id IS NULL)")
+    expect(page.next).toContain('ORDER BY t.ts ASC, t.id DESC NULLS LAST -- order\nLIMIT 3')
+    expect(page.boundary).not.toContain('LIMIT')
+    expect(page.boundary).toContain("t.id = '007'")
   })
 
-  it('returns null without a timestamp column', () => {
-    expect(shapeScrollPagingSql('SELECT * FROM t', { pageSize: 1000 })).toBeNull()
+  it('uses the right predicates for null sort keys', () => {
+    const { plan } = shape('SELECT * FROM t ORDER BY ts DESC, id DESC')!
+    const page = buildScrollPagingLoadMoreSql(plan, ['-1700000000000000001', null], [0, 1])
+    expect(page.next).toContain('ts < CAST(-1700000000000000001 AS TIMESTAMP(9))')
+    expect(page.next).toContain('AND id IS NOT NULL')
+    expect(page.boundary).toContain('AND id IS NULL')
   })
 
-  it('adds keyset ordering and page LIMIT to an unbounded SELECT *', () => {
-    const shaped = shapeScrollPagingSql('SELECT * FROM opentelemetry_logs;', {
-      tsColumnName: 'timestamp',
-    })
-    expect(shaped?.execSql).toBe('SELECT * FROM opentelemetry_logs ORDER BY "timestamp" DESC LIMIT 1000')
+  it('preserves backtick-quoted order columns', () => {
+    const { plan } = shape('SELECT * FROM `t` ORDER BY `ts` ASC')!
+    const page = buildScrollPagingLoadMoreSql(plan, ['10'], [0])
+    expect(page.next).toContain('`ts` > CAST(10 AS TIMESTAMP(9))')
+    expect(page.next).toContain('ORDER BY `ts` ASC')
   })
 
-  it('does not shape non-select, aggregate, grouped or joined SQL', () => {
-    expect(shapeScrollPagingSql('DELETE FROM t WHERE ts > now()', { tsColumnName: 'ts' })).toBeNull()
-    expect(shapeScrollPagingSql('SELECT count(*) FROM t', { fallbackTsColumnName: 'ts' })).toBeNull()
-    expect(
-      shapeScrollPagingSql('SELECT service, count(*) FROM t GROUP BY service ORDER BY count(*) DESC', {
-        fallbackTsColumnName: 'ts',
-      })
-    ).toBeNull()
-    expect(shapeScrollPagingSql('SELECT * FROM a JOIN b ON a.id = b.id', { fallbackTsColumnName: 'ts' })).toBeNull()
-  })
-
-  it('keeps explicit non-timestamp ordering and offset queries untouched', () => {
-    expect(
-      shapeScrollPagingSql('SELECT * FROM t ORDER BY duration_nano DESC LIMIT 100', { tsColumnName: 'ts' })
-    ).toBeNull()
-    expect(
-      shapeScrollPagingSql('SELECT * FROM t ORDER BY ts DESC LIMIT 10 OFFSET 5', { tsColumnName: 'ts' })
-    ).toBeNull()
-  })
-
-  it('falls back to a simple ORDER BY column when schema metadata is unavailable', () => {
-    const shaped = shapeScrollPagingSql('SELECT * FROM t ORDER BY ts DESC LIMIT 100')
-    expect(shaped).not.toBeNull()
-    if (!shaped) return
-    expect(shaped.meta.tsColumnName).toBe('ts')
-    expect(shaped.execSql).toMatch(/ORDER BY "ts" DESC LIMIT 100/)
-  })
-
-  it('handles qualified timestamp ORDER BY and ignores keywords inside literals', () => {
-    const shaped = shapeScrollPagingSql(
-      "SELECT * FROM t WHERE note = 'ORDER BY not_ts LIMIT 7' ORDER BY t.ts DESC LIMIT 100",
-      { tsColumnName: 'ts' }
+  it('freezes NOW once and protects the original OR filter, without rewriting literal text', () => {
+    const sql =
+      "SELECT * FROM t WHERE ts >= now() - INTERVAL '15 minutes' OR id = 'LIMIT 10; now()' -- filter\nORDER BY ts DESC"
+    expect(shape(sql)).toBeNull()
+    const { plan, execSql } = shape(sql, '1797299025791000000')!
+    expect(execSql).toContain("CAST(1797299025791000000 AS TIMESTAMP(9)) - INTERVAL '15 minutes'")
+    expect(execSql).toContain("id = 'LIMIT 10; now()'")
+    expect(plan.countSql).toBe(
+      "SELECT COUNT(*) FROM t WHERE ts >= CAST(1797299025791000000 AS TIMESTAMP(9)) - INTERVAL '15 minutes' OR id = 'LIMIT 10; now()' -- filter"
     )
-    expect(shaped).not.toBeNull()
-    if (!shaped) return
-    expect(shaped.meta.pageSize).toBe(100)
-    expect(shaped.execSql).toMatch(/ORDER BY "ts" DESC/)
-    expect(shaped.execSql).toContain("'ORDER BY not_ts LIMIT 7'")
-    expect(shaped.execSql).toMatch(/LIMIT 100/)
-  })
-})
-
-describe('parseUserLimit', () => {
-  it('returns null when LIMIT is absent', () => {
-    expect(parseUserLimit('SELECT * FROM t')).toBeNull()
-  })
-})
-
-describe('buildCountSqlFromSelect', () => {
-  it('wraps the select without ORDER BY / LIMIT', () => {
-    expect(
-      buildCountSqlFromSelect(
-        'SELECT *\nFROM "public"."t"\nWHERE "greptime_timestamp" > 1\nORDER BY "greptime_timestamp" DESC LIMIT 100'
-      )
-    ).toBe('SELECT COUNT(*) FROM (SELECT *\nFROM "public"."t"\nWHERE "greptime_timestamp" > 1) AS _tq_cnt')
-  })
-})
-
-describe('buildScrollPagingLoadMoreSql', () => {
-  it('adds exclusive time-only predicate for older pages', () => {
-    const sql = buildScrollPagingLoadMoreSql(
-      {
-        baseSql: 'SELECT * FROM t',
-        tsColumnName: 'ts',
-        orderBy: 'DESC',
-        pageSize: 1000,
-      },
-      { ts: '100' }
-    )
-    expect(sql).toContain('"ts" < 100')
-    expect(sql).toMatch(/ORDER BY "ts" DESC/)
-    expect(sql).not.toMatch(/ORDER BY "ts" DESC,/)
-    expect(sql).toMatch(/LIMIT 1000/)
-  })
-
-  it('keeps WHERE before ORDER BY when baseSql is multiline with ORDER BY', () => {
-    const sql = buildScrollPagingLoadMoreSql(
-      {
-        baseSql:
-          'SELECT *\nFROM "public"."aspnetcore_memory_pool_allocated_bytes_total"\nORDER BY "greptime_timestamp" DESC',
-        tsColumnName: 'greptime_timestamp',
-        orderBy: 'DESC',
-        pageSize: 1000,
-      },
-      { greptime_timestamp: '1789720573463' }
-    )
-    expect(sql.indexOf('WHERE')).toBeLessThan(sql.toUpperCase().indexOf('ORDER BY'))
-    expect(sql).toMatch(/WHERE "greptime_timestamp" < 1789720573463/)
-    expect(sql).toMatch(/ORDER BY "greptime_timestamp" DESC/)
-    expect(sql).toMatch(/LIMIT 1000/)
-    expect(sql).not.toMatch(/ORDER BY[\s\S]*WHERE/i)
+    const page = buildScrollPagingLoadMoreSql(plan, ['1797299010000000000'], [0])
+    expect(page.next).toContain("'LIMIT 10; now()' -- filter\n) AND")
+    expect(page.next).toContain('CAST(1797299025791000000 AS TIMESTAMP(9))')
   })
 })

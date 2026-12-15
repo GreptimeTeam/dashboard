@@ -1,32 +1,16 @@
 import { computed, nextTick, ref, type Ref } from 'vue'
 import type { TableData } from '../types'
 
-/** Distance from the bottom where the footer hint shows up (Grafana behavior). */
 const NEAR_END_PX = 120
-/**
- * Prefetch when this much content remains (Quest-like: start before the cliff).
- * Still requires deliberate wheel/touch intent (see SCROLL_INTENT_MS).
- */
-const AUTO_LOAD_PX = 360
-/** Scrolling this far back up re-arms the auto-load for the next bottom hit. */
-const REARM_PX = 120
-/**
- * Auto-load only counts as deliberate when a wheel/touch gesture drove the
- * scroll into the end zone. Dragging the scrollbar across the last stretch does
- * not trigger a fetch (Grafana keeps that last bit non-committing) — the footer
- * is there to click instead.
- */
+const MAX_PREFETCH_PX = 360
 const SCROLL_INTENT_MS = 400
 
-/**
- * Load-more state machine for the logs table footer:
- * armed → near-end → deliberate scroll bottom → request (once) → re-arm.
- */
 export default function useLoadMore(options: {
   rootEl: Ref<HTMLElement | null>
   rowHeight: () => number
   hasMore: () => boolean
   loadingMore: () => boolean
+  failed: () => boolean
   wrapLine: () => boolean
   data: () => TableData[]
   /** Emit reachEnd to the parent (parents own the "is there more" decision). */
@@ -36,20 +20,32 @@ export default function useLoadMore(options: {
 }) {
   const { rootEl, request, onScrollActivity } = options
 
-  let reachEndArmed = true
   /** True while the viewport sits at the end of the loaded rows. */
   const nearEnd = ref(false)
   /** VXE horizontal scrollbar height — keeps the footer from covering it. */
   const scrollXOffset = ref(0)
   /** Last wheel offset reported by VXE (virtual scrolling keeps it internally). */
   let lastScrollTop = 0
-  let lastScrollIntentAt = 0
+  let lastScrollIntentAt = -Infinity
+  let touchY: number | undefined
 
-  function markScrollIntent() {
-    lastScrollIntentAt = Date.now()
+  function onWheel(event: WheelEvent) {
+    lastScrollIntentAt = !event.shiftKey && event.deltaY > Math.abs(event.deltaX) ? Date.now() : -Infinity
   }
 
-  const showLoadMoreBar = computed(() => options.hasMore() && (options.loadingMore() || nearEnd.value))
+  function onTouchStart(event: TouchEvent) {
+    touchY = event.touches.length === 1 ? event.touches[0].clientY : undefined
+  }
+
+  function onTouchMove(event: TouchEvent) {
+    const y = event.touches.length === 1 ? event.touches[0].clientY : undefined
+    lastScrollIntentAt = y != null && touchY != null && y < touchY ? Date.now() : -Infinity
+    touchY = y
+  }
+
+  const showLoadMoreBar = computed(
+    () => options.hasMore() && (options.loadingMore() || options.failed() || nearEnd.value)
+  )
 
   function syncScrollXOffset() {
     const el = rootEl.value?.querySelector('.vxe-table--scroll-x-virtual') as HTMLElement | null
@@ -74,11 +70,10 @@ export default function useLoadMore(options: {
   }
 
   function requestLoadMore() {
-    // Parents own the "is there more" decision; only avoid stacking requests.
-    if (options.loadingMore()) {
+    if (!options.hasMore() || options.loadingMore()) {
       return
     }
-    reachEndArmed = false
+    lastScrollIntentAt = -Infinity
     request()
   }
 
@@ -89,16 +84,13 @@ export default function useLoadMore(options: {
       return
     }
     const remaining = scrollHeight - scrollTop - bodyHeight
+    const down = scrollTop > lastScrollTop
     lastScrollTop = scrollTop
     nearEnd.value = remaining <= NEAR_END_PX
-    if (remaining <= AUTO_LOAD_PX) {
-      syncScrollXOffset()
-      const deliberate = Date.now() - lastScrollIntentAt <= SCROLL_INTENT_MS
-      if (reachEndArmed && deliberate) {
-        requestLoadMore()
-      }
-    } else if (remaining > REARM_PX) {
-      reachEndArmed = true
+    const prefetchDistance = Math.min(bodyHeight / 2, MAX_PREFETCH_PX)
+    const deliberate = Date.now() - lastScrollIntentAt <= SCROLL_INTENT_MS
+    if (down && deliberate && !options.failed() && remaining <= prefetchDistance) {
+      requestLoadMore()
     }
   }
 
@@ -130,7 +122,9 @@ export default function useLoadMore(options: {
     nearEnd,
     scrollXOffset,
     showLoadMoreBar,
-    markScrollIntent,
+    onWheel,
+    onTouchStart,
+    onTouchMove,
     onScroll,
     requestLoadMore,
     checkViewportFilled,

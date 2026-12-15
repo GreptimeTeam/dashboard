@@ -5,13 +5,6 @@ export type KeysetOrderDir = 'DESC' | 'ASC'
 /** older = page toward smaller keys under DESC; newer = opposite. */
 export type KeysetPageDirection = 'older' | 'newer'
 
-export type KeysetColumnMeta = {
-  name: string
-  semantic_type?: string
-  /** Sidebar iconType (TAG / TIMESTAMP / FIELD) when schema rows use that shape. */
-  iconType?: string
-}
-
 export function quoteIdent(name: string): string {
   return `"${String(name).replace(/"/g, '""')}"`
 }
@@ -32,11 +25,6 @@ export function toSqlLiteral(value: unknown): string {
     return text
   }
   return `'${text.replace(/'/g, "''")}'`
-}
-
-export function buildKeysetOrderBy(tsColumn: string, direction: KeysetOrderDir = 'DESC'): string {
-  const dir = direction === 'ASC' ? 'ASC' : 'DESC'
-  return `ORDER BY ${quoteIdent(tsColumn)} ${dir}`
 }
 
 function compareTsValue(a: unknown, b: unknown): number {
@@ -111,36 +99,14 @@ export function andWherePredicate(sql: string, predicate: string): string {
   const cut = findSqlTrailingClauseIndex(trimmed)
   const head = trimmed.slice(0, cut).trimEnd()
   const tail = trimmed.slice(cut).trimStart()
-  const tailPart = tail ? ` ${tail}` : ''
-  if (/\bWHERE\b/i.test(topLevelSql(head))) {
-    return `${head} AND ${predicate}${tailPart}`.trim()
+  const tailPart = tail ? `\n${tail}` : ''
+  const where = /\bWHERE\b/i.exec(topLevelSql(head))
+  if (where) {
+    const from = head.slice(0, where.index).trimEnd()
+    const filter = head.slice(where.index + where[0].length).trim()
+    return `${from} WHERE (\n${filter}\n) AND (${predicate})${tailPart}`
   }
-  return `${head} WHERE ${predicate}${tailPart}`.trim()
-}
-
-/**
- * Replace existing top-level ORDER BY … or append before LIMIT.
- * `orderByClause` should include the `ORDER BY` keyword.
- */
-export function replaceOrInsertOrderBy(sql: string, orderByClause: string): string {
-  const trimmed = sql.trim().replace(/;+\s*$/, '')
-  const flat = topLevelSql(trimmed)
-  const orderMatch = /\bORDER\s+BY\b/i.exec(flat)
-  if (orderMatch) {
-    const afterOrderBy = flat.slice(orderMatch.index + orderMatch[0].length)
-    const limitMatch = /\bLIMIT\b/i.exec(afterOrderBy)
-    const end = limitMatch ? orderMatch.index + orderMatch[0].length + limitMatch.index : trimmed.length
-    const before = trimmed.slice(0, orderMatch.index).trimEnd()
-    const after = trimmed.slice(end).trimStart()
-    return `${before} ${orderByClause.trim()}${after ? ` ${after}` : ''}`.trim()
-  }
-  const limitMatch = /\bLIMIT\b/i.exec(flat)
-  if (limitMatch) {
-    const before = trimmed.slice(0, limitMatch.index).trimEnd()
-    const after = trimmed.slice(limitMatch.index)
-    return `${before} ${orderByClause.trim()} ${after}`.trim()
-  }
-  return `${trimmed} ${orderByClause.trim()}`.trim()
+  return `${head}\nWHERE (${predicate})${tailPart}`
 }
 
 export const DEFAULT_SCROLL_PAGE_SIZE = 1000

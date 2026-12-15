@@ -214,7 +214,7 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     const frozen = queryState.frozenUnixRange as FrozenUnixRange | null | undefined
     const older = (queryState.orderBy || 'DESC') === 'DESC'
     const direction: KeysetPageDirection = older ? 'older' : 'newer'
-    const cursorRow = older ? rows.value[rows.value.length - 1] : rows.value[0]
+    const cursorRow = rows.value[rows.value.length - 1]
     const cursor = cursorRow?.[tsName]
     if (cursor === null || cursor === undefined || cursor === '') {
       hasMore.value = false
@@ -244,17 +244,15 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
 
     pageSql = andWherePredicate(pageSql, buildKeysetPredicate(tsName, cursorRow, direction))
 
-    const limit = resolvePageSize()
-    if (limit > 0) {
-      const { updateLimitInSql } = await import('@/views/dashboard/logs/query/until')
-      pageSql = updateLimitInSql(pageSql, limit)
-    }
-
     loadingMore.value = true
     try {
+      const limit = resolvePageSize()
+      if (limit > 0) {
+        const { updateLimitInSql } = await import('@/views/dashboard/logs/query/until')
+        pageSql = updateLimitInSql(pageSql, limit)
+      }
       const { default: editorAPI } = await import('@/api/editor')
-      const database = getExecutionDatabase()
-      const result = await editorAPI.runSQL(pageSql, database)
+      const result = await editorAPI.runSQL(pageSql, queryState.database)
       const records = result?.output?.[0]?.records
       const names: string[] = (records?.schema?.column_schemas ?? []).map((col: { name: string }) => col.name)
       const pageRows: Array<Record<string, unknown>> = (records?.rows ?? []).map((row: unknown[]) => {

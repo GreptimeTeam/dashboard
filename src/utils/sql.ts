@@ -3,6 +3,7 @@ import { formatPromqlQuery, type PromqlFormatResponse } from '@/api/formatter'
 import { Message } from '@arco-design/web-vue'
 import i18n from '@/locale'
 import compactFormattedSql from './sql-format-compact'
+import { maskSqlLiterals } from './sql-top-level'
 
 /** Store offsets for the trimmed statement content so they match the editor document. */
 const pushSqlStatement = (
@@ -13,7 +14,7 @@ const pushSqlStatement = (
 ) => {
   const raw = sql.substring(from, toInclusive + 1)
   const text = raw.trim()
-  if (!text || text === ';') return
+  if (!maskSqlLiterals(text, true).replace(/;$/, '').trim()) return
 
   const lead = raw.length - raw.trimStart().length
   const trail = raw.length - raw.trimEnd().length
@@ -28,49 +29,9 @@ export const parseSqlStatements = (sql: string): { text: string; start: number; 
 
   const statements: { text: string; start: number; end: number }[] = []
   let currentStart = 0
-  let inString = false
-  let stringChar = ''
-  let inSingleLineComment = false
-  let inMultiLineComment = false
-
-  for (let i = 0; i < sql.length; i += 1) {
-    const char = sql[i]
-    const nextChar = i < sql.length - 1 ? sql[i + 1] : ''
-
-    // Handle end of single-line comment at newline
-    if (inSingleLineComment && (char === '\n' || char === '\r')) {
-      inSingleLineComment = false
-    }
-
-    // Check for end of multi-line comment
-    if (inMultiLineComment && char === '*' && nextChar === '/') {
-      inMultiLineComment = false
-      i += 1 // Skip the closing '/'
-    }
-
-    // Check for start of comments
-    if (char === '-' && nextChar === '-') {
-      inSingleLineComment = true
-      i += 1 // Skip the next '-'
-    }
-
-    if (char === '/' && nextChar === '*') {
-      inMultiLineComment = true
-      i += 1 // Skip the '*'
-    }
-
-    // Handle string literals to avoid detecting semicolons inside strings
-    if ((char === "'" || char === '"') && (i === 0 || sql[i - 1] !== '\\')) {
-      if (!inString) {
-        inString = true
-        stringChar = char
-      } else if (char === stringChar) {
-        inString = false
-      }
-    }
-
-    // When we find a semicolon outside a string and outside comments, we've found a statement boundary
-    if (char === ';' && !inString && !inSingleLineComment && !inMultiLineComment) {
+  const masked = maskSqlLiterals(sql)
+  for (let i = 0; i < masked.length; i += 1) {
+    if (masked[i] === ';') {
       pushSqlStatement(statements, sql, currentStart, i)
       currentStart = i + 1
     }

@@ -1,40 +1,22 @@
-import useDataBaseStore from '@/store/modules/database'
-import useTableSchemaStore from '@/store/modules/table-schema'
-import { parseTable } from '@/views/dashboard/logs/query/until'
+import editorAPI from '@/api/editor'
+import type { PagingSchemaColumn } from './table-query-paging'
 
-/** Sidebar time index for the primary table in `sql` (best-effort). */
-export default function lookupTimeIndexForSql(sql: string): string | null {
-  try {
-    const table = parseTable(sql)
-    if (!table) return null
-    const store = useDataBaseStore()
-    const node = store.originTablesTree.find((item) => item.title === table)
-    if (node?.timeIndexName && node.timeIndexName !== '%TIMESTAMP%') {
-      return node.timeIndexName
-    }
-  } catch {
-    // ignore outside Pinia
-  }
-  return null
-}
-
-/**
- * Time index from the cached / fetched table schema when the sidebar has not
- * loaded columns yet. Needed before the first query so `SELECT * FROM t`
- * still gets a page LIMIT + keyset ordering.
- */
-export async function lookupTimeIndexForSqlAsync(sql: string): Promise<string | null> {
-  const sidebar = lookupTimeIndexForSql(sql)
-  if (sidebar) return sidebar
-  try {
-    const table = parseTable(sql)
-    if (!table) return null
-    const columns = await useTableSchemaStore().ensureTableSchema(table)
-    const timestampColumn =
-      columns.find((column) => (column.semantic_type || '').toUpperCase() === 'TIMESTAMP') ||
-      columns.find((column) => /timestamp/i.test(column.data_type || ''))
-    return timestampColumn?.name || null
-  } catch {
-    return null
-  }
+/** The caller supplies a table reference validated by parseTimePagingSelect. */
+export default async function lookupTableQuerySchema(
+  table: string,
+  database: string,
+  signal: AbortSignal
+): Promise<PagingSchemaColumn[]> {
+  const response = await editorAPI.runSQL(`DESC ${table}`, database, { signal, suppressErrorToast: true })
+  const records = response.output[0]?.records
+  const names = records?.schema.column_schemas.map(({ name }) => name) ?? []
+  const column = names.indexOf('Column')
+  const type = names.indexOf('Type')
+  const nullable = names.indexOf('Null')
+  if (column < 0 || type < 0) return []
+  return (records?.rows ?? []).map((row) => ({
+    name: String(row[column]),
+    dataType: String(row[type]),
+    nullable: nullable < 0 || String(row[nullable]).toUpperCase() !== 'NO',
+  }))
 }

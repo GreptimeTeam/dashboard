@@ -1,225 +1,215 @@
-import { parseTable, parseTsColumnFromSql } from '@/views/dashboard/logs/query/until'
-import {
-  andWherePredicate,
-  buildKeysetOrderBy,
-  buildKeysetPredicate,
-  DEFAULT_SCROLL_PAGE_SIZE,
-  replaceOrInsertOrderBy,
-  type KeysetColumnMeta,
-  type KeysetOrderDir,
-  type KeysetPageDirection,
-} from '@/utils/time-keyset'
-import { maskSqlLiterals, topLevelSql } from '@/utils/sql-top-level'
+import { andWherePredicate, DEFAULT_SCROLL_PAGE_SIZE, type KeysetOrderDir } from './time-keyset'
+import { maskSqlLiterals, topLevelSql } from './sql-top-level'
 
-const IDENT = String.raw`(?:"(?:[^"]|"")*"|[A-Za-z_][\w$]*)`
-const ORDER_COLUMN_RE = new RegExp(String.raw`^(?:${IDENT}\s*\.\s*)*(${IDENT})$`)
-const TOP_LEVEL_LIMIT_RE = /\bLIMIT\s+\d+\b/i
-const TOP_LEVEL_LIMIT_VALUE_RE = /\bLIMIT\s+(\d+)\b/i
+const IDENT = '(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|[A-Za-z_][\\w$]*)'
+const REF = String.raw`(?:${IDENT}\s*\.\s*)*${IDENT}`
+const REFERENCE = new RegExp(String.raw`^${REF}$`)
+const SOURCE = new RegExp(String.raw`^((?:${IDENT}\s*\.\s*){0,2}${IDENT})(?:\s+(?:AS\s+)?${IDENT})?$`, 'i')
+const ORDER = new RegExp(String.raw`^(${REF})(?:\s+(ASC|DESC))?(?:\s+NULLS\s+(FIRST|LAST))?$`, 'i')
+const NOW = /(?<![\p{L}\p{N}_$@#.])NOW\s*\(\s*\)/giu
+const UNSUPPORTED_FILTER =
+  /\b(?:SELECT|WITH|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIME|LOCALTIMESTAMP|SYSDATE)\b|\b(?:NOW|RANDOM|RAND|UUID|TODAY)\s*\(|[;$]/i
+const ORDER_TYPES =
+  /^(?:Timestamp(?:Second|Millisecond|Microsecond|Nanosecond)|Timestamp(?:\([0369]\))?|U?Int(?:8|16|32|64)|String|Varchar|Text|Boolean)$/i
 
-const unquoteIdentifier = (identifier: string) =>
-  identifier.startsWith('"') ? identifier.slice(1, -1).replace(/""/g, '"') : identifier
+type OrderColumn = { name: string; sql: string; direction: KeysetOrderDir; nullsFirst: boolean }
+type CursorColumn = OrderColumn & { dataType: string; nullable: boolean }
+export type PagingSchemaColumn = { name: string; dataType: string; nullable: boolean }
 
-const findTopLevelLimit = (sql: string) => TOP_LEVEL_LIMIT_RE.exec(topLevelSql(sql))
-
-function stripTopLevelLimit(sql: string): string {
-  const flat = topLevelSql(sql)
-  const match = TOP_LEVEL_LIMIT_RE.exec(flat)
-  if (!match) return sql.trim()
-  return `${sql.slice(0, match.index)}${sql.slice(match.index + match[0].length)}`.trim()
+type TimeSelect = {
+  table: string
+  beforeOrder: string
+  fromIndex: number
+  orderSql: string
+  ordering: OrderColumn[]
+  needsClock: boolean
 }
 
-function setTopLevelLimit(sql: string, limit: number): string {
-  const flat = topLevelSql(sql)
-  const match = TOP_LEVEL_LIMIT_RE.exec(flat)
-  if (match) {
-    return `${sql.slice(0, match.index)}LIMIT ${limit}${sql.slice(match.index + match[0].length)}`.trim()
-  }
-  return `${sql.trim()} LIMIT ${limit}`
-}
-
-/** User-authored LIMIT, or null when absent (do not default here). */
-export function parseUserLimit(sql: string): number | null {
-  const flat = topLevelSql(sql)
-  const match = TOP_LEVEL_LIMIT_VALUE_RE.exec(flat)
-  if (!match) return null
-  if (/^\s*,/.test(flat.slice(match.index + match[0].length))) return null
-  const n = Number(match[1])
-  return n > 0 ? n : null
-}
-
-export type ScrollPagingMeta = {
-  scrollPaging: true
-  baseSql: string
-  tsColumnName: string
-  orderBy: KeysetOrderDir
+export type TimePagingPlan = {
+  beforeOrder: string
+  countSql: string
+  orderSql: string
+  ordering: CursorColumn[]
   pageSize: number
-  hasMore: boolean
-  loadingMore?: boolean
 }
 
-type OrderByInfo = { present: boolean; column: string | null; direction: KeysetOrderDir }
+function columnName(ref: string): string {
+  const tokens = ref.match(new RegExp(IDENT, 'g')) || []
+  const name = tokens[tokens.length - 1]
+  if (name.startsWith('"')) return name.slice(1, -1).replace(/""/g, '"')
+  if (name.startsWith('`')) return name.slice(1, -1).replace(/``/g, '`')
+  return name.toLowerCase()
+}
 
-function extractOrderByInfo(sql: string): OrderByInfo {
+function nowCalls(sql: string) {
+  const uncommented = maskSqlLiterals(sql, true)
+  return [...maskSqlLiterals(sql).matchAll(NOW)].filter(
+    ({ index, 0: call }) =>
+      !uncommented.slice(0, index).trimEnd().endsWith('.') &&
+      /^NOW\s*\(\s*\)$/i.test(uncommented.slice(index, index! + call.length))
+  )
+}
+
+function splitList(sql: string): string[] {
+  const commas = Array.from(topLevelSql(sql).matchAll(/,/g), (match) => match.index!)
+  return [-1, ...commas].map((start, index) => sql.slice(start + 1, commas[index]).trim())
+}
+
+export function isUnboundedSelect(sql: string): boolean {
+  const flat = topLevelSql(sql).trimStart()
+  return /^(?:SELECT|WITH)\b/i.test(flat) && !/\b(?:LIMIT|FETCH)\b/i.test(flat)
+}
+
+/** Recognize only simple projections and direct column ordering before rewriting SQL. */
+export function parseTimePagingSelect(statement: string): TimeSelect | null {
+  const sql = statement.trim().replace(/;$/, '').trimEnd()
   const flat = topLevelSql(sql)
-  const orderMatch = /\bORDER\s+BY\b/i.exec(flat)
-  if (!orderMatch) {
-    return { present: false, column: null, direction: 'DESC' }
-  }
-
-  const start = orderMatch.index + orderMatch[0].length
-  let end = flat.length
-  const comma = flat.indexOf(',', start)
-  if (comma >= 0) end = Math.min(end, comma)
-  const tailClause = /\b(?:LIMIT|OFFSET)\b/i.exec(flat.slice(start))
-  if (tailClause) end = Math.min(end, start + tailClause.index)
-
-  const flatSegment = flat.slice(start, end)
-  const directionMatch = /\b(ASC|DESC)\b/i.exec(flatSegment)
-  const nullsMatch = /\bNULLS\b/i.exec(flatSegment)
-  const columnEnd = Math.min(directionMatch?.index ?? flatSegment.length, nullsMatch?.index ?? flatSegment.length)
-  const columnText = sql.slice(start, start + columnEnd).trim()
-  const columnMatch = ORDER_COLUMN_RE.exec(columnText)
-  const direction = directionMatch ? (directionMatch[1].toUpperCase() as KeysetOrderDir) : 'ASC'
-
-  return {
-    present: true,
-    column: columnMatch ? unquoteIdentifier(columnMatch[1]) : null,
-    direction,
-  }
-}
-
-export function resolveTsColumnName(
-  sql: string,
-  columns?: KeysetColumnMeta[],
-  preferred?: string | null
-): string | null {
-  if (preferred) return preferred
-  // ORDER BY alone is not proof the column is a timestamp; only time bounds qualify here.
-  const fromSql = parseTsColumnFromSql(sql, { includeOrderBy: false })
-  if (fromSql) return fromSql
-  if (columns?.length) {
-    const tags = columns.filter((col) => (col.semantic_type || col.iconType || '').toUpperCase() === 'TIMESTAMP')
-    if (tags[0]?.name) return tags[0].name
-    const byType = columns.find((col) => /timestamp/i.test(String((col as { data_type?: string }).data_type || '')))
-    if (byType?.name) return byType.name
-  }
-  return null
-}
-
-/**
- * Only plain row-returning selects can be keyset-paged on a time column.
- * Aggregates / grouping / joins / set operations / subqueries / DML must run as-is.
- */
-export function isScrollPagingCandidate(sql: string): boolean {
-  const statement = maskSqlLiterals(sql).trimStart()
-  if (!/^SELECT\b/i.test(statement)) return false
-
-  const flat = topLevelSql(sql)
-  if (/\b(?:DISTINCT|GROUP\s+BY|HAVING|UNION|OVER|JOIN|INTO|FOR\s+UPDATE)\b/i.test(flat)) return false
-  if (/\bFROM\s*\(/i.test(flat)) return false
-  if (/\bOFFSET\b/i.test(flat)) return false
-  if (/\bLIMIT\s+\d+\s*,/i.test(flat)) return false
+  if (!isUnboundedSelect(sql) || !/^\s*SELECT\b/i.test(flat)) return null
   if (
-    /\b(?:count|sum|avg|min|max|stddev|stddev_pop|stddev_samp|variance|var_pop|var_samp|approx_distinct|approx_percentile_cont|percentile_cont|percentile_disc|median|array_agg|string_agg|first_value|last_value|lag|lead|rank|dense_rank|row_number|ntile)\s*\(/i.test(
+    /[;$]|\b(?:OFFSET|GROUP\s+BY|HAVING|UNION|INTERSECT|EXCEPT|JOIN|INTO|QUALIFY|WINDOW|FOR\s+UPDATE|FOR\s+SHARE)\b/i.test(
       flat
     )
-  ) {
-    return false
-  }
+  )
+    return null
 
-  const fromMatch = /\bFROM\b/i.exec(flat)
-  if (!fromMatch) return false
-  const afterFrom = flat.slice(fromMatch.index + fromMatch[0].length)
-  const clause = /\b(?:WHERE|ORDER\s+BY|LIMIT|GROUP\s+BY|HAVING)\b/i.exec(afterFrom)
-  const fromClause = clause ? afterFrom.slice(0, clause.index) : afterFrom
-  return !fromClause.includes(',')
+  const from = /\bFROM\b/i.exec(flat)
+  const where = /\bWHERE\b/i.exec(flat)
+  const order = /\bORDER\s+BY\b/i.exec(flat)
+  if (
+    !from ||
+    !order ||
+    from.index >= order.index ||
+    (where && (where.index <= from.index || where.index >= order.index))
+  )
+    return null
+
+  const uncommented = maskSqlLiterals(sql, true)
+  const source = SOURCE.exec(uncommented.slice(from.index + from[0].length, where?.index ?? order.index).trim())
+  if (!source) return null
+  // DESC is sent separately. Only use the fully validated table reference there.
+  const table = source[1]
+  const fields = uncommented.slice(/^\s*SELECT\b/i.exec(flat)![0].length, from.index).trim()
+  const projection = fields === '*' ? null : splitList(fields)
+  if (projection && projection.some((field) => !REFERENCE.test(field))) return null
+
+  const orderStart = order.index + order[0].length
+  const orderMatches = splitList(uncommented.slice(orderStart)).map((field) => ORDER.exec(field))
+  if (orderMatches.some((match) => !match)) return null
+  const ordering = orderMatches.map((match) => {
+    const [, ref, sort, nulls] = match!
+    const direction: KeysetOrderDir = sort?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'
+    return {
+      name: columnName(ref),
+      sql: ref,
+      direction,
+      nullsFirst: nulls ? nulls.toUpperCase() === 'FIRST' : direction === 'DESC',
+    }
+  })
+  const projectedNames = projection?.map(columnName)
+  if (projectedNames && ordering.some(({ name }) => projectedNames.filter((field) => field === name).length !== 1))
+    return null
+
+  const beforeOrder = sql.slice(0, order.index).trimEnd()
+  const filter = where ? sql.slice(where.index + where[0].length, order.index) : ''
+  const timeCalls = nowCalls(filter)
+  const masked = maskSqlLiterals(filter).split('')
+  timeCalls.forEach(({ index, 0: call }) => masked.fill(' ', index, index! + call.length))
+  if (UNSUPPORTED_FILTER.test(masked.join(''))) return null
+  return {
+    table,
+    beforeOrder,
+    fromIndex: from.index,
+    orderSql: sql.slice(order.index),
+    ordering,
+    needsClock: timeCalls.length > 0,
+  }
 }
 
-/**
- * Shape freeform SQL for the first scroll page: time-only ORDER BY + page LIMIT.
- * Returns null when time keyset is not viable (caller should run SQL as-is).
- */
 export function shapeScrollPagingSql(
-  userSql: string,
-  options: {
-    pageSize?: number
-    columns?: KeysetColumnMeta[]
-    tsColumnName?: string | null
-    /** Optional sidebar / catalog fallback when SQL has no parseable ts. */
-    fallbackTsColumnName?: string | null
-  } = {}
-): { execSql: string; meta: Omit<ScrollPagingMeta, 'hasMore' | 'loadingMore'> } | null {
-  const cleaned = userSql.trim().replace(/;+\s*$/, '')
-  if (!isScrollPagingCandidate(cleaned)) return null
+  select: TimeSelect,
+  schema: PagingSchemaColumn[],
+  clock?: string,
+  pageSize = DEFAULT_SCROLL_PAGE_SIZE
+): { execSql: string; plan: TimePagingPlan } | null {
+  const columns = new Map(schema.map((column) => [column.name, column]))
+  const lead = columns.get(select.ordering[0].name)
+  if (!lead || !/^timestamp/i.test(lead.dataType) || (select.needsClock && !/^-?\d+$/.test(clock ?? ''))) return null
 
-  const userLimit = parseUserLimit(cleaned)
-  // Strip LIMIT from the stored base; page size comes from options, else user LIMIT, else default.
-  const baseSql = stripTopLevelLimit(cleaned)
-  const orderInfo = extractOrderByInfo(cleaned)
-  let tsColumnName =
-    resolveTsColumnName(baseSql, options.columns, options.tsColumnName) || options.fallbackTsColumnName || null
-  // Without schema metadata, a simple ORDER BY column is the best available
-  // keyset column: paging still follows the user's sort direction.
-  if (!tsColumnName && orderInfo.present && orderInfo.column) {
-    tsColumnName = orderInfo.column
+  const ordering: CursorColumn[] = []
+  for (const column of select.ordering) {
+    const metadata = columns.get(column.name)
+    if (!metadata || !ORDER_TYPES.test(metadata.dataType)) return null
+    ordering.push({ ...column, dataType: metadata.dataType, nullable: metadata.nullable })
   }
-  if (!tsColumnName) {
-    return null
-  }
-  if (orderInfo.present) {
-    if (!orderInfo.column || orderInfo.column.toLowerCase() !== tsColumnName.toLowerCase()) {
-      return null
+  let beforeOrder = select.beforeOrder
+  if (select.needsClock) {
+    const matches = nowCalls(beforeOrder)
+    for (const match of matches.reverse()) {
+      const start = match.index!
+      // NOW returns a timestamp. Keep that type for comparison and interval arithmetic.
+      beforeOrder = `${beforeOrder.slice(0, start)}CAST(${clock} AS TIMESTAMP(9))${beforeOrder.slice(
+        start + match[0].length
+      )}`
     }
   }
-  const orderBy = orderInfo.present ? orderInfo.direction : 'DESC'
-
-  const { pageSize: optionPageSize } = options
-  let pageSize = DEFAULT_SCROLL_PAGE_SIZE
-  if (optionPageSize && optionPageSize > 0) {
-    pageSize = optionPageSize
-  } else if (userLimit && userLimit > 0) {
-    pageSize = userLimit
-  }
-  let execSql = replaceOrInsertOrderBy(baseSql, buildKeysetOrderBy(tsColumnName, orderBy))
-  execSql = setTopLevelLimit(execSql, pageSize)
   return {
-    execSql,
-    meta: {
-      scrollPaging: true,
-      baseSql,
-      tsColumnName,
-      orderBy,
+    execSql: `${beforeOrder}\n${select.orderSql}\nLIMIT ${pageSize + 1}`,
+    plan: {
+      beforeOrder,
+      countSql: `SELECT COUNT(*) ${beforeOrder.slice(select.fromIndex)}`,
+      orderSql: select.orderSql,
+      ordering,
       pageSize,
     },
   }
 }
 
-/** Build the next-page SQL from stored base + cursor row (time-only exclusive keyset). */
-export function buildScrollPagingLoadMoreSql(
-  meta: Pick<ScrollPagingMeta, 'baseSql' | 'tsColumnName' | 'orderBy' | 'pageSize'>,
-  cursorRow: Record<string, unknown>
-): string {
-  const pageDirection: KeysetPageDirection = meta.orderBy === 'ASC' ? 'newer' : 'older'
-  // Clause order must stay: SELECT … WHERE … ORDER BY … LIMIT …
-  // (never append WHERE after ORDER BY — breaks when baseSql has newlines).
-  const base = stripTopLevelLimit(meta.baseSql)
-  let sql = andWherePredicate(base, buildKeysetPredicate(meta.tsColumnName, cursorRow, pageDirection))
-  sql = replaceOrInsertOrderBy(sql, buildKeysetOrderBy(meta.tsColumnName, meta.orderBy))
-  return setTopLevelLimit(sql, meta.pageSize)
+export function cursorIndexes(plan: TimePagingPlan, names: string[]): number[] {
+  return plan.ordering.map(({ name }) => names.indexOf(name))
 }
 
-/**
- * Exact total for the same filters as `baseSql` (strip ORDER BY / LIMIT).
- * Subquery form keeps freeform SELECT / JOIN / WHERE intact.
- */
-export function buildCountSqlFromSelect(sql: string): string {
-  const cleaned = sql.trim().replace(/;+\s*$/, '')
-  let base = cleaned
-  const orderMatch = /\bORDER\s+BY\b/i.exec(topLevelSql(base))
-  if (orderMatch) base = base.slice(0, orderMatch.index).trimEnd()
-  const limitMatch = findTopLevelLimit(base)
-  if (limitMatch) base = base.slice(0, limitMatch.index).trimEnd()
-  return `SELECT COUNT(*) FROM (${base}) AS _tq_cnt`
+export function sameCursor(left: unknown[], right: unknown[], indexes: number[]): boolean {
+  return indexes.every((index) => left[index] === right[index])
 }
 
-export { parseTable, DEFAULT_SCROLL_PAGE_SIZE }
+const TIMESTAMP_PRECISIONS: Record<string, number> = { second: 0, millisecond: 3, microsecond: 6, nanosecond: 9 }
+
+function cursorLiteral(dataType: string, value: unknown): string {
+  const type = dataType.toLowerCase()
+  if (/^(string|varchar|text)$/.test(type) && typeof value === 'string') {
+    return `'${value.replace(/'/g, "''")}'`
+  }
+  if (type === 'boolean' && typeof value === 'boolean') return String(value)
+  const integer = typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value))
+  if (integer && /^-?\d+$/.test(String(value))) {
+    if (type.startsWith('timestamp')) {
+      const precision = TIMESTAMP_PRECISIONS[type.slice('timestamp'.length)] ?? Number(/\((\d)\)/.exec(type)?.[1] ?? 3)
+      return `CAST(${value} AS TIMESTAMP(${precision}))`
+    }
+    return String(value)
+  }
+  throw new Error(`Unsupported ${dataType} cursor value`)
+}
+
+export function buildScrollPagingLoadMoreSql(plan: TimePagingPlan, cursor: unknown[], indexes: number[]) {
+  const prefix: string[] = []
+  const after: string[] = []
+  plan.ordering.forEach(({ sql, direction, dataType, nullsFirst, nullable }, position) => {
+    const value = cursor[indexes[position]]
+    if (value === null) {
+      if (nullsFirst) after.push([...prefix, `${sql} IS NOT NULL`].join(' AND '))
+      prefix.push(`${sql} IS NULL`)
+      return
+    }
+    const literal = cursorLiteral(dataType, value)
+    const comparison = `${sql} ${direction === 'DESC' ? '<' : '>'} ${literal}`
+    after.push([...prefix, nullsFirst || !nullable ? comparison : `(${comparison} OR ${sql} IS NULL)`].join(' AND '))
+    prefix.push(`${sql} = ${literal}`)
+  })
+
+  const query = (predicate: string) => andWherePredicate(`${plan.beforeOrder}\n${plan.orderSql}`, predicate)
+  return {
+    next: `${query(after.map((term) => `(${term})`).join(' OR ') || 'FALSE')}\nLIMIT ${plan.pageSize + 1}`,
+    boundary: query(prefix.join(' AND ')),
+  }
+}

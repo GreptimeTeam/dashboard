@@ -1,10 +1,15 @@
 <template lang="pug">
 .query-result-table-container(ref="tableContainer" :id="containerId")
   DataGrid(
-    v-bind="gridAttrs"
-    :pagination="useClientPagination"
-    :has-more="scrollPaging && hasMore"
+    v-bind="$attrs"
+    :data="data"
+    :columns="columns"
+    :displayed-columns="visibleFields"
+    :ts-column="tsColumn"
+    :pagination="false"
+    :has-more="hasMore"
     :loading-more="loadingMore"
+    :load-more-failed="loadMoreFailed"
     :active-row-key="detailVisible ? selectedRowKey : null"
     :ts-cell-detail="true"
     :enable-cell-copy="true"
@@ -22,14 +27,14 @@
     :popup-container="popupContainerSelector"
     :selected-row-key="selectedRowKey"
     :curr-row="selectedRecord"
-    :rows="fullRows"
+    :rows="data"
     :columns="columns"
     @update:selected-row-key="selectedRowKey = $event"
   )
 </template>
 
 <script lang="ts" setup>
-  import { computed, ref, useAttrs } from 'vue'
+  import { computed, ref } from 'vue'
   import type { ColumnType, TSColumn } from '@/types/query'
   import LogDetail from '@/views/dashboard/logs/query/LogDetail.vue'
   import DataGrid from '@/components/data-grid/DataGrid.vue'
@@ -41,15 +46,18 @@
   const props = withDefaults(
     defineProps<{
       resultKey: string | number
-      /** Explicit Table Query server scroll paging (mutually exclusive with client pager). */
-      scrollPaging?: boolean
+      data: Record<string, unknown>[]
+      columns: ColumnType[]
+      displayedColumns?: string[] | null
+      tsColumn?: TSColumn | null
       hasMore?: boolean
       loadingMore?: boolean
+      loadMoreFailed?: boolean
     }>(),
     {
-      scrollPaging: false,
       hasMore: false,
       loadingMore: false,
+      loadMoreFailed: false,
     }
   )
 
@@ -58,24 +66,16 @@
     (e: 'columnOrderChange', fields: string[]): void
   }>()
 
-  const attrs = useAttrs()
-
-  const useClientPagination = computed(() => !props.scrollPaging)
-
-  const tsColumn = computed(() => (attrs.tsColumn || attrs['ts-column'] || null) as TSColumn | null)
+  const visibleFields = computed<string[] | null>((previous) => {
+    const fields = props.displayedColumns ?? null
+    if (previous && fields?.length === previous.length && fields.every((field, index) => field === previous[index])) {
+      return previous
+    }
+    return fields
+  })
 
   /** Freeze timestamp on the left; also keeps it out of drag reorder. */
-  const pinnedColumnFields = computed(() => (tsColumn.value?.name ? [tsColumn.value.name] : []))
-
-  const gridAttrs = computed(() => {
-    const next = { ...attrs } as Record<string, unknown>
-    // Avoid forwarding paging props twice via v-bind.
-    delete next.scrollPaging
-    delete next.hasMore
-    delete next.loadingMore
-    delete next.resultKey
-    return next
-  })
+  const pinnedColumnFields = computed(() => (props.tsColumn?.name ? [props.tsColumn.name] : []))
 
   const detailVisible = ref(false)
   const selectedRowKey = ref<number | null>(null)
@@ -83,12 +83,9 @@
   const containerId = computed(() => `query-result-table-${props.resultKey}`)
   const popupContainerSelector = computed(() => `#${containerId.value}`)
 
-  const columns = computed(() => (attrs.columns as ColumnType[]) ?? [])
-  const fullRows = computed(() => (attrs.data as Record<string, unknown>[]) ?? [])
-
   const selectedRecord = computed(() => {
     if (selectedRowKey.value === null) return null
-    return fullRows.value[selectedRowKey.value] ?? null
+    return props.data[selectedRowKey.value] ?? null
   })
 
   const handleTsClick = (record: Record<string, unknown>, rowIndex: number) => {

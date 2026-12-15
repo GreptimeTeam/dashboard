@@ -130,6 +130,7 @@
     "useUrlQueryRun": true,
     "createUrlQueryRunGate": true,
     "useTableQueryLoadMore": true,
-    "useTableQueryTotalCount": true
+    "cancelTableQueryRequests": true,
+    "fetchTableQueryTotal": true
   }
 }

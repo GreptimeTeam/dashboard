@@ -13,6 +13,14 @@ describe('parseSqlStatements offsets', () => {
     expect(sql.slice(statements[1].start, statements[1].end + 1)).toBe('SELECT 2;')
   })
 
+  it('keeps comment markers and delimiters inside SQL strings', () => {
+    const sql = "SELECT 'a--b;/*c*/'; /* nested /* ; */ comment */ SELECT $$x;y$$; -- trailing"
+    expect(parseSqlStatements(sql).map(({ text }) => text)).toEqual([
+      "SELECT 'a--b;/*c*/';",
+      '/* nested /* ; */ comment */ SELECT $$x;y$$;',
+    ])
+  })
+
   it('keeps absolute offsets against the full editor document', () => {
     const sql = 'SELECT a;\nSELECT b'
     const statements = parseSqlStatements(sql)

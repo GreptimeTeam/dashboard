@@ -5,6 +5,9 @@
   :class="{ 'data-grid--wrap': wrapLine, 'data-grid--paged': paginationEnabled, 'data-grid--auto-height': !fillHeight, 'data-grid--cell-copy': enableCellCopy }"
   :style="cellTypographyStyle"
   @keydown="onGridKeydown"
+  @wheel.capture.passive="loadMore.onWheel"
+  @touchstart.capture.passive="loadMore.onTouchStart"
+  @touchmove.capture.passive="loadMore.onTouchMove"
 )
   .dg-grid-host(ref="gridHostEl")
     component(
@@ -46,9 +49,10 @@
         a-empty.dg-empty(description="No data")
           template(#image)
             img.dg-empty-icon(alt="" :src="tableEmptyIcon")
-    .dg-load-more(
+    button.dg-load-more(
       v-if="loadMore.showLoadMoreBar.value"
-      role="button"
+      type="button"
+      :disabled="loadingMore"
       :class="{ 'is-loading': loadingMore }"
       :style="{ bottom: `${loadMore.scrollXOffset.value}px` }"
       :aria-busy="loadingMore ? 'true' : 'false'"
@@ -58,7 +62,7 @@
       svg.dg-load-more__icon(v-else)
         use(href="#down")
       span.dg-load-more__text
-        | {{ loadingMore ? t('drilldown.logs.loadingMore') : t('logsQuery.loadMoreHint') }}
+        | {{ loadingMore ? t('drilldown.logs.loadingMore') : t(loadMoreFailed ? 'logsQuery.retryLoadMore' : 'logsQuery.loadMoreHint') }}
   DataGridPager(
     v-if="paginationEnabled && paginationPlacement === 'bottom'"
     :total="pagination.totalRows.value"
@@ -198,6 +202,7 @@
       hasMore?: boolean
       /** A load-more request is in flight. */
       loadingMore?: boolean
+      loadMoreFailed?: boolean
       /** Disable row virtualization (small previews render every row). */
       virtual?: boolean | 'auto'
       virtualThreshold?: number
@@ -246,6 +251,7 @@
       filterMenuKind: 'sql-builder',
       hasMore: false,
       loadingMore: false,
+      loadMoreFailed: false,
       virtual: 'auto',
       virtualThreshold: 50,
       leftoverStrategy: 'last-column',
@@ -570,7 +576,7 @@
         fieldsInput.value.tsColumn,
         fieldsInput.value.linkColumn,
       ] as const,
-    () => {
+    ([, hasMore, paginated], previous) => {
       const tsFormatted = props.tsToggle ? tsViewStr.value : false
       const source = pageSourceData.value
       const buildAll = () =>
@@ -581,7 +587,8 @@
           textOf: (value, column) => formatTsDisplay(value, column, tsFormatted),
         })
 
-      if (!props.hasMore || paginationEnabled.value) {
+      // The final page has already cleared hasMore by the time its rows reach the grid.
+      if (paginated || (!hasMore && !previous?.[1])) {
         displayData.value = buildAll()
         displayDataCacheLen.value = source.length
         displayDataSource = source
@@ -855,12 +862,10 @@
         userWidths.value,
         props.fitContainer,
         hostWidth.value,
-        props.hasMore,
       ] as const,
     () => {
       const len = displayData.value.length
       if (
-        props.hasMore &&
         displayDataAppended &&
         widthEstimateRowCount > 0 &&
         len > widthEstimateRowCount &&
@@ -1307,6 +1312,7 @@
     rowHeight: () => rowHeight.value,
     hasMore: () => props.hasMore && !paginationEnabled.value,
     loadingMore: () => props.loadingMore,
+    failed: () => props.loadMoreFailed,
     wrapLine: () => props.wrapLine,
     data: () => props.data,
     request: () => emit('reachEnd'),
@@ -1318,8 +1324,6 @@
 
   onMounted(() => {
     loadMore.checkViewportFilled()
-    rootEl.value?.addEventListener('wheel', loadMore.markScrollIntent, { passive: true })
-    rootEl.value?.addEventListener('touchmove', loadMore.markScrollIntent, { passive: true })
   })
 
   // ── User column resize ──────────────────────────────────────────────────────
@@ -1356,8 +1360,6 @@
   }
 
   onBeforeUnmount(() => {
-    rootEl.value?.removeEventListener('wheel', loadMore.markScrollIntent)
-    rootEl.value?.removeEventListener('touchmove', loadMore.markScrollIntent)
     if (resizeCommitTimer) {
       clearTimeout(resizeCommitTimer)
       resizeCommitTimer = null
@@ -1613,7 +1615,13 @@
       font-size: var(--gpt-font-base, 12px);
       color: var(--gpt-link-color, #702fed);
       background: var(--gpt-bg-panel, #fff);
+      border: 0;
       border-top: 1px solid var(--gpt-border-subtle, rgba(71, 52, 96, 0.05));
+
+      &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+      }
       cursor: pointer;
       user-select: none;
 

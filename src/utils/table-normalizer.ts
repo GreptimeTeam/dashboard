@@ -9,6 +9,9 @@ export interface NormalizedTableModel {
   tsColumn: ColumnType | null
 }
 
+// Pages share the result schema. Reusing its columns avoids reloading the grid on append.
+const normalizedColumns = new WeakMap<SchemaType[], Omit<NormalizedTableModel, 'rows'>>()
+
 function columnNameToDataIndex(columnName: string) {
   return columnName.replace(/\./gi, '-')
 }
@@ -22,17 +25,9 @@ function pickTsColumn(columns: ColumnType[]): ColumnType | null {
   return tsIndexColumns.length ? tsIndexColumns[0] : tsColumns[0] ?? null
 }
 
-export function normalizeRecordsToTableModel(records?: RecordsType): NormalizedTableModel {
-  const columnSchemas = records?.schema?.column_schemas || []
-  if (!columnSchemas.length) {
-    return {
-      columns: [],
-      rows: [],
-      displayedColumns: [],
-      tsColumn: null,
-    }
-  }
-
+function normalizeColumns(columnSchemas: SchemaType[]): Omit<NormalizedTableModel, 'rows'> {
+  const cached = normalizedColumns.get(columnSchemas)
+  if (cached) return cached
   const timeColumnNames = columnSchemas
     .filter((column: SchemaType) => dateTypes.includes(column.data_type))
     .map((column: SchemaType) => column.name)
@@ -47,6 +42,17 @@ export function normalizeRecordsToTableModel(records?: RecordsType): NormalizedT
       } as ColumnType
     })
     .sort((a, b) => +timeColumnNames.includes(b.title || b.name) - +timeColumnNames.includes(a.title || a.name))
+
+  const model = { columns, displayedColumns: columns.map(({ name }) => name), tsColumn: pickTsColumn(columns) }
+  normalizedColumns.set(columnSchemas, model)
+  return model
+}
+
+export function normalizeRecordsToTableModel(records?: RecordsType): NormalizedTableModel {
+  const columnSchemas = records?.schema?.column_schemas
+  if (!columnSchemas?.length) {
+    return { columns: [], rows: [], displayedColumns: [], tsColumn: null }
+  }
 
   const rows = (records?.rows || []).map((row: any[]) => {
     const tempRow: Record<string, unknown> = {}
@@ -67,13 +73,5 @@ export function normalizeRecordsToTableModel(records?: RecordsType): NormalizedT
     return tempRow
   })
 
-  const displayedColumns = columns.map((column) => column.name)
-  const tsColumn = pickTsColumn(columns)
-
-  return {
-    columns,
-    rows,
-    displayedColumns,
-    tsColumn,
-  }
+  return { ...normalizeColumns(columnSchemas), rows }
 }

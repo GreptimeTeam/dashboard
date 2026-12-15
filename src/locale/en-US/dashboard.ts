@@ -50,6 +50,7 @@ export default {
   'dashboard.results': 'Results: ',
   'dashboard.rowCount': 'Row count',
   'dashboard.matchingRows': 'rows',
+  'dashboard.loadedRows': '{count} rows loaded',
   'dashboard.runAll': 'Run All',
   'dashboard.runLine': 'Run Line',
   'dashboard.runLines': 'Run Lines',

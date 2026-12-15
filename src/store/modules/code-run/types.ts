@@ -1,3 +1,5 @@
+import type { TimePagingPlan } from '@/utils/table-query-paging'
+
 export interface SchemaType {
   name: string
   data_type: string
@@ -31,21 +33,19 @@ export interface StatementSourceRange {
   end: number
 }
 
-/** Server-side scroll paging meta for Table Query (time-only keyset). */
-export interface ResultScrollPaging {
-  scrollPaging: true
-  /** User SQL without page LIMIT (editor / refresh source). */
-  baseSql: string
-  tsColumnName: string
-  orderBy: 'DESC' | 'ASC'
-  pageSize: number
-  hasMore: boolean
-  loadingMore?: boolean
-  /** Exact COUNT(*) for the same filters as baseSql; null while unknown / failed. */
-  totalRowCount?: number | null
-  /** True while the companion COUNT(*) request is in flight. */
-  countingTotal?: boolean
-}
+export type ResultScrollPaging =
+  | { mode: 'client'; visibleRows: number; hasMore: boolean }
+  | {
+      mode: 'time'
+      plan: TimePagingPlan
+      indexes: number[]
+      hasMore: boolean
+      splitBoundary: boolean
+      /** Undefined while counting, null if the total could not be read. */
+      totalRows?: bigint | null
+      loadingMore?: boolean
+      failed?: boolean
+    }
 
 export interface ResultType {
   records: RecordsType
@@ -62,6 +62,8 @@ export interface ResultType {
   statementIndex?: number
   /** Editor offsets for the statement that produced this result. */
   sourceRange?: StatementSourceRange
+  database?: string
+  timezone?: string
   /** Table Query scroll continuation (explicit; not inferred from LIMIT). */
   paging?: ResultScrollPaging
 }

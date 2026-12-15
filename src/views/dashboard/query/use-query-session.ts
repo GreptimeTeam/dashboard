@@ -2,7 +2,7 @@ import { onScopeDispose, type InjectionKey, type Ref } from 'vue'
 import type { ResultType } from '@/store/modules/code-run/types'
 import type { Log } from '@/types/log'
 import useQueryCode from '@/hooks/query-code'
-import fetchTableQueryTotalCount from '@/hooks/use-table-query-total-count'
+import { cancelTableQueryRequests, fetchTableQueryTotal } from '@/hooks/use-table-query-load-more'
 
 export type RevealResultInEditor = (result: ResultType) => boolean
 
@@ -75,18 +75,11 @@ export function provideQuerySession(): QuerySessionState {
     }
   }
 
-  const startTotalCountIfNeeded = (result: ResultType) => {
-    if (!result.paging?.scrollPaging || !result.paging.countingTotal) return
-    fetchTableQueryTotalCount(result).catch(() => undefined)
-  }
-
   const appendResults = (newResults: ResultType[]) => {
-    if (!newResults?.length) return
-    const start = results.value.length
+    const first = results.value.length
     results.value.push(...newResults)
-    // Count after push so we mutate the reactive proxy (raw object writes would not paint).
-    for (let i = start; i < results.value.length; i += 1) {
-      startTotalCountIfNeeded(results.value[i])
+    for (let i = first; i < results.value.length; i += 1) {
+      void fetchTableQueryTotal(results.value[i])
     }
   }
 
@@ -97,6 +90,7 @@ export function provideQuerySession(): QuerySessionState {
   const clearAll = () => {
     explainAbortControllers.forEach((controller) => controller.abort())
     explainAbortControllers.clear()
+    results.value.forEach(cancelTableQueryRequests)
     results.value = []
     explainResults.value = []
     queryLogs.value = []
@@ -106,7 +100,9 @@ export function provideQuerySession(): QuerySessionState {
   }
 
   const removeResult = (payload: { key: number | string; type: string }) => {
-    results.value = results.value.filter((item) => item.key !== payload.key || item.type !== payload.type)
+    const result = results.value.find((item) => item.key === payload.key && item.type === payload.type)
+    if (result) cancelTableQueryRequests(result)
+    results.value = results.value.filter((item) => item !== result)
     if (activeResultKey.value === payload.key) {
       activeResultKey.value = null
       logFocus.value = 'cursor'
@@ -135,8 +131,9 @@ export function provideQuerySession(): QuerySessionState {
     if (res?.updatedResult) {
       const indexInResults = results.value.findIndex((item) => item.key === result.key && item.type === result.type)
       if (indexInResults >= 0) {
+        cancelTableQueryRequests(results.value[indexInResults])
         results.value[indexInResults] = res.updatedResult
-        startTotalCountIfNeeded(results.value[indexInResults])
+        void fetchTableQueryTotal(results.value[indexInResults])
         return
       }
 
@@ -181,6 +178,7 @@ export function provideQuerySession(): QuerySessionState {
 
   activeQuerySession = session
   onScopeDispose(() => {
+    results.value.forEach(cancelTableQueryRequests)
     if (activeQuerySession === session) {
       activeQuerySession = null
     }

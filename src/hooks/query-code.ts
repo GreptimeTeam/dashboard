@@ -128,7 +128,6 @@ export default function useQueryCode() {
     provenance: RunCodeProvenance | undefined = undefined
   ) => {
     const res = await runCode(code, type, withoutSave, params, 'result', abortKey, provenance, {
-      // Table Query: explicit scroll paging for SQL selects (LIMIT does not decide enablement).
       scrollPaging: type === 'sql',
     })
     if ((res as { cancelled?: boolean })?.cancelled) {
@@ -194,23 +193,20 @@ export default function useQueryCode() {
   }
 
   const refreshResult = async (result: ResultType, params: PromForm = {} as PromForm): Promise<RefreshResponse> => {
-    const userSql = result.paging?.baseSql || result.query
-    // Re-run through runCode so scrollPaging shaping stays consistent with the first run.
-    if (result.type === 'sql' && result.paging?.scrollPaging && userSql) {
-      const res = await runCode(userSql, result.type, true, params, 'result', 'run-part', undefined, {
+    if (result.type === 'sql' && result.query) {
+      const res = await runCode(result.query, result.type, true, params, 'result', `refresh-${result.key}`, undefined, {
         scrollPaging: true,
-        pageSize: result.paging.pageSize,
-        tsColumnName: result.paging.tsColumnName,
+        database: result.database,
+        timezone: result.timezone,
       })
-      if ((res as { cancelled?: boolean })?.cancelled) return res
-      const updated = (res as { lastResult?: ResultType }).lastResult
-      if (updated) {
-        updated.key = result.key
-        updated.refreshCount = (result.refreshCount || 0) + 1
-        return preserveRefreshMapping({ log: (res as { log?: Log }).log, updatedResult: updated }, result)
-      }
+      if ('cancelled' in res || res.error) return res
+      const updated = res.lastResult
+      if (!updated?.records) return { log: res.log }
+      updated.key = result.key
+      updated.refreshCount = (result.refreshCount || 0) + 1
+      return preserveRefreshMapping({ log: res.log, updatedResult: updated }, result)
     }
-    const res = await refreshCodeRunResult(userSql || result.query, result.key, result.type, params)
+    const res = await refreshCodeRunResult(result.query, result.key, result.type, params)
     return preserveRefreshMapping(res, result)
   }
 

@@ -49,6 +49,7 @@ export default {
   'dashboard.results': '结果：',
   'dashboard.rowCount': '行数',
   'dashboard.matchingRows': '行',
+  'dashboard.loadedRows': '已加载 {count} 行',
   'dashboard.runAll': '运行全部',
   'dashboard.runLine': '运行当前行',
   'dashboard.runLines': '运行选中行',

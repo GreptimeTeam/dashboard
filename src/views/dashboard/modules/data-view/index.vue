@@ -58,7 +58,7 @@ a-tabs.panel-tabs(
               svg.icon-16
                 use(href="#chart")
         .toolbar-spacer
-        span.result-row-count(v-if="result.paging?.scrollPaging" :title="resultRowCountTitle(result)") {{ resultRowCountLabel(result) }}
+        span.result-row-count(v-if="result.paging" :title="resultRowCountTitle(result)") {{ resultRowCountLabel(result) }}
         .toolbar-actions
           a-space(:size="0")
             a-tooltip(mini position="tr" :content="$t('dashboard.showInEditor')")
@@ -105,6 +105,7 @@ a-tabs.panel-tabs(
       .result-content
         .table-panel(v-if="getResultView(result.key) === 'table'")
           QueryResultTable(
+            :key="result.refreshCount || 0"
             column-resizable
             :result-key="result.key"
             :data="tableModelMap[result.key]?.rows || []"
@@ -114,9 +115,9 @@ a-tabs.panel-tabs(
             :show-context-menu="false"
             :wrap-line="wrapLines"
             :size="tableSize"
-            :scroll-paging="!!result.paging?.scrollPaging"
             :has-more="!!result.paging?.hasMore"
-            :loading-more="!!result.paging?.loadingMore"
+            :loading-more="result.paging?.mode === 'time' && !!result.paging.loadingMore"
+            :load-more-failed="result.paging?.mode === 'time' && !!result.paging.failed"
             @reach-end="onResultReachEnd(result)"
             @column-order-change="(fields) => onResultColumnOrderChange(result.key, fields)"
           )
@@ -242,19 +243,18 @@ a-tabs.panel-tabs(
     return table ? `${table} · #${tabNumber}` : `${t('dashboard.result')} ${tabNumber}`
   }
 
-  const formatRowCount = (n: number) => n.toLocaleString()
-
   const resultRowCountLabel = (result: ResultType) => {
-    const loaded = formatRowCount(result.records?.rows?.length || 0)
-    const total = result.paging?.totalRowCount
+    const count = result.records?.rows?.length ?? 0
     const unit = t('dashboard.matchingRows')
-    if (total != null) {
-      return `${loaded}/${formatRowCount(total)} ${unit}`
+    if (result.paging?.mode === 'time') {
+      const total = result.paging.totalRows
+      if (total === null) return t('dashboard.loadedRows', { count: count.toLocaleString() })
+      return `${count.toLocaleString()} / ${total?.toLocaleString() ?? '…'} ${unit}`
     }
-    if (result.paging?.countingTotal) {
-      return `${loaded}/… ${unit}`
+    if (result.paging?.mode === 'client' && result.paging.hasMore) {
+      return `${result.paging.visibleRows.toLocaleString()}/${count.toLocaleString()} ${unit}`
     }
-    return `${loaded} ${unit}`
+    return `${count.toLocaleString()} ${unit}`
   }
 
   const resultRowCountTitle = (result: ResultType) => resultRowCountLabel(result)
@@ -319,7 +319,11 @@ a-tabs.panel-tabs(
 
   const tableModelMap = computed<Record<string, NormalizedTableModel>>(() => {
     return session.results.value.reduce((acc, result) => {
-      acc[String(result.key)] = normalizeRecordsToTableModel(result?.records)
+      const records =
+        result.paging?.mode === 'client'
+          ? { ...result.records, rows: result.records.rows.slice(0, result.paging.visibleRows) }
+          : result.records
+      acc[String(result.key)] = normalizeRecordsToTableModel(records)
       return acc
     }, {} as Record<string, NormalizedTableModel>)
   })
@@ -348,15 +352,8 @@ a-tabs.panel-tabs(
     columnOrderMap.value[String(resultKey)] = ts ? fields.filter((name) => name !== ts) : [...fields]
   }
 
-  const onResultReachEnd = async (result: ResultType) => {
-    if (!result.paging?.scrollPaging || !result.paging.hasMore || result.paging.loadingMore) {
-      return
-    }
-    const index = session.results.value.findIndex((item) => item.key === result.key && item.type === result.type)
-    if (index < 0) return
-    await loadMoreTableQueryResult(session.results.value[index])
-    // Replace slot so consumers recompute rows after in-place records mutation.
-    session.results.value = session.results.value.map((item, i) => (i === index ? { ...item } : item))
+  const onResultReachEnd = (result: ResultType) => {
+    if (!refreshingKeys.value.has(result.key)) return loadMoreTableQueryResult(result)
   }
 
   watch(

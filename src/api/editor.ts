@@ -27,7 +27,7 @@ const addDatabaseParams = (database?: string) => {
   const appStore = useAppStore()
   return {
     params: {
-      db: database || appStore.database,
+      db: database ?? appStore.database,
     },
   } as AxiosRequestConfig
 }

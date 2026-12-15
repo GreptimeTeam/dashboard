@@ -9,18 +9,26 @@ import { dateTypes } from '@/constants/column-types'
 import { AnyObject } from '@/types/global'
 import { HttpResponse, OutputType } from '@/api/interceptor'
 import { isObject } from '@/utils/is'
-import { formatInDashboardTz } from '@/utils/timezone'
+import { formatInDashboardTz, getEffectiveTimezone } from '@/utils/timezone'
+import { useAppStore } from '@/store'
 import { parseSqlStatements } from '@/utils/sql'
 import { Log, LogStatementRef, ResultInLog } from '@/types/log'
 import { ResultType, DimensionType, SchemaType, PromForm, StatementSourceRange } from '@/store/modules/code-run/types'
-import { isScrollPagingCandidate, shapeScrollPagingSql, type ScrollPagingMeta } from '@/utils/table-query-paging'
-import lookupTimeIndexForSql, { lookupTimeIndexForSqlAsync } from '@/utils/table-query-schema-lookup'
+import {
+  cursorIndexes,
+  isUnboundedSelect,
+  parseTimePagingSelect,
+  sameCursor,
+  shapeScrollPagingSql,
+} from '@/utils/table-query-paging'
+import { DEFAULT_SCROLL_PAGE_SIZE } from '@/utils/time-keyset'
+import lookupTableQuerySchema from '@/utils/table-query-schema-lookup'
 
 const resultKeyCount = reactive<{ [key: string]: number }>({})
 const explainResultKeyCount = ref(0)
 const refreshCounter = ref(0)
 
-export type RunCodeAbortKey = 'run-part' | 'run-all' | 'explain' | 'tour-sql' | 'url-sql'
+export type RunCodeAbortKey = 'run-part' | 'run-all' | 'explain' | 'tour-sql' | 'url-sql' | `refresh-${string}`
 
 /** Absolute editor ranges for the statements being executed. */
 export interface RunCodeProvenance {
@@ -32,9 +40,8 @@ export interface RunCodeProvenance {
 export type RunCodeOptions = {
   /** Table Query: enable time-keyset scroll paging for SELECT results. */
   scrollPaging?: boolean
-  pageSize?: number
-  /** Known keyset column (used by refresh so paging does not depend on sidebar state). */
-  tsColumnName?: string
+  database?: string
+  timezone?: string
 }
 
 const resolveStatementMeta = (
@@ -239,63 +246,28 @@ const createLogFromResponse = (
 
 export const getExplainResultKeyCount = () => explainResultKeyCount
 
-async function prepareScrollPagingCode(
-  codeInfo: string,
-  type: string,
-  provenance: RunCodeProvenance | undefined,
-  options: RunCodeOptions | undefined
-): Promise<{
-  execCode: string
-  /** Per source-statement index → paging meta when shaped. */
-  pagingByStatement: Map<number, Omit<ScrollPagingMeta, 'hasMore' | 'loadingMore'>>
-}> {
-  const pagingByStatement = new Map<number, Omit<ScrollPagingMeta, 'hasMore' | 'loadingMore'>>()
-  if (type !== 'sql' || !options?.scrollPaging) {
-    return { execCode: codeInfo, pagingByStatement }
-  }
+async function prepareTimePage(sql: string, database: string, signal: AbortSignal) {
+  const statements = parseSqlStatements(sql)
+  // A batch can change database state or create the queried table. Submit it verbatim.
+  if (statements.length !== 1) return null
+  const select = parseTimePagingSelect(statements[0].text)
+  if (!select) return null
 
-  const sourceStatements = provenance?.sourceStatements || parseSqlStatements(codeInfo)
-  const indexes =
-    provenance?.executedStatementIndexes && provenance.executedStatementIndexes.length > 0
-      ? provenance.executedStatementIndexes
-      : sourceStatements.map((_, index) => index)
-
-  const shapedByIndex = new Map<number, string>()
-  for (const statementIndex of indexes) {
-    const stmt = sourceStatements[statementIndex]
-    if (!stmt?.text) continue
-    const fallbackTs = lookupTimeIndexForSql(stmt.text)
-    let shaped = shapeScrollPagingSql(stmt.text, {
-      pageSize: options.pageSize,
-      tsColumnName: options.tsColumnName,
-      fallbackTsColumnName: fallbackTs,
-    })
-    if (!shaped && !options.tsColumnName && !fallbackTs && isScrollPagingCandidate(stmt.text)) {
-      const schemaTs = await lookupTimeIndexForSqlAsync(stmt.text)
-      if (schemaTs) {
-        shaped = shapeScrollPagingSql(stmt.text, {
-          pageSize: options.pageSize,
-          tsColumnName: schemaTs,
-          fallbackTsColumnName: schemaTs,
-        })
-      }
+  try {
+    const schema = await lookupTableQuerySchema(select.table, database, signal)
+    let clock: string | undefined
+    if (select.needsClock && schema.length) {
+      const response = await editorAPI.runSQL('SELECT CAST(CAST(NOW() AS TIMESTAMP(9)) AS BIGINT)', database, {
+        signal,
+        suppressErrorToast: true,
+      })
+      const rows: unknown[][] = response.output[0]?.records?.rows ?? []
+      clock = String(rows[0]?.[0] ?? '')
     }
-    if (!shaped) continue
-    shapedByIndex.set(statementIndex, shaped.execSql)
-    pagingByStatement.set(statementIndex, shaped.meta)
+    return shapeScrollPagingSql(select, schema, clock)
+  } catch {
+    return null
   }
-
-  if (!shapedByIndex.size) {
-    return { execCode: codeInfo, pagingByStatement }
-  }
-
-  // Rebuild only the executed slice (Run part / selected statements / Run All).
-  // parseSqlStatements keeps the trailing semicolon in `text`; strip before re-joining.
-  const execCode = indexes
-    .map((index) => (shapedByIndex.get(index) || sourceStatements[index]?.text || '').trim().replace(/;+\s*$/, ''))
-    .filter(Boolean)
-    .join(';\n')
-  return { execCode, pagingByStatement }
 }
 
 export const runCode = async (
@@ -313,12 +285,21 @@ export const runCode = async (
   abortControllers[abortKey] = abortController
   const requestConfig = { signal: abortController.signal } as AxiosRequestConfig
 
-  const { execCode, pagingByStatement } = await prepareScrollPagingCode(codeInfo, type, provenance, options)
+  const scrollPaging = type === 'sql' && options?.scrollPaging
+  const appStore = scrollPaging ? useAppStore() : undefined
+  const database = options?.database ?? appStore?.database
+  const timezone = options?.timezone ?? (appStore ? getEffectiveTimezone(appStore.userTimezone) : undefined)
+  if (timezone) requestConfig.headers = { 'x-greptime-timezone': timezone }
 
   try {
+    const firstPage = scrollPaging ? await prepareTimePage(codeInfo, database ?? '', abortController.signal) : null
+    if (abortController.signal.aborted) return { cancelled: true }
+    const execCode = firstPage?.execSql ?? codeInfo
     const createdResults: ResultType[] = []
     let oneResult = {} as ResultType
-    const res: HttpResponse = await API_MAP[type](execCode, params, requestConfig)
+    const res: HttpResponse = scrollPaging
+      ? await editorAPI.runSQL(execCode, database, requestConfig)
+      : await API_MAP[type](execCode, params, requestConfig)
     const resultsInLog: Array<ResultInLog> = []
     const statementRefs: LogStatementRef[] = []
     const resultKeys: Array<number | string> = []
@@ -327,22 +308,49 @@ export const runCode = async (
       const meta = resolveStatementMeta(codeInfo, type, indexInOutput, provenance)
 
       if (Reflect.has(oneRes, 'records')) {
-        const rowLength = oneRes.records.rows.length
+        const rows = oneRes.records.rows
+        const plan = firstPage?.plan
+        const visibleRows = plan ? rows.slice(0, plan.pageSize) : rows
+        const rowLength = visibleRows.length
         resultsInLog.push({ type: 'select', rowCount: rowLength })
-        oneResult = createResultFromOutput(oneRes, meta.queryText, type, resultType, undefined, {
-          statementIndex: meta.statementIndex,
-          sourceRange: meta.sourceRange,
-        })
+        oneResult = createResultFromOutput(
+          {
+            ...oneRes,
+            records: { ...oneRes.records, rows: visibleRows },
+          },
+          meta.queryText,
+          type,
+          resultType,
+          undefined,
+          {
+            statementIndex: meta.statementIndex,
+            sourceRange: meta.sourceRange,
+          }
+        )
         oneResult.executionTime = res.execution_time_ms
-        const pagingMeta = pagingByStatement.get(meta.statementIndex)
-        if (pagingMeta) {
-          const { pageSize } = pagingMeta
-          oneResult.paging = {
-            ...pagingMeta,
-            hasMore: rowLength > 0 && rowLength >= pageSize,
-            loadingMore: false,
-            totalRowCount: null,
-            countingTotal: true,
+        if (scrollPaging) {
+          oneResult.database = database
+          oneResult.timezone = timezone
+          if (plan) {
+            const indexes = cursorIndexes(
+              plan,
+              oneRes.records.schema.column_schemas.map(({ name }) => name)
+            )
+            const hasMore = rows.length > plan.pageSize && indexes.every((index) => index >= 0)
+            oneResult.paging = {
+              mode: 'time',
+              plan,
+              indexes,
+              hasMore,
+              splitBoundary: hasMore && sameCursor(rows[plan.pageSize - 1], rows[plan.pageSize], indexes),
+              totalRows: rows.length <= plan.pageSize ? BigInt(rows.length) : undefined,
+            }
+          } else if (isUnboundedSelect(meta.queryText)) {
+            oneResult.paging = {
+              mode: 'client',
+              visibleRows: DEFAULT_SCROLL_PAGE_SIZE,
+              hasMore: rowLength > DEFAULT_SCROLL_PAGE_SIZE,
+            }
           }
         }
         if (!withoutSave) {
@@ -389,7 +397,7 @@ export const runCode = async (
     })
     return { log, results: createdResults, lastResult: oneResult }
   } catch (error: any) {
-    if (isRequestCancelled(error)) {
+    if (abortController.signal.aborted || isRequestCancelled(error)) {
       return { cancelled: true }
     }
     const log: Log = {
