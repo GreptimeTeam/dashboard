@@ -72,17 +72,32 @@ test.describe('logs query', () => {
     await expectPageShown(app, 10)
   })
 
-  test('scrolls by the builder page size and preserves the matching total', async ({ app }) => {
-    await openLogs(app, logsUrl({ limit: 5 }))
-    await expectPageShown(app, 5)
+  test('keeps the scroll position and matching total when appending any-time logs', async ({ app }) => {
+    await openLogs(app, logsUrl({ limit: 25, timeQuery: 'timeLength=-1' }))
+    await expectPageShown(app, 25)
     await expectPageTotal(app, 60)
     const grid = app.locator('#log-table-container')
-    await grid.locator('.vxe-table--scroll-y-handle').evaluate((el) => {
-      el.scrollTop = el.scrollHeight
-    })
-    await grid.locator('button.dg-load-more').click()
-    await expectPageShown(app, 10)
-    await expectPageTotal(app, 60)
+    const scrollbar = grid.locator('.vxe-table--scroll-y-handle')
+    const more = grid.locator('button.dg-load-more')
+    const offset = () => scrollbar.evaluate((el) => el.scrollTop)
+    const append = async (expected: number) => {
+      await scrollbar.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await expect(more).toBeEnabled()
+      await expect
+        .poll(() => scrollbar.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+        .toBeLessThanOrEqual(1)
+      const before = await offset()
+      expect(before).toBeGreaterThan(0)
+      await more.click()
+      await expectPageShown(app, expected)
+      await expect(more).toBeHidden()
+      await expectPageTotal(app, 60)
+      await expect.poll(async () => Math.abs((await offset()) - before)).toBeLessThanOrEqual(2)
+    }
+    await append(50)
+    await append(60)
   })
 
   test('retries a failed continuation with the same cursor', async ({ app }) => {

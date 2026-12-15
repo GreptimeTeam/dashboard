@@ -65,7 +65,7 @@
       :loading-more="loadingMore"
       :trace-id-column="traceIdColumn"
       :column-drag="columnMode === 'separate'"
-      :pinned-column-fields="timestampColumnName ? [timestampColumnName] : []"
+      :pinned-column-fields="pinnedColumnFields"
       @trace-click="openTrace"
       @filterConditionAdd="onFilterConditionAdd"
       @reach-end="loadMore"
@@ -75,6 +75,7 @@
 </template>
 
 <script setup lang="ts">
+  import { Message } from '@arco-design/web-vue'
   import { computed } from 'vue'
   import { useI18n } from 'vue-i18n'
   import LogsTable from '@/views/dashboard/logs/query/LogsTable.vue'
@@ -134,12 +135,14 @@
 
   const { loading, loadingMore, tableColumns, tableData, tsColumn, hasMore, loadMore } = useDrilldownLogsTable(ctx, {
     extraWhere: computed(() => props.extraWhere),
+    onSchemaChange: () => Message.warning(t('drilldown.logs.schemaChanged')),
     queryParams: () => ({ showVolume: props.showVolume }),
   })
 
   const logsTableName = computed(() => ctx.semantics.logs.table.value || '')
   // The logs table pins the timestamp column first; it is not a configurable column.
   const timestampColumnName = computed(() => tsColumn.value?.name || '')
+  const pinnedColumnFields = computed(() => (timestampColumnName.value ? [timestampColumnName.value] : []))
   const selectableColumnNames = computed(() =>
     tableColumns.value.map((column) => column.name).filter((name) => name !== timestampColumnName.value)
   )

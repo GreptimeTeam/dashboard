@@ -165,6 +165,7 @@
   const props = withDefaults(
     defineProps<{
       data: TableData[]
+      /** Keep columns, displayedColumns and tsColumn references stable on append to preserve VXE scroll. */
       columns: ColumnType[]
       /** `null` = no explicit layout (all columns); `[]` = every column hidden. */
       displayedColumns?: string[] | null
@@ -224,6 +225,7 @@
       /**
        * Column fields that must stay put (e.g. timestamp / trace_id). They are
        * excluded from drag / `column-order-change`, and frozen left (`fixed`).
+       * Use a stable array on append. An inline array can trigger a VXE column rebuild.
        * Timestamp is also drag-pinned when `tsColumn` is set.
        */
       pinnedColumnFields?: string[]

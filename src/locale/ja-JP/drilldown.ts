@@ -191,6 +191,8 @@ export default {
   'drilldown.logs.allLogs': 'すべてのログ',
   'drilldown.logs.logCount': '{count} 件のログ',
   'drilldown.logs.noLogRows': '現在の時間範囲にログ行がありません',
+  'drilldown.logs.schemaChanged':
+    'ログの列が変更されたため、追加の読み込みを停止しました。クエリを再実行してください。',
   'drilldown.logs.logsSectionTitle': 'ログ',
   'drilldown.logs.labelsTab': 'ラベル',
   'drilldown.logs.comingSoon': '近日公開',

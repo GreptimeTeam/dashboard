@@ -21,6 +21,7 @@ export default function useDrilldownLogsTable(
     /** Panel-local legend selection. Empty shows every level. */
     levels?: Ref<string[]>
     pageSize?: number
+    onSchemaChange?: () => void
     /** When false, one fetch only (overview preview). */
     infinite?: boolean
     /** Restrict SELECT columns. Empty or unset means the full schema. */
@@ -117,7 +118,11 @@ export default function useDrilldownLogsTable(
     return [start, end]
   }
 
+  let queryVersion = 0
+
   async function load() {
+    queryVersion += 1
+    loadingMore.value = false
     if (!ctx.semantics.logs.table.value) {
       tableColumns.value = []
       tableData.value = []
@@ -142,7 +147,6 @@ export default function useDrilldownLogsTable(
     }
 
     loading.value = true
-    loadingMore.value = false
     const window = snapshotUnixRange()
     frozenUnixRange.value = window
     try {
@@ -184,6 +188,7 @@ export default function useDrilldownLogsTable(
       hasMore.value = false
       return
     }
+    const version = queryVersion
     loadingMore.value = true
     try {
       const rows = await fetchLogsRows(ctx, {
@@ -197,20 +202,34 @@ export default function useDrilldownLogsTable(
         extraWhere: resolveExtraWhere(),
         unixRange: window,
       })
-      if (rows.columns.length) {
-        tableColumns.value = rows.columns
+      if (version !== queryVersion) return
+      if (!rows.columns.length) {
+        hasMore.value = false
+        return
       }
-      if (rows.tsColumn) {
-        tsColumn.value = rows.tsColumn
+      const current = tableColumns.value
+      const sameSchema =
+        tsColumn.value?.name === rows.tsColumn?.name &&
+        tsColumn.value?.data_type === rows.tsColumn?.data_type &&
+        current.length === rows.columns.length &&
+        current.every((column, index) => {
+          const next = rows.columns[index]
+          return column.name === next.name && column.data_type === next.data_type
+        })
+      if (!sameSchema) {
+        hasMore.value = false
+        options.onSchemaChange?.()
+        return
       }
-      tableData.value = [...tableData.value, ...rows.data]
-      const tip = rows.data.length ? oldestTs() : beforeTs
+      // Keep the original column references so VXE retains the scroll position.
+      if (rows.data.length) tableData.value = [...tableData.value, ...rows.data]
+      const tip = oldestTs()
       const stillInside = !window || isCursorInsideFrozenWindow(tip, window, 'older')
       hasMore.value = stillInside && rows.hasMore
     } catch (error) {
       console.error('Failed to load more drilldown logs', error)
     } finally {
-      loadingMore.value = false
+      if (version === queryVersion) loadingMore.value = false
     }
   }
 

@@ -191,6 +191,7 @@ export default {
   'drilldown.logs.allLogs': 'All logs',
   'drilldown.logs.logCount': '{count} logs',
   'drilldown.logs.noLogRows': 'No log rows in the current time range',
+  'drilldown.logs.schemaChanged': 'Log columns have changed. Loading stopped. Refresh the query to continue.',
   'drilldown.logs.logsSectionTitle': 'Logs',
   'drilldown.logs.labelsTab': 'Labels',
   'drilldown.logs.comingSoon': 'Coming soon',
