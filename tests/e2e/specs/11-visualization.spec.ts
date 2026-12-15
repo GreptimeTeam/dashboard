@@ -29,6 +29,32 @@ test.describe('visualization', () => {
     await expect(editButton(app)).toBeVisible({ timeout: 20_000 })
   })
 
+  test('switching dashboards detaches the previous iframe', async ({ app }) => {
+    const first = 'e2e-switch-first'
+    const second = 'e2e-switch-second'
+    const dashboardsUrl = (url: URL) => url.pathname === '/v1/dashboards'
+    await app.route(dashboardsUrl, (route) =>
+      route.fulfill({ json: { dashboards: [{ name: first }, { name: second }] } })
+    )
+
+    try {
+      await visit(app, `/dashboard/perses?dashboard=${first}`)
+      const iframe = app.locator('iframe.perses-dashboard-iframe')
+      await expect(iframe).toHaveAttribute('src', new RegExp(`name=${first}\\.json$`))
+      await expect(editButton(app)).toBeVisible()
+      const oldIframe = await iframe.elementHandle()
+      const oldFrame = await oldIframe.contentFrame()
+      await oldIframe.dispose()
+
+      await sidebarItem(app, second).click()
+      await expect(iframe).toHaveAttribute('src', new RegExp(`name=${second}\\.json$`))
+      await expect(editButton(app)).toBeVisible()
+      expect(oldFrame?.isDetached()).toBe(true)
+    } finally {
+      await app.unroute(dashboardsUrl)
+    }
+  })
+
   test('create a dashboard, add a panel, then delete it', async ({ app }) => {
     test.setTimeout(60_000)
     await deleteDashboard(CRUD)
