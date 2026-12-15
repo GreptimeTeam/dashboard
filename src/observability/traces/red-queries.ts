@@ -4,6 +4,7 @@
  * (root spans by default, every span on demand — Grafana Traces Drilldown "primary signal").
  */
 
+import { cursorLiteral } from '@/utils/time-keyset'
 import { escapeSqlString, quoteIdent } from '../logs/query-state'
 import { calculateSparklineIntervalMs } from '../metrics/sparkline-step'
 
@@ -304,53 +305,47 @@ export function buildTraceIdInPredicate(traceIdColumn: string, traceIds: readonl
   return `${quoteIdent(traceIdColumn)} IN (${literals.join(', ')})`
 }
 
-export interface BuildMatchedTraceIdsSqlInput {
-  tableName: string
-  /** Any-span predicate: time window + label chips + the metric's own condition (e.g. error status). */
-  where: string
-  traceIdColumn: string
-  timeColumn: string
-  durationColumn: string
-  metric: RedMetric
-  limit: number
+export interface TraceListCursor {
+  rank: unknown
+  dataType: string
+  traceId: string
 }
 
-/**
- * Step 1 of the all-spans trace list: ids of traces that contain at least one matching span,
- * ranked like the list itself. Selecting only the id keeps the scan narrow; the root rows are
- * then fetched by literal id list (step 2), which avoids a join that would read every root
- * row of the window.
- */
-export function buildMatchedTraceIdsSql(input: BuildMatchedTraceIdsSqlInput): string {
+/** Both the direct root query and the grouped ID lookup use this exact descending order. */
+export function traceListOrder(rank: string, trace: string, cursor?: TraceListCursor) {
+  const orderBy = `${rank} DESC NULLS LAST, ${trace} DESC`
+  if (!cursor) return { orderBy, after: '' }
+  const tie = `${trace} < ${cursorLiteral('String', cursor.traceId)}`
+  if (cursor.rank === null) return { orderBy, after: `(${rank} IS NULL AND ${tie})` }
+  const value = cursorLiteral(cursor.dataType, cursor.rank)
+  const after = `(${rank} < ${value} OR (${rank} = ${value} AND ${tie}) OR ${rank} IS NULL)`
+  return { orderBy, after }
+}
+
+/** Apply the cursor after grouping, so older spans of a previous trace cannot match again. */
+export function buildMatchedTraceIdsSql(input: {
+  tableName: string
+  where: string
+  traceIdColumn: string
+  rankColumn: string
+  limit: number
+  cursor?: TraceListCursor
+}): string {
   const trace = quoteIdent(input.traceIdColumn)
-  const rankColumn = input.metric === 'duration' ? input.durationColumn : input.timeColumn
-  return `SELECT ${trace} AS trace_id
+  const rank = `MAX(${quoteIdent(input.rankColumn)})`
+  const { orderBy, after } = traceListOrder(rank, trace, input.cursor)
+  return `SELECT ${trace} AS trace_id, ${rank} AS rank_value
 FROM ${quoteIdent(input.tableName)}
 WHERE ${input.where} AND ${trace} IS NOT NULL
-GROUP BY ${trace}
-ORDER BY MAX(${quoteIdent(rankColumn)}) DESC
+GROUP BY ${trace}${after ? `\nHAVING ${after}` : ''}
+ORDER BY ${orderBy}
 LIMIT ${input.limit}`
 }
 
-export function buildRootListOrderAndExtraWhere(
-  redMetric: RedMetric,
-  columns: { time: string; status: string; duration: string }
-): { extraWhere: string[]; orderBy: string } {
-  if (redMetric === 'errors') {
-    return {
-      extraWhere: [buildErrorStatusPredicate(columns.status)],
-      orderBy: `${quoteIdent(columns.time)} DESC`,
-    }
-  }
-  if (redMetric === 'duration') {
-    return {
-      extraWhere: [],
-      orderBy: `${quoteIdent(columns.duration)} DESC`,
-    }
-  }
+export function traceListMetric(redMetric: RedMetric, columns: { time: string; status: string; duration: string }) {
   return {
-    extraWhere: [],
-    orderBy: `${quoteIdent(columns.time)} DESC`,
+    rankColumn: redMetric === 'duration' ? columns.duration : columns.time,
+    extraWhere: redMetric === 'errors' ? [buildErrorStatusPredicate(columns.status)] : [],
   }
 }
 

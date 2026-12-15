@@ -218,6 +218,7 @@ export default {
   'drilldown.traces.noTableDescription': '请在上方选择 greptime_trace_v1（或兼容）表。',
   'drilldown.traces.erroredTracesTab': '错误 Traces',
   'drilldown.traces.slowTracesTab': '慢 Traces',
+  'drilldown.traces.schemaChanged': 'Trace 列已变化，已停止加载更多。请刷新查询。',
   'drilldown.traces.breakdownTab': 'Breakdown',
   'drilldown.traces.breakdownByAttr': '按属性',
   'drilldown.traces.breakdownByAttrPlaceholder': '选择一个或多个属性',

@@ -94,7 +94,12 @@ a-layout-content.layout-content
                   :data="rows"
                   :columns="columns"
                   :loading="loading"
+                  :total-row-count="totalRowCount"
+                  :has-more="!!nextPage"
+                  :loading-more="loadingMore"
+                  :load-more-failed="loadMoreFailed"
                   :query-state="tableQueryState"
+                  @reach-end="loadMore"
                   @trace-click="openTrace"
                   @logs-trace-click="openLogsForTrace"
                   @open-logs-settings="traceLogsSettingsVisible = true"
@@ -104,7 +109,8 @@ a-layout-content.layout-content
 </template>
 
 <script setup lang="ts">
-  import { computed, onMounted, ref, watch } from 'vue'
+  import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+  import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
   import { useDrilldownContext } from '@/observability/context'
   import { loadDrilldownSettings } from '@/observability/drilldown-settings'
@@ -113,6 +119,7 @@ a-layout-content.layout-content
     fetchTraceServices,
     type RedMetric,
     type RootSpanRow,
+    type RootSpanListResult,
   } from '@/observability/adapters/traces'
   import { isDrilldownFilterOp } from '@/observability/filters'
   import resolveLogsRoles from '@/observability/logs/resolved-roles'
@@ -140,7 +147,10 @@ a-layout-content.layout-content
   const { tracesDatabase } = ctx.connection
 
   const loading = ref(false)
-  const rows = ref<RootSpanRow[]>([])
+  const rows = shallowRef<RootSpanRow[]>([])
+  const nextPage = shallowRef<RootSpanListResult['nextPage']>()
+  const loadingMore = ref(false)
+  const loadMoreFailed = ref(false)
   const columns = ref<ColumnType[]>([])
   /** Pre-resolved trace → logs routing per service; filled after rows load, consumed at click. */
   const logsTargets = ref<Record<string, TraceLogsTarget>>({})
@@ -161,6 +171,22 @@ a-layout-content.layout-content
     setTab: ctx.actions.setTracesTab,
     isTab: isTracesHomeTab,
   })
+  const totalRowCount = ref<string>()
+  const fetchTotal = shallowRef<RootSpanListResult['fetchTotal']>()
+
+  // Breakdown also preloads the list. Defer its count until the list is visible.
+  watch([activeTab, fetchTotal], async ([tab, count], _, onCleanup) => {
+    if (tab !== 'traces' || !count || totalRowCount.value !== undefined) return
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    try {
+      const total = await count(controller.signal)
+      if (!controller.signal.aborted) totalRowCount.value = total
+    } catch {
+      // The list and its cursor remain usable when the optional count fails.
+    }
+  })
+
   const redMetricItems = computed(() => [
     { key: 'rate' as RedMetric, label: 'Rate', colorIndex: 2 },
     { key: 'errors' as RedMetric, label: 'Errors', colorIndex: 4 },
@@ -254,13 +280,19 @@ a-layout-content.layout-content
     if (!overviewActive.value || ctx.ui.focusTraceId.value) {
       return
     }
+    rowsRequestId += 1
+    const requestId = rowsRequestId
+    nextPage.value = undefined
+    totalRowCount.value = undefined
+    fetchTotal.value = undefined
+    loadingMore.value = false
+    loadMoreFailed.value = false
     if (!ctx.semantics.traces.table.value) {
+      loading.value = false
       rows.value = []
       columns.value = []
       return
     }
-    rowsRequestId += 1
-    const requestId = rowsRequestId
     loading.value = true
     try {
       const result = await fetchRootSpanList(ctx, { redMetric: selectedRedMetric.value })
@@ -269,11 +301,48 @@ a-layout-content.layout-content
       }
       rows.value = result.rows
       columns.value = result.columns
+      nextPage.value = result.nextPage
+      fetchTotal.value = result.fetchTotal
+      if (!result.nextPage && result.columns.length) totalRowCount.value = String(result.rows.length)
       await resolveServiceTargets()
     } finally {
       if (requestId === rowsRequestId) {
         loading.value = false
       }
+    }
+  }
+
+  async function loadMore() {
+    if (loading.value || loadingMore.value || !nextPage.value) return
+    const requestId = rowsRequestId
+    loadingMore.value = true
+    loadMoreFailed.value = false
+    try {
+      const result = await nextPage.value()
+      if (requestId !== rowsRequestId) return
+      const sameColumns =
+        columns.value.length === result.columns.length &&
+        columns.value.every(
+          (column, index) =>
+            column.name === result.columns[index].name && column.data_type === result.columns[index].data_type
+        )
+      if (!sameColumns) {
+        nextPage.value = undefined
+        Message.warning(t('drilldown.traces.schemaChanged'))
+        return
+      }
+      rows.value = [...rows.value, ...result.rows]
+      nextPage.value = result.nextPage
+      if (!result.nextPage && totalRowCount.value === undefined) {
+        fetchTotal.value = undefined
+        totalRowCount.value = String(rows.value.length)
+      }
+    } catch (error) {
+      if (requestId !== rowsRequestId) return
+      console.error('Failed to load more traces', error)
+      loadMoreFailed.value = true
+    } finally {
+      if (requestId === rowsRequestId) loadingMore.value = false
     }
   }
 

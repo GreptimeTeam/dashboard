@@ -67,13 +67,20 @@
     .gpt-divider-band
 
     TraceTable(
-      :data="allResults"
+      :data="rows"
+      :has-more="hasMore"
+      :loading-more="loadingMore"
+      :load-more-failed="loadMoreFailed"
+      :total-row-count="totalRowCount?.toString()"
       :columns="columns"
       :loading="loading"
       :query-state="queryState"
+      @reach-end="loadMore"
       @filterConditionAdd="handleFilterConditionAdd"
       @trace-click="openTrace"
     )
+      template(#notice)
+        a-alert(v-if="limitNotice" type="warning") {{ $t(limitNotice === 'boundary' ? 'dashboard.boundaryLimit' : 'dashboard.previewLimit', { count: returnedCount }) }}
     TraceDetailDrawer(
       popup-container=".trace-query-container"
       logs-trace-enabled
@@ -144,11 +151,22 @@
   const textEditor = useTextEditorState()
 
   // 4. Query execution state
-  const { editorType, executeQuery, exportToCSV, queryState, loading, columns, rows } = useQueryExecution(
-    builder,
-    textEditor,
-    timeRange
-  )
+  const {
+    editorType,
+    executeQuery,
+    exportToCSV,
+    queryState,
+    loading,
+    columns,
+    rows,
+    hasMore,
+    loadingMore,
+    loadMoreFailed,
+    loadMore,
+    totalRowCount,
+    limitNotice,
+    returnedCount,
+  } = useQueryExecution(builder, textEditor, timeRange, true)
 
   // 5. URL sync
   const urlSync = useQueryUrlSync({
@@ -177,7 +195,6 @@
   }
 
   const isTraceQueryRoute = () => route.name === 'trace-query'
-  const allResults = ref([])
 
   function handleSqlInfoUpdate(sqlInfo) {
     Object.assign(textEditor.textEditorState, sqlInfo)
@@ -203,9 +220,8 @@
     // let a cached Trace page consume query params or run while another route is active.
     if (!isTraceQueryRoute()) return
 
-    executeQuery().then((results) => {
+    executeQuery().then(() => {
       if (!isTraceQueryRoute()) return
-      allResults.value = results || []
       updateQueryParams(recordRunId())
       publishQueryTable()
     })

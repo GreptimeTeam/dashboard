@@ -21,7 +21,9 @@ import {
   buildDurationHeatmapSql,
   buildMatchedTraceIdsSql,
   buildRedTimeseriesSql,
-  buildRootListOrderAndExtraWhere,
+  traceListMetric,
+  traceListOrder,
+  type TraceListCursor,
   buildTraceIdInPredicate,
   aggregateDurationHeatmapRows,
   sharedBreakdownYAxis,
@@ -74,6 +76,7 @@ export function buildTracesContextWhere(
   ctx: DrilldownContext,
   options?: {
     rootOnly?: boolean
+    unixRange?: number[]
     includeFilters?: boolean
     extraEquals?: Array<{ column: string; value: string }>
     extraWhere?: string[]
@@ -86,7 +89,7 @@ export function buildTracesContextWhere(
 
   const map = fieldMap(ctx)
   const whereParts: string[] = []
-  const unixRange = ctx.query.unixTimeRange()
+  const unixRange = options?.unixRange ?? ctx.query.unixTimeRange()
   const tsCol = timeColumn(ctx)
 
   if (unixRange.length === 2) {
@@ -174,6 +177,9 @@ function recordsToObjects(records: {
 
 export interface RootSpanListResult {
   rows: RootSpanRow[]
+  nextPage?: () => Promise<RootSpanListResult>
+  /** Only the initial page offers a count, using the same frozen window and filters. */
+  fetchTotal?: (signal: AbortSignal) => Promise<string | undefined>
   columns: ColumnType[]
 }
 
@@ -188,114 +194,114 @@ function columnsFromRecords(records: {
   }))
 }
 
-/**
- * Step 1 of the all-spans trace list: ids of traces holding at least one span that matches the
- * label chips and the metric condition (e.g. an error span anywhere in the call chain).
- * Resolves to `null` when the query fails.
- */
-async function fetchMatchedTraceIds(
-  ctx: DrilldownContext,
-  tableName: string,
-  redMetric: RedMetric,
-  extraWhere: string[],
-  limit: number
-): Promise<string[] | null> {
-  const where = buildTracesContextWhere(ctx, { rootOnly: false, extraWhere })
-  if (!where) {
-    return []
-  }
-  const sql = buildMatchedTraceIdsSql({
-    tableName,
-    where,
-    traceIdColumn: traceIdColumn(ctx),
-    timeColumn: timeColumn(ctx),
-    durationColumn: durationColumn(ctx),
-    metric: redMetric,
-    limit,
-  })
-  try {
-    const response = await editorApi.runSQL(sql, boundSignalDatabase(ctx, 'traces'))
-    const rows = response?.output?.[0]?.records?.rows
-    if (!Array.isArray(rows)) {
-      return []
-    }
-    return (rows as unknown[][]).map((row) => String(row?.[0] ?? '').trim()).filter(Boolean)
-  } catch (error) {
-    console.error('Failed to fetch matched trace ids:', error)
-    return null
-  }
-}
-
-/**
- * Trace list for traces home (TraceTable-compatible columns + rows). One row per trace: its root span.
- *
- * Root scope filters the root rows directly. All-spans scope keeps the same row shape but picks the
- * traces by any span: chips and the Errors condition apply to every span, in two queries (trace ids
- * first, root rows by literal id list second). A joined subquery reads every root row of the window.
- * Rate / Duration without chips match every trace, so they stay a single root query.
- * Traces whose root is outside the window or missing cannot be shown.
- */
+/** Capture the query once. Each continuation owns its cursor, including when retried. */
 export async function fetchRootSpanList(
   ctx: DrilldownContext,
   options?: { limit?: number; redMetric?: RedMetric }
 ): Promise<RootSpanListResult> {
   const empty: RootSpanListResult = { rows: [], columns: [] }
   const tableName = ctx.semantics.traces.table.value
-  if (!tableName) {
-    return empty
-  }
+  if (!tableName) return empty
 
+  const database = boundSignalDatabase(ctx, 'traces')
+  const unixRange = ctx.query.unixTimeRange()
+  const trace = traceIdColumn(ctx)
   const redMetric = options?.redMetric ?? 'rate'
   const limit = options?.limit ?? ROOT_SPAN_LIMIT
-  const { extraWhere, orderBy } = buildRootListOrderAndExtraWhere(redMetric, {
+  const { extraWhere, rankColumn } = traceListMetric(redMetric, {
     time: timeColumn(ctx),
     status: statusColumn(ctx),
     duration: durationColumn(ctx),
   })
-
   const matchByAnySpan =
     spanScope(ctx) === 'all' && (redMetric === 'errors' || (ctx.query.filters.value?.length ?? 0) > 0)
-
-  let where: string
-  if (matchByAnySpan) {
-    const traceIds = await fetchMatchedTraceIds(ctx, tableName, redMetric, extraWhere, limit)
-    if (!traceIds) {
-      return empty
-    }
-    where = buildTracesContextWhere(ctx, {
-      rootOnly: true,
-      includeFilters: false,
-      extraWhere: [buildTraceIdInPredicate(traceIdColumn(ctx), traceIds)],
-    })
-  } else {
-    const baseWhere = buildTracesContextWhere(ctx, { rootOnly: true })
-    where = baseWhere && [baseWhere, ...extraWhere].join(' AND ')
-  }
-  if (!where) {
-    return empty
-  }
-
-  // Whole row: the list's Columns picker must be able to show every column of the table,
-  // not only the roles this view maps. Role aliases are added on top when the field map
-  // points a role at a different column, so the canonical keys stay readable.
+  const matchWhere = matchByAnySpan ? buildTracesContextWhere(ctx, { unixRange, rootOnly: false, extraWhere }) : ''
+  const rootWhere = buildTracesContextWhere(ctx, {
+    unixRange,
+    rootOnly: true,
+    includeFilters: !matchByAnySpan,
+    extraWhere: matchByAnySpan ? [] : extraWhere,
+  })
   const roleAliases = rootSpanSelectColumns(ctx).filter(({ alias, column }) => alias !== column)
   const selectCols = [
     '*',
     ...roleAliases.map(({ alias, column }) => `${quoteIdent(column)} AS ${quoteIdent(alias)}`),
   ].join(', ')
-  const sql = `SELECT ${selectCols}
+
+  async function read(sql: string) {
+    const response = await editorApi.runSQL(sql, database)
+    const records = response?.output?.[0]?.records
+    if (!records) throw new Error('Missing trace list records')
+    return records
+  }
+
+  async function fetchTotal(signal: AbortSignal) {
+    // Count displayed roots. An ID matching a child span may have no root in this window.
+    const table = quoteIdent(tableName)
+    const id = quoteIdent(trace)
+    const matched = matchWhere
+      ? ` AND ${id} IN (SELECT ${id} FROM ${table} WHERE ${matchWhere} AND ${id} IS NOT NULL)`
+      : ''
+    const sql = `SELECT COUNT(*) FROM ${table} WHERE ${rootWhere}${matched}`
+    const response = await editorApi.runSQL(sql, database, { signal, suppressErrorToast: true })
+    const counts: unknown[][] = response.output[0]?.records?.rows ?? []
+    const count = counts[0]?.[0]
+    if (typeof count === 'number' && !Number.isSafeInteger(count)) return undefined
+    return /^\d+$/.test(String(count)) ? String(count) : undefined
+  }
+
+  async function page(cursor?: TraceListCursor): Promise<RootSpanListResult> {
+    const { orderBy, after } = traceListOrder(quoteIdent(rankColumn), quoteIdent(trace), cursor)
+    let predicate = after
+    let next: TraceListCursor | undefined
+    let positions: Map<string, number> | undefined
+    if (matchWhere) {
+      const matches = await read(
+        buildMatchedTraceIdsSql({
+          tableName,
+          where: matchWhere,
+          traceIdColumn: trace,
+          rankColumn,
+          limit: limit + 1,
+          cursor,
+        })
+      )
+      const ranked: unknown[][] = matches.rows
+      const ids = ranked.slice(0, limit).map((row) => String(row[0]))
+      positions = new Map(ids.map((id, index) => [id, index]))
+      predicate = buildTraceIdInPredicate(trace, ids)
+      // Missing roots must not shorten the ID page or change its boundary.
+      if (ranked.length > limit) {
+        const traceId = ids[limit - 1]
+        const rank = ranked[limit - 1][1]
+        next = { traceId, rank, dataType: matches.schema.column_schemas[1].data_type }
+      }
+    }
+    const records = await read(`SELECT ${selectCols}
 FROM ${quoteIdent(tableName)}
-WHERE ${where}
+WHERE ${rootWhere}${predicate ? ` AND ${predicate}` : ''}
 ORDER BY ${orderBy}
-LIMIT ${limit}`
+LIMIT ${positions ? limit : limit + 1}`)
+    const columns = columnsFromRecords(records)
+    const rows = recordsToObjects(records)
+    if (positions) {
+      // A child span may rank differently from the root we display.
+      const order = positions
+      rows.sort((a, b) => (order.get(a.trace_id) ?? limit) - (order.get(b.trace_id) ?? limit))
+    } else if (rows.length > limit) {
+      rows.length = limit
+      const last = rows[limit - 1]
+      const dataType = columns.find((column) => column.name === rankColumn)?.data_type
+      if (!dataType) throw new Error('Missing trace rank column')
+      next = { traceId: last.trace_id, rank: last[rankColumn], dataType }
+    }
+    return { rows, columns, nextPage: next ? () => page(next) : undefined }
+  }
 
   try {
-    const response = await editorApi.runSQL(sql, boundSignalDatabase(ctx, 'traces'))
-    const records = response?.output?.[0]?.records
-    return {
-      rows: recordsToObjects(records),
-      columns: columnsFromRecords(records),
-    }
+    const first = await page()
+    if (first.nextPage) first.fetchTotal = fetchTotal
+    return first
   } catch (error) {
     console.error('Failed to fetch root span list:', error)
     return empty

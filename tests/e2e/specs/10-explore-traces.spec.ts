@@ -44,8 +44,8 @@ test.describe('explore traces (opentelemetry_traces_v2)', () => {
     const duration = waitSql(explore, DURATION, 25_000)
     await visit(explore, exploreUrl())
 
-    // The overview fetches the newest 100 root spans.
-    expect((await sqlRecords(await list)).rows).toHaveLength(Math.min(facts.roots, 100))
+    // The overview requests one extra root to detect the next page.
+    expect((await sqlRecords(await list)).rows).toHaveLength(Math.min(facts.roots, 101))
     ;(await Promise.all([rate, errors, duration])).forEach((response) => expect(response.status()).toBe(200))
 
     await expect(explore.locator('.red-chart-panel')).toHaveCount(3)
@@ -72,6 +72,40 @@ test.describe('explore traces (opentelemetry_traces_v2)', () => {
     // The widened query must still be drawn: toggling the scope must not blank the charts.
     await expectChartDrawn(explore, '.red-chart-panel')
     await expect.poll(() => explore.evaluate(() => window.location.hash)).toContain('spanScope=all')
+  })
+
+  test('continues the slow trace list by duration and trace ID', async ({ explore }) => {
+    const facts = requireFacts()
+    test.skip(facts.roots <= 100, 'requires more than one page of roots')
+    const first = waitSql(explore, /ORDER BY "duration_nano" DESC NULLS LAST, "trace_id" DESC\s+LIMIT 101/)
+    await visit(explore, exploreUrl('&tracesTab=traces&redMetric=duration'))
+    await first
+    const panel = explore.locator('.traces-embed-table')
+    await expect(panel.locator('.results-count')).toContainText(`(100/${facts.roots} `)
+    await expect(panel.locator('.arco-pagination')).toHaveCount(0)
+    await expect(panel.locator('.trace-id-link').first()).toBeVisible()
+    await expect(panel.locator('.vxe-loading.is--visible')).toHaveCount(0)
+    const scroll = panel.locator('.vxe-table--scroll-y-handle')
+    await expect.poll(() => scroll.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    await scroll.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    const more = panel.locator('button.dg-load-more')
+    await expect(more).toBeEnabled()
+    await expect
+      .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThanOrEqual(1)
+    const before = await scroll.evaluate((el) => el.scrollTop)
+    expect(before).toBeGreaterThan(0)
+    const next = waitSql(
+      explore,
+      /"duration_nano" [\s\S]*"trace_id" <[\s\S]*ORDER BY "duration_nano" DESC NULLS LAST, "trace_id" DESC/
+    )
+    await more.hover()
+    await explore.mouse.wheel(0, 130)
+    expect((await next).status()).toBe(200)
+    await expect(panel.locator('.results-count')).toContainText(`(${Math.min(facts.roots, 200)}/${facts.roots} `)
+    await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeCloseTo(before, 0)
   })
 
   test('Traces tab lists traces and opens one', async ({ explore }) => {

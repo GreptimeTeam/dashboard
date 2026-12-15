@@ -224,6 +224,7 @@ export default {
   'drilldown.traces.noTableDescription': 'Select a greptime_trace_v1 (or compatible) table above.',
   'drilldown.traces.erroredTracesTab': 'Errored traces',
   'drilldown.traces.slowTracesTab': 'Slow traces',
+  'drilldown.traces.schemaChanged': 'Trace columns have changed. Refresh the query to continue.',
   'drilldown.traces.breakdownTab': 'Breakdown',
   'drilldown.traces.breakdownByAttr': 'Group by',
   'drilldown.traces.breakdownByAttrPlaceholder': 'Select attributes',
