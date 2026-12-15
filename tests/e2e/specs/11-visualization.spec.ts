@@ -25,11 +25,11 @@ test.describe('visualization', () => {
   test('seeded dashboard opens in the viewer', { tag: '@smoke' }, async ({ app }) => {
     await visit(app, `/dashboard/perses?dashboard=${encodeURIComponent(E2E_DASHBOARD)}`)
     await expect(sidebarItem(app, E2E_DASHBOARD)).toBeVisible()
-    await expect(app.locator('iframe')).toHaveAttribute('src', new RegExp(`name=${E2E_DASHBOARD}\\.json`))
+    await expect(app.locator('iframe')).toHaveAttribute('src', /dashboard\.html$/)
     await expect(editButton(app)).toBeVisible({ timeout: 20_000 })
   })
 
-  test('switching dashboards detaches the previous iframe', async ({ app }) => {
+  test('switching dashboards reuses the iframe document', async ({ app }) => {
     const first = 'e2e-switch-first'
     const second = 'e2e-switch-second'
     const dashboardsUrl = (url: URL) => url.pathname === '/v1/dashboards'
@@ -40,16 +40,15 @@ test.describe('visualization', () => {
     try {
       await visit(app, `/dashboard/perses?dashboard=${first}`)
       const iframe = app.locator('iframe.perses-dashboard-iframe')
-      await expect(iframe).toHaveAttribute('src', new RegExp(`name=${first}\\.json$`))
       await expect(editButton(app)).toBeVisible()
-      const oldIframe = await iframe.elementHandle()
-      const oldFrame = await oldIframe.contentFrame()
-      await oldIframe.dispose()
-
+      const viewer = app.frameLocator('iframe.perses-dashboard-iframe')
+      const readTimeOrigin = () => iframe.evaluate((el: HTMLIFrameElement) => el.contentWindow?.performance.timeOrigin)
+      const initial = await readTimeOrigin()
+      await expect(viewer.getByRole('heading', { name: first, exact: true })).toBeVisible()
       await sidebarItem(app, second).click()
-      await expect(iframe).toHaveAttribute('src', new RegExp(`name=${second}\\.json$`))
-      await expect(editButton(app)).toBeVisible()
-      expect(oldFrame?.isDetached()).toBe(true)
+      await expect(viewer.getByRole('heading', { name: second, exact: true })).toBeVisible()
+      await expect(viewer.getByRole('heading', { name: first, exact: true })).toHaveCount(0)
+      expect(await readTimeOrigin()).toBe(initial)
     } finally {
       await app.unroute(dashboardsUrl)
     }
@@ -78,7 +77,7 @@ test.describe('visualization', () => {
         // Open it by URL: the sidebar re-selects after the list refreshes, so do not rely on the
         // selection left behind by the create step.
         await visit(app, `/dashboard/perses?dashboard=${encodeURIComponent(CRUD)}`)
-        await expect(app.locator('iframe')).toHaveAttribute('src', new RegExp(`name=${CRUD}\\.json`))
+        await expect(sidebarItem(app, CRUD)).toBeVisible()
         const viewer = app.frameLocator('iframe')
         await editButton(app).click({ timeout: 20_000 })
         await viewer.getByRole('button', { name: 'Add Panel' }).first().click()

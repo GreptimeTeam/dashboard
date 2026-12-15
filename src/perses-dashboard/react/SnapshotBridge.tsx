@@ -45,6 +45,7 @@ export default function SnapshotBridge({ dashboard, sourceDashboardName, datasou
   getPluginRef.current = getPlugin
 
   React.useEffect(() => {
+    let active = true
     const handleMessage = async (event: MessageEvent) => {
       if (event.data?.type !== 'create-snapshot-request') return
       if (window.parent === window) return
@@ -62,6 +63,7 @@ export default function SnapshotBridge({ dashboard, sourceDashboardName, datasou
         if (getLiveExportRuntime()) {
           await waitForVariablesReady(() => getLiveExportRuntime()?.variableState ?? prefetchContext.variableState)
         }
+        if (!active) throw new Error('Dashboard changed during snapshot export')
         // Refresh context after wait so variable values are current
         const readyContext = resolvePrefetchContext(fallback, getPluginFn)
         const variables = variableStateToSnapshotVariables(readyContext.variableState)
@@ -73,6 +75,7 @@ export default function SnapshotBridge({ dashboard, sourceDashboardName, datasou
           variables,
         })
 
+        if (!active) throw new Error('Dashboard changed during snapshot export')
         const snapshotData = result.dashboard.spec?.snapshot
         const notLoadedBefore = result.debug?.notLoadedCount
         window.parent.postMessage(
@@ -101,7 +104,10 @@ export default function SnapshotBridge({ dashboard, sourceDashboardName, datasou
     }
 
     window.addEventListener('message', handleMessage)
-    return () => window.removeEventListener('message', handleMessage)
+    return () => {
+      active = false
+      window.removeEventListener('message', handleMessage)
+    }
   }, [queryClient, sourceDashboardName])
 
   return null

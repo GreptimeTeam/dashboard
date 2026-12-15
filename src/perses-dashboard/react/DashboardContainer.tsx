@@ -68,11 +68,13 @@ function createBaseQueryClient(): QueryClient {
  * Remember the last success for the same query definition and show it until the new request returns. Time range and
  * variable values are not part of that identity. Snapshot dashboards use the base client and do not keep this cache.
  */
-function createDashboardQueryClient(): QueryClient {
+function createDashboardQueryClient(snapshot: boolean) {
   const client = createBaseQueryClient()
 
+  if (snapshot) return { client, dispose: () => client.clear() }
+
   const lastSuccessData = new Map<string, unknown>()
-  client.getQueryCache().subscribe((event) => {
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type === 'updated' && event.action.type === 'success' && usesDashboardPlaceholder(event.query.queryKey)) {
       lastSuccessData.set(dashboardPlaceholderIdentity(event.query.queryKey), event.query.state.data)
     }
@@ -88,7 +90,14 @@ function createDashboardQueryClient(): QueryClient {
     return defaulted
   }
 
-  return client
+  return {
+    client,
+    dispose() {
+      unsubscribe()
+      client.clear()
+      lastSuccessData.clear()
+    },
+  }
 }
 
 interface DashboardProps {
@@ -600,9 +609,20 @@ export default function Dashboard(props: DashboardProps = {}) {
     },
   } as any)
 
-  const [queryClient] = React.useState(() =>
-    isSnapshotDashboardContent(file.content) ? createBaseQueryClient() : createDashboardQueryClient()
+  const [{ client: queryClient, dispose }] = React.useState(() =>
+    createDashboardQueryClient(isSnapshotDashboardContent(file.content))
   )
+  React.useEffect(
+    () => () => {
+      // Child query observers schedule cache timers as they unsubscribe during unmount.
+      // Clear the client after those cleanups and any cancelled fetches have settled.
+      void queryClient.cancelQueries().then(dispose)
+    },
+    [queryClient, dispose]
+  )
+
+  const [saveLifetime] = React.useState(() => new AbortController())
+  React.useEffect(() => () => saveLifetime.abort(), [saveLifetime])
 
   const save = React.useCallback(
     async (dashboardJSON: DashboardResource | EphemeralDashboardResource): Promise<boolean> => {
@@ -610,9 +630,18 @@ export default function Dashboard(props: DashboardProps = {}) {
         const requestId = `save-${Date.now()}-${Math.random()}`
         const normalizedDashboardJSON = ensureTraceTableLinks(dashboardJSON)
 
+        const cleanup = () => {
+          clearTimeout(timeout)
+          window.removeEventListener('message', handleMessage)
+          saveLifetime.signal.removeEventListener('abort', onAbort)
+        }
+        const onAbort = () => {
+          cleanup()
+          reject(new Error('Dashboard closed during save'))
+        }
         const handleMessage = (event: MessageEvent) => {
           if (event.data.type === 'save-dashboard-response' && event.data.requestId === requestId) {
-            window.removeEventListener('message', handleMessage)
+            cleanup()
             if (event.data.success) {
               setSaveRefreshToken((prev) => prev + 1)
               resolve(true)
@@ -622,6 +651,11 @@ export default function Dashboard(props: DashboardProps = {}) {
           }
         }
 
+        const timeout = window.setTimeout(() => {
+          cleanup()
+          reject(new Error('Save request timeout'))
+        }, 30000)
+        saveLifetime.signal.addEventListener('abort', onAbort)
         window.addEventListener('message', handleMessage)
 
         if (window.parent !== window) {
@@ -638,16 +672,12 @@ export default function Dashboard(props: DashboardProps = {}) {
             '*'
           )
         } else {
+          cleanup()
           reject(new Error('Not in iframe context'))
         }
-
-        setTimeout(() => {
-          window.removeEventListener('message', handleMessage)
-          reject(new Error('Save request timeout'))
-        }, 30000)
       })
     },
-    [name, file]
+    [name, file, saveLifetime]
   )
 
   const INIT_DATA: DashboardResource = React.useMemo(

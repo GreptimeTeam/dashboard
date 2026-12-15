@@ -1,5 +1,5 @@
 <template lang="pug">
-iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="iframeSrc")
+iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
 </template>
 
 <script lang="ts" setup name="PersesDashboardIframe">
@@ -60,9 +60,9 @@ iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="ifra
   const appStore = useAppStore()
 
   const dashboardIframe = ref<HTMLIFrameElement | null>(null)
-  const readyIframes = new WeakSet<HTMLIFrameElement>()
+  let iframeReady = false
 
-  const iframeSrc = computed(() => `${import.meta.env.BASE_URL}dashboard.html?name=${props.name}`)
+  const iframeSrc = `${import.meta.env.BASE_URL}dashboard.html`
 
   const createEmptyDashboard = () => {
     const dashboardName = props.name.split('.')[0] || 'empty-dashboard'
@@ -88,7 +88,7 @@ iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="ifra
 
   const sendDashboardData = () => {
     const iframe = dashboardIframe.value
-    if (iframe?.contentWindow && readyIframes.has(iframe)) {
+    if (iframe?.contentWindow && iframeReady) {
       let fileData = props.file
       if (!fileData || !fileData.content || fileData.content.trim() === '') {
         const emptyDashboard = createEmptyDashboard()
@@ -144,15 +144,14 @@ iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="ifra
     () => {
       sendDashboardData()
     },
-    // When the URL changes, wait for Vue to replace the old iframe before sending data.
-    { deep: true, flush: 'post' }
+    { deep: true }
   )
 
   const handleMessage = async (event: MessageEvent) => {
     if (event.data.type === 'dashboard-iframe-ready') {
       const iframe = dashboardIframe.value
       if (iframe && event.source === iframe.contentWindow) {
-        readyIframes.add(iframe)
+        iframeReady = true
         sendDashboardData()
       }
       return

@@ -6,7 +6,11 @@ import Drawer from '@mui/material/Drawer'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { ReactRouterProvider } from '@perses-dev/plugin-system'
 import Dashboard from '@/perses-dashboard/react/DashboardContainer'
-import { WorkbenchProvider, PersesDashboardFile } from '@/perses-dashboard/react/WorkbenchProvider'
+import {
+  WorkbenchProvider,
+  WorkbenchContextType,
+  PersesDashboardFile,
+} from '@/perses-dashboard/react/WorkbenchProvider'
 import {
   TraceModalPayload,
   isTraceModalPayload,
@@ -101,21 +105,23 @@ function buildTraceGanttFile(payload: TraceModalPayload): PersesDashboardFile {
   }
 }
 
-function StandaloneApp() {
-  const [dashboardData, setDashboardData] = useState<any>(null)
-  const [traceModalPayload, setTraceModalPayload] = useState<TraceModalPayload | null>(null)
-  const [traceModalFile, setTraceModalFile] = useState<PersesDashboardFile | null>(null)
-  const isUnresolvedTemplateValue = (value?: string): boolean => {
-    if (!value) return true
-    return /^\$\{[^}]+\}$/.test(value.trim())
-  }
+type DashboardData = WorkbenchContextType & React.ComponentProps<typeof Dashboard>
 
+function StandaloneApp() {
+  const [dashboardData, setDashboardData] = useState<DashboardData | null>(null)
   useEffect(() => {
+    let currentName: string | undefined
     const handleMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'update-dashboard') {
         try {
-          const pureData = JSON.parse(JSON.stringify(event.data.data))
-          setDashboardData(pureData)
+          const data = event.data.data
+          if (event.source !== window.parent || !data?.file) return
+          if (data.name !== currentName) {
+            currentName = data.name
+            // A new dashboard starts with its own variable and time range defaults.
+            window.history.replaceState(null, '', `${window.location.pathname}?name=${encodeURIComponent(data.name)}`)
+          }
+          setDashboardData(data)
         } catch (e) {
           console.error('[ReactDashboard] Failed to parse dashboard data:', e)
         }
@@ -130,6 +136,34 @@ function StandaloneApp() {
 
     return () => window.removeEventListener('message', handleMessage)
   }, [])
+
+  if (!dashboardData) {
+    return (
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          height: '100vh',
+          background: '#fff',
+          fontFamily: 'sans-serif',
+        }}
+      >
+        Loading Dashboard...
+      </div>
+    )
+  }
+
+  return <DashboardSession key={dashboardData.name} dashboardData={dashboardData} />
+}
+
+function DashboardSession({ dashboardData }: { dashboardData: DashboardData }) {
+  const [traceModalPayload, setTraceModalPayload] = useState<TraceModalPayload | null>(null)
+  const [traceModalFile, setTraceModalFile] = useState<PersesDashboardFile | null>(null)
+  const isUnresolvedTemplateValue = (value?: string): boolean => {
+    if (!value) return true
+    return /^\$\{[^}]+\}$/.test(value.trim())
+  }
 
   useEffect(() => {
     const handleDocumentClick = (event: MouseEvent) => {
@@ -179,24 +213,7 @@ function StandaloneApp() {
     return () => document.removeEventListener('click', handleDocumentClick, true)
   }, [])
 
-  if (!dashboardData) {
-    return (
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          height: '100vh',
-          background: '#fff',
-          fontFamily: 'sans-serif',
-        }}
-      >
-        Loading Dashboard...
-      </div>
-    )
-  }
-
-  const { file } = dashboardData as { file: PersesDashboardFile }
+  const { file } = dashboardData
   const modalTraceId = traceModalPayload?.traceId || ''
   const modalDatabase = traceModalPayload?.database || dashboardData.database || ''
   const closeTraceModal = () => {
