@@ -48,6 +48,8 @@ export default {
   'dashboard.result': '结果',
   'dashboard.results': '结果：',
   'dashboard.rowCount': '行数',
+  'dashboard.previewLimit': '无法自动分页，仅返回前 {count} 行。请缩小查询范围或指定 LIMIT。',
+  'dashboard.boundaryLimit': '相同排序键的记录过多，已在第 {count} 行停止加载。请增加排序列或缩小查询范围。',
   'dashboard.matchingRows': '行',
   'dashboard.loadedRows': '已加载 {count} 行',
   'dashboard.runAll': '运行全部',

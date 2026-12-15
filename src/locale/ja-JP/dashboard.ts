@@ -48,6 +48,10 @@ export default {
   'dashboard.result': '結果',
   'dashboard.results': '結果: ',
   'dashboard.rowCount': '行数',
+  'dashboard.previewLimit':
+    '自動ページングを利用できないため、先頭 {count} 行のみ取得しました。条件を絞るか LIMIT を指定してください。',
+  'dashboard.boundaryLimit':
+    '同じソートキーの行が多いため、{count} 行で読み込みを停止しました。ソート列を追加するか条件を絞ってください。',
   'dashboard.matchingRows': '行',
   'dashboard.loadedRows': '{count} 行を読み込み済み',
   'dashboard.runAll': 'すべて実行',

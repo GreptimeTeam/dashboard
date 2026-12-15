@@ -123,6 +123,7 @@
                   @update:ordered-names="onPanelOrder"
                   @update:visible-names="onPanelVisible"
                 )
+      a-alert(v-if="limitNotice" type="warning") {{ $t(limitNotice === 'boundary' ? 'dashboard.boundaryLimit' : 'dashboard.previewLimit', { count: returnedCount }) }}
       LogTableData(
         :key="`${queryState.table}-${columnModeKey}`"
         :wrap-line="wrap"
@@ -132,6 +133,7 @@
         :loading="queryLoading"
         :has-more="hasMore"
         :loading-more="loadingMore"
+        :load-more-failed="loadMoreFailed"
         :sql-mode="queryState.editorType"
         :ts-column="queryState.tsColumn"
         :column-mode="columnMode"
@@ -214,11 +216,14 @@
     queryState,
     loading: queryLoading,
     loadingMore,
+    loadMoreFailed,
+    limitNotice,
+    returnedCount,
     hasMore,
     columns,
     rows,
     totalRowCount,
-  } = useQueryExecution(builder, textEditor, timeRange)
+  } = useQueryExecution(builder, textEditor, timeRange, true)
   // 5. URL sync
   const urlSync = useQueryUrlSync({
     builderFormState,

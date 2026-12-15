@@ -43,3 +43,34 @@ it('only prefetches for fresh downward intent, with a manual retry after failure
   grid.requestLoadMore()
   expect(request).toHaveBeenCalledTimes(2)
 })
+
+it('continues at the scroll limit without another VXE scroll event', () => {
+  const request = vi.fn()
+  const grid = useLoadMore({
+    rootEl: ref(null),
+    rowHeight: () => 28,
+    hasMore: () => true,
+    loadingMore: () => false,
+    failed: () => false,
+    wrapLine: () => false,
+    data: () => [],
+    request,
+    onScrollActivity: () => undefined,
+  })
+  const bottom = () => grid.onScroll({ isY: true, scrollTop: 800, scrollHeight: 1000, bodyHeight: 200 })
+  bottom()
+  grid.onWheel({ deltaY: -10, deltaX: 0 } as WheelEvent)
+  grid.onWheel({ deltaY: 10, deltaX: 20 } as WheelEvent)
+  grid.onWheel({ deltaY: 10, deltaX: 0, ctrlKey: true } as WheelEvent)
+  expect(request).not.toHaveBeenCalled()
+  grid.onWheel({ deltaY: 10, deltaX: 0 } as WheelEvent)
+  grid.onWheel({ deltaY: 10, deltaX: 0 } as WheelEvent)
+  expect(request).toHaveBeenCalledTimes(1)
+  bottom()
+  const touch = (clientX: number, clientY: number) => ({ touches: [{ clientX, clientY }] } as unknown as TouchEvent)
+  grid.onTouchStart(touch(0, 100))
+  grid.onTouchMove(touch(50, 99))
+  expect(request).toHaveBeenCalledTimes(1)
+  grid.onTouchMove(touch(50, 50))
+  expect(request).toHaveBeenCalledTimes(2)
+})

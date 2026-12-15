@@ -51,6 +51,7 @@ export type CellTextOf = (value: unknown, column: ColumnType | TSColumn | null |
 export function buildDisplayRows(
   input: LogsTableFieldsInput & {
     data: TableData[]
+    startIndex?: number
     columnMode: LogsColumnMode
     textOf: CellTextOf
   }
@@ -66,7 +67,7 @@ export function buildDisplayRows(
   const metaByName = new Map(columns.map((c) => [c.name, c]))
 
   return data.map((record, index) => {
-    const rowIndex = typeof record.__rowIndex === 'number' ? record.__rowIndex : index
+    const rowIndex = typeof record.__rowIndex === 'number' ? record.__rowIndex : (input.startIndex ?? 0) + index
     const out: TableData = { __rowIndex: rowIndex }
 
     if (tsName) {
@@ -93,27 +94,4 @@ export function buildDisplayRows(
     })
     return out
   })
-}
-
-const sameRowContent = (left: TableData, right: TableData) => {
-  if (left === right) return true
-  if (!left || !right) return false
-  const leftKeys = Object.keys(left)
-  const rightKeys = Object.keys(right)
-  if (leftKeys.length !== rightKeys.length) return false
-  for (const key of leftKeys) {
-    if (!Object.prototype.hasOwnProperty.call(right, key) || !Object.is(left[key], right[key])) {
-      return false
-    }
-  }
-  return true
-}
-
-/** True only when `next` keeps the same previous rows as its prefix (normalized rows may be new objects). */
-export function isAppendedRows(previous: TableData[], next: TableData[]): boolean {
-  if (previous.length === 0 || next.length <= previous.length) return false
-  for (let index = 0; index < previous.length; index += 1) {
-    if (!sameRowContent(previous[index], next[index])) return false
-  }
-  return true
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ColumnType, TSColumn } from '@/types/query'
-import { buildDisplayRows, getSeparateFields, getVisibleFieldNames, isAppendedRows, isTimeColumn } from './table-data'
+import { buildDisplayRows, getSeparateFields, getVisibleFieldNames, isTimeColumn } from './table-data'
 
-const tsColumn: TSColumn = { name: 'time', title: 'time', data_type: 'TimestampNanosecond' }
+const tsColumn: TSColumn = { name: 'time', data_type: 'TimestampNanosecond' }
 
 const columns: ColumnType[] = [
   { name: 'level', title: 'level', data_type: 'String' },
@@ -19,9 +19,9 @@ const fieldsInput = {
 
 describe('isTimeColumn', () => {
   it('detects date-typed columns', () => {
-    expect(isTimeColumn({ name: 't', data_type: 'TimestampMillisecond' })).toBe(true)
-    expect(isTimeColumn({ name: 't', data_type: 'Date' })).toBe(true)
-    expect(isTimeColumn({ name: 't', data_type: 'String' })).toBe(false)
+    expect(isTimeColumn({ name: 't', title: 't', data_type: 'TimestampMillisecond' })).toBe(true)
+    expect(isTimeColumn({ name: 't', title: 't', data_type: 'Date' })).toBe(true)
+    expect(isTimeColumn({ name: 't', title: 't', data_type: 'String' })).toBe(false)
     expect(isTimeColumn(null)).toBe(false)
   })
 })
@@ -121,29 +121,5 @@ describe('buildDisplayRows', () => {
       textOf,
     })
     expect(rows[0].__rowIndex).toBe(42)
-  })
-})
-
-describe('isAppendedRows', () => {
-  it('recognizes appended rows even when normalized row objects are recreated', () => {
-    const previous = [{ time: 1, level: 'info' }]
-    const next = [
-      { time: 1, level: 'info' },
-      { time: 2, level: 'warn' },
-    ]
-    expect(isAppendedRows(previous, next)).toBe(true)
-  })
-
-  it('does not treat a replaced result set as append', () => {
-    const previous = [{ time: 1, level: 'info' }]
-    const next = [
-      { time: 10, level: 'error' },
-      { time: 11, level: 'error' },
-    ]
-    expect(isAppendedRows(previous, next)).toBe(false)
-  })
-
-  it('does not treat same-length replacement as append', () => {
-    expect(isAppendedRows([{ time: 1 }], [{ time: 1 }])).toBe(false)
   })
 })

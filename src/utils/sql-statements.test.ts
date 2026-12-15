@@ -67,3 +67,25 @@ describe('findStatementsInSelection', () => {
     expect(findStatementsInSelection(statements, from, to)).toEqual([])
   })
 })
+
+it('ignores selected comments and whitespace attached to the next statement', () => {
+  const sql = 'SELECT 1; -- first\n /* second */ SELECT 2;'
+  const statements = parseSqlStatements(sql)
+  expect(findStatementsInSelection(statements, 0, sql.indexOf('SELECT 2')).map((item) => item.index)).toEqual([0])
+  expect(findStatementsInSelection(statements, sql.indexOf('first'), sql.indexOf('second') + 2)).toEqual([])
+})
+
+it.each(['\n', '\r\n'])('keeps the cursor in a trailing comment on the preceding statement (%j)', (newline) => {
+  const sql = `SELECT 1; -- 第一条查询; ${newline}SELECT 2;`
+  const statements = parseSqlStatements(sql)
+  expect(statements.map((s) => s.text)).toEqual(['SELECT 1;', 'SELECT 2;'])
+  expect(findStatementAtPosition(statements, sql.indexOf('查询'))?.index).toBe(0)
+  expect(findStatementAtPosition(statements, sql.indexOf(newline))?.index).toBe(0)
+  expect(findStatementAtPosition(statements, sql.indexOf('SELECT 2'))?.index).toBe(1)
+  expect(findStatementsInSelection(statements, sql.indexOf('--'), sql.indexOf(newline))).toEqual([])
+})
+
+it('keeps standalone leading comments with the following query', () => {
+  const sql = 'SELECT 1;\n-- 第二条查询\nSELECT 2;'
+  expect(findStatementAtPosition(parseSqlStatements(sql), sql.indexOf('第二'))?.index).toBe(1)
+})

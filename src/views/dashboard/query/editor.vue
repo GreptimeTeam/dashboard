@@ -11,7 +11,7 @@ a-card.editor-card.editor-card--inset.gpt-query-editor-inset(:bordered="false")
       )
         template(#icon)
           icon-play-arrow
-        a-popover(position="bl" content-class="code-tooltip" :content="currentStatement")
+        a-popover(position="bl" content-class="code-tooltip" :content="runPreview")
           div {{ $t('dashboard.runQuery') + runQueryTargetLabel }}
       a-button-group.explain-toolbar-group
         QueryToolbarRunButton(
@@ -236,6 +236,7 @@ a-modal(
   const currentQueryNumber = ref<number>(0)
   const currentStatement = ref<string>('')
   /** Selected statements for the primary Run button label, e.g. #2-#3. */
+  const runPreview = ref('')
   const selectedQueryNumbers = ref<number[]>([])
   const runQueryTargetLabel = computed(() => {
     if (queryType.value !== 'sql') return ''
@@ -320,6 +321,7 @@ a-modal(
   watch(() => props.focusMode, remeasureEditors)
 
   const updateCurrentStatement = (sql: string, selection: { from: number; to: number }) => {
+    runPreview.value = sql
     if (!sql) {
       currentQueryNumber.value = 0
       currentStatement.value = ''
@@ -341,7 +343,11 @@ a-modal(
     const selectedStatements =
       selection.from !== selection.to ? findStatementsInSelection(statements, selection.from, selection.to) : []
     selectedQueryNumbers.value = selectedStatements.map(({ index }) => index + 1)
-    const result = findStatementAtPosition(statements, selection.from)
+    const result =
+      selection.from === selection.to ? findStatementAtPosition(statements, selection.from) : selectedStatements[0]
+    runPreview.value = selectedStatements.length
+      ? selectedStatements.map(({ statement }) => statement.text).join('\n')
+      : result?.statement.text ?? ''
 
     if (result) {
       const { statement, index } = result
@@ -525,7 +531,8 @@ a-modal(
       const selected =
         selection.from !== selection.to ? findStatementsInSelection(statements, selection.from, selection.to) : []
 
-      if (selected.length > 1) {
+      if (selection.from !== selection.to) {
+        if (!selected.length) return { code: '' }
         return {
           code: selected.map(({ statement }) => statement.text).join('\n'),
           provenance: {
@@ -534,16 +541,6 @@ a-modal(
           },
         }
       }
-      if (selected.length === 1) {
-        return {
-          code: selected[0].statement.text,
-          provenance: {
-            sourceStatements: statements,
-            executedStatementIndexes: [selected[0].index],
-          },
-        }
-      }
-
       const result = findStatementAtPosition(statements, selection.from)
       if (result) {
         return {
@@ -561,6 +558,7 @@ a-modal(
 
   const executePartQuery = async () => {
     const { code, provenance } = resolveStatementToRun()
+    if (!code.trim()) return
     const res = await runQuery(code, queryType.value, false, promForm, 'run-part', provenance)
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)

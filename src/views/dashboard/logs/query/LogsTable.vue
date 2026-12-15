@@ -10,6 +10,7 @@
     :loading="loading"
     :has-more="hasMore"
     :loading-more="loadingMore"
+    :load-more-failed="loadMoreFailed"
     :size="size"
     :show-header="showHeader"
     :wrap-line="wrapLine"
@@ -65,6 +66,7 @@
       hasMore?: boolean
       /** A load-more request is in flight. */
       loadingMore?: boolean
+      loadMoreFailed?: boolean
       /** Disable row virtualization (small previews). */
       virtual?: boolean
       showHeader?: boolean

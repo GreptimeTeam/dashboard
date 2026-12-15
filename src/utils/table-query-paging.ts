@@ -1,5 +1,8 @@
-import { andWherePredicate, DEFAULT_SCROLL_PAGE_SIZE, type KeysetOrderDir } from './time-keyset'
+import { cursorLiteral, DEFAULT_SCROLL_PAGE_SIZE, type KeysetOrderDir } from './time-keyset'
 import { maskSqlLiterals, topLevelSql } from './sql-top-level'
+
+export const MAX_PREVIEW_ROWS = 10_000
+export const MAX_BOUNDARY_ROWS = 10_000
 
 const IDENT = '(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|[A-Za-z_][\\w$]*)'
 const REF = String.raw`(?:${IDENT}\s*\.\s*)*${IDENT}`
@@ -19,14 +22,16 @@ export type PagingSchemaColumn = { name: string; dataType: string; nullable: boo
 type TimeSelect = {
   table: string
   beforeOrder: string
+  whereIndex?: number
   fromIndex: number
   orderSql: string
   ordering: OrderColumn[]
-  needsClock: boolean
+  clockRanges: { start: number; end: number }[]
 }
 
 export type TimePagingPlan = {
   beforeOrder: string
+  whereIndex?: number
   countSql: string
   orderSql: string
   ordering: CursorColumn[]
@@ -41,17 +46,8 @@ function columnName(ref: string): string {
   return name.toLowerCase()
 }
 
-function nowCalls(sql: string) {
-  const uncommented = maskSqlLiterals(sql, true)
-  return [...maskSqlLiterals(sql).matchAll(NOW)].filter(
-    ({ index, 0: call }) =>
-      !uncommented.slice(0, index).trimEnd().endsWith('.') &&
-      /^NOW\s*\(\s*\)$/i.test(uncommented.slice(index, index! + call.length))
-  )
-}
-
 function splitList(sql: string): string[] {
-  const commas = Array.from(topLevelSql(sql).matchAll(/,/g), (match) => match.index!)
+  const commas = Array.from(topLevelSql(sql).matchAll(/,/g), (match) => match.index ?? 0)
   return [-1, ...commas].map((start, index) => sql.slice(start + 1, commas[index]).trim())
 }
 
@@ -64,7 +60,8 @@ export function isUnboundedSelect(sql: string): boolean {
 export function parseTimePagingSelect(statement: string): TimeSelect | null {
   const sql = statement.trim().replace(/;$/, '').trimEnd()
   const flat = topLevelSql(sql)
-  if (!isUnboundedSelect(sql) || !/^\s*SELECT\b/i.test(flat)) return null
+  const start = /^\s*SELECT\b/i.exec(flat)
+  if (!start || /\b(?:LIMIT|FETCH)\b/i.test(flat)) return null
   if (
     /[;$]|\b(?:OFFSET|GROUP\s+BY|HAVING|UNION|INTERSECT|EXCEPT|JOIN|INTO|QUALIFY|WINDOW|FOR\s+UPDATE|FOR\s+SHARE)\b/i.test(
       flat
@@ -88,15 +85,15 @@ export function parseTimePagingSelect(statement: string): TimeSelect | null {
   if (!source) return null
   // DESC is sent separately. Only use the fully validated table reference there.
   const table = source[1]
-  const fields = uncommented.slice(/^\s*SELECT\b/i.exec(flat)![0].length, from.index).trim()
+  const fields = uncommented.slice(start[0].length, from.index).trim()
   const projection = fields === '*' ? null : splitList(fields)
   if (projection && projection.some((field) => !REFERENCE.test(field))) return null
 
   const orderStart = order.index + order[0].length
   const orderMatches = splitList(uncommented.slice(orderStart)).map((field) => ORDER.exec(field))
-  if (orderMatches.some((match) => !match)) return null
+  if (!orderMatches.every((match): match is RegExpExecArray => match !== null)) return null
   const ordering = orderMatches.map((match) => {
-    const [, ref, sort, nulls] = match!
+    const [, ref, sort, nulls] = match
     const direction: KeysetOrderDir = sort?.toUpperCase() === 'DESC' ? 'DESC' : 'ASC'
     return {
       name: columnName(ref),
@@ -110,18 +107,32 @@ export function parseTimePagingSelect(statement: string): TimeSelect | null {
     return null
 
   const beforeOrder = sql.slice(0, order.index).trimEnd()
-  const filter = where ? sql.slice(where.index + where[0].length, order.index) : ''
-  const timeCalls = nowCalls(filter)
-  const masked = maskSqlLiterals(filter).split('')
-  timeCalls.forEach(({ index, 0: call }) => masked.fill(' ', index, index! + call.length))
+  const filterStart = where ? where.index + where[0].length : order.index
+  const filter = sql.slice(filterStart, order.index)
+  const maskedFilter = maskSqlLiterals(filter)
+  const masked = maskedFilter.split('')
+  const clockRanges: TimeSelect['clockRanges'] = []
+  Array.from(maskedFilter.matchAll(NOW)).forEach(({ index, 0: call }) => {
+    if (index == null) return
+    const offset = filterStart + index
+    const end = offset + call.length
+    if (
+      uncommented.slice(filterStart, offset).trimEnd().endsWith('.') ||
+      !/^NOW\s*\(\s*\)$/i.test(uncommented.slice(offset, end))
+    )
+      return
+    masked.fill(' ', index, index + call.length)
+    clockRanges.push({ start: offset, end })
+  })
   if (UNSUPPORTED_FILTER.test(masked.join(''))) return null
   return {
     table,
     beforeOrder,
+    whereIndex: where?.index,
     fromIndex: from.index,
     orderSql: sql.slice(order.index),
     ordering,
-    needsClock: timeCalls.length > 0,
+    clockRanges,
   }
 }
 
@@ -133,29 +144,29 @@ export function shapeScrollPagingSql(
 ): { execSql: string; plan: TimePagingPlan } | null {
   const columns = new Map(schema.map((column) => [column.name, column]))
   const lead = columns.get(select.ordering[0].name)
-  if (!lead || !/^timestamp/i.test(lead.dataType) || (select.needsClock && !/^-?\d+$/.test(clock ?? ''))) return null
+  if (!lead || !/^timestamp/i.test(lead.dataType) || (select.clockRanges.length && !/^-?\d+$/.test(clock ?? '')))
+    return null
 
   const ordering: CursorColumn[] = []
-  for (const column of select.ordering) {
+  for (let i = 0; i < select.ordering.length; i += 1) {
+    const column = select.ordering[i]
     const metadata = columns.get(column.name)
     if (!metadata || !ORDER_TYPES.test(metadata.dataType)) return null
     ordering.push({ ...column, dataType: metadata.dataType, nullable: metadata.nullable })
   }
-  let beforeOrder = select.beforeOrder
-  if (select.needsClock) {
-    const matches = nowCalls(beforeOrder)
-    for (const match of matches.reverse()) {
-      const start = match.index!
-      // NOW returns a timestamp. Keep that type for comparison and interval arithmetic.
-      beforeOrder = `${beforeOrder.slice(0, start)}CAST(${clock} AS TIMESTAMP(9))${beforeOrder.slice(
-        start + match[0].length
-      )}`
-    }
-  }
+  let { beforeOrder } = select
+  // Replace from right to left so the original offsets remain valid.
+  select.clockRanges
+    .slice()
+    .reverse()
+    .forEach(({ start, end }) => {
+      beforeOrder = `${beforeOrder.slice(0, start)}CAST(${clock} AS TIMESTAMP(9))${beforeOrder.slice(end)}`
+    })
   return {
     execSql: `${beforeOrder}\n${select.orderSql}\nLIMIT ${pageSize + 1}`,
     plan: {
       beforeOrder,
+      whereIndex: select.whereIndex,
       countSql: `SELECT COUNT(*) ${beforeOrder.slice(select.fromIndex)}`,
       orderSql: select.orderSql,
       ordering,
@@ -170,25 +181,6 @@ export function cursorIndexes(plan: TimePagingPlan, names: string[]): number[] {
 
 export function sameCursor(left: unknown[], right: unknown[], indexes: number[]): boolean {
   return indexes.every((index) => left[index] === right[index])
-}
-
-const TIMESTAMP_PRECISIONS: Record<string, number> = { second: 0, millisecond: 3, microsecond: 6, nanosecond: 9 }
-
-function cursorLiteral(dataType: string, value: unknown): string {
-  const type = dataType.toLowerCase()
-  if (/^(string|varchar|text)$/.test(type) && typeof value === 'string') {
-    return `'${value.replace(/'/g, "''")}'`
-  }
-  if (type === 'boolean' && typeof value === 'boolean') return String(value)
-  const integer = typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value))
-  if (integer && /^-?\d+$/.test(String(value))) {
-    if (type.startsWith('timestamp')) {
-      const precision = TIMESTAMP_PRECISIONS[type.slice('timestamp'.length)] ?? Number(/\((\d)\)/.exec(type)?.[1] ?? 3)
-      return `CAST(${value} AS TIMESTAMP(${precision}))`
-    }
-    return String(value)
-  }
-  throw new Error(`Unsupported ${dataType} cursor value`)
 }
 
 export function buildScrollPagingLoadMoreSql(plan: TimePagingPlan, cursor: unknown[], indexes: number[]) {
@@ -207,9 +199,15 @@ export function buildScrollPagingLoadMoreSql(plan: TimePagingPlan, cursor: unkno
     prefix.push(`${sql} = ${literal}`)
   })
 
-  const query = (predicate: string) => andWherePredicate(`${plan.beforeOrder}\n${plan.orderSql}`, predicate)
+  const { beforeOrder, whereIndex, orderSql } = plan
+  // Reuse the validated offsets. NOW replacements occur only after WHERE.
+  const head =
+    whereIndex === undefined
+      ? `${beforeOrder}\nWHERE`
+      : `${beforeOrder.slice(0, whereIndex)}WHERE (\n${beforeOrder.slice(whereIndex + 5).trim()}\n) AND`
+  const query = (predicate: string) => `${head} (${predicate})\n${orderSql}`
   return {
     next: `${query(after.map((term) => `(${term})`).join(' OR ') || 'FALSE')}\nLIMIT ${plan.pageSize + 1}`,
-    boundary: query(prefix.join(' AND ')),
+    boundary: `${query(prefix.join(' AND '))}\nLIMIT ${MAX_BOUNDARY_ROWS + 1}`,
   }
 }

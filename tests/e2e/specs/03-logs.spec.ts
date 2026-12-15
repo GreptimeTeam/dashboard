@@ -72,6 +72,61 @@ test.describe('logs query', () => {
     await expectPageShown(app, 10)
   })
 
+  test('scrolls by the builder page size and preserves the matching total', async ({ app }) => {
+    await openLogs(app, logsUrl({ limit: 5 }))
+    await expectPageShown(app, 5)
+    await expectPageTotal(app, 60)
+    const grid = app.locator('#log-table-container')
+    await grid.locator('.vxe-table--scroll-y-handle').evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    await grid.locator('button.dg-load-more').click()
+    await expectPageShown(app, 10)
+    await expectPageTotal(app, 60)
+  })
+
+  test('retries a failed continuation with the same cursor', async ({ app }) => {
+    await openLogs(app, logsUrl({ limit: 5 }))
+    await expectPageShown(app, 5)
+    const grid = app.locator('#log-table-container')
+    const more = grid.locator('button.dg-load-more')
+    const pattern = '**/v1/sql*'
+    const requests: string[] = []
+    await app.route(pattern, async (route) => {
+      const sql = new URLSearchParams(route.request().postData() ?? '').get('sql') ?? ''
+      if (!LOGS_SELECT.test(sql)) return route.fallback()
+      requests.push(sql)
+      if (requests.length === 1) return route.fulfill({ json: { output: [] } })
+      return route.fallback()
+    })
+    try {
+      await grid.locator('.vxe-table--scroll-y-handle').evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await more.click()
+      await expect(more).toContainText(/retry|重试|再試行/i)
+      await more.press('Enter')
+      await expectPageShown(app, 10)
+      expect(requests).toHaveLength(2)
+      expect(requests[0]).toBe(requests[1])
+    } finally {
+      await app.unroute(pattern)
+    }
+  })
+
+  test('honours an explicit text editor limit without requesting another page', async ({ app }) => {
+    const sql = 'SELECT * FROM opentelemetry_logs ORDER BY "timestamp" asc LIMIT 5'
+    const response = waitSql(app, sql)
+    await visit(
+      app,
+      `/dashboard/logs-query?editorType=text&timeLength=-1&editorSql=${encodeURIComponent(sql)}&queryId=logs-limit-five`
+    )
+    await response
+    await expectPageShown(app, 5)
+    await expectPageTotal(app, 5)
+    await expect(app.locator('#log-table-container button.dg-load-more')).toHaveCount(0)
+  })
+
   test('renders quotes, angle brackets and emoji literally', async ({ app }) => {
     await openLogs(app, logsUrl())
     // Row 0 is the newest seed row (DESC by timestamp) and carries the tricky message: an

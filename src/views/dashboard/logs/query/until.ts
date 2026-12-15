@@ -259,9 +259,11 @@ export function removeLimitFromSql(sql: string): string {
   return `${sql.slice(0, match.index)}${sql.slice(match.index + match[0].length)}`.trim()
 }
 
-export function parseOrderBy(sql: string) {
-  const match = sql.match(/ORDER BY\s+\w+\s+(desc|asc)+/i)
-  return match ? match[1] : null
+export function parseOrderBy(sql: string): 'ASC' | 'DESC' | null {
+  const order = /\bORDER\s+BY\b/i.exec(topLevelSql(sql))
+  if (!order) return null
+  const first = topLevelSql(sql.slice(order.index + order[0].length)).split(',')[0]
+  return /\bDESC\b/i.test(first) ? 'DESC' : 'ASC'
 }
 
 /**

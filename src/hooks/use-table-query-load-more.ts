@@ -1,6 +1,6 @@
 import editorAPI from '@/api/editor'
 import type { ResultType } from '@/store/modules/code-run/types'
-import { buildScrollPagingLoadMoreSql, sameCursor } from '@/utils/table-query-paging'
+import { buildScrollPagingLoadMoreSql, MAX_BOUNDARY_ROWS, sameCursor } from '@/utils/table-query-paging'
 import { DEFAULT_SCROLL_PAGE_SIZE } from '@/utils/time-keyset'
 
 const pageRequests = new WeakMap<ResultType, AbortController>()
@@ -70,9 +70,9 @@ export default async function loadMoreTableQueryResult(result: ResultType): Prom
       if (
         !page ||
         page.schema.column_schemas.length !== names.length ||
-        names.some(({ name, data_type }, index) => {
+        names.some(({ name, data_type: type }, index) => {
           const column = page.schema.column_schemas[index]
-          return column.name !== name || column.data_type !== data_type
+          return column.name !== name || column.data_type !== type
         })
       ) {
         throw new Error('The query result schema changed between pages')
@@ -92,10 +92,17 @@ export default async function loadMoreTableQueryResult(result: ResultType): Prom
     if (boundary) {
       while (end > 0 && sameCursor(records.rows[end - 1], cursor, indexes)) end -= 1
     }
-    const hasMore = next.length > plan.pageSize
+    // Never advance past an incomplete tie. A finer ORDER BY is needed to continue.
+    const overflow = !!boundary && boundary.length > MAX_BOUNDARY_ROWS
+    const hasMore = !overflow && next.length > plan.pageSize
+    if (overflow) result.limitNotice = 'boundary'
     result.records = {
       ...records,
-      rows: [...records.rows.slice(0, end), ...(boundary ?? []), ...next.slice(0, plan.pageSize)],
+      rows: [
+        ...records.rows.slice(0, end),
+        ...(boundary?.slice(0, MAX_BOUNDARY_ROWS) ?? []),
+        ...(overflow ? [] : next.slice(0, plan.pageSize)),
+      ],
     }
     paging.hasMore = hasMore
     paging.splitBoundary = hasMore && sameCursor(next[plan.pageSize - 1], next[plan.pageSize], indexes)

@@ -66,6 +66,7 @@ export interface ResultType {
   timezone?: string
   /** Table Query scroll continuation (explicit; not inferred from LIMIT). */
   paging?: ResultScrollPaging
+  limitNotice?: 'preview' | 'boundary'
 }
 
 export interface SeriesType {

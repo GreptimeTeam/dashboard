@@ -58,7 +58,7 @@ a-tabs.panel-tabs(
               svg.icon-16
                 use(href="#chart")
         .toolbar-spacer
-        span.result-row-count(v-if="result.paging" :title="resultRowCountTitle(result)") {{ resultRowCountLabel(result) }}
+        span.result-row-count(:title="resultRowCountTitle(result)") {{ resultRowCountLabel(result) }}
         .toolbar-actions
           a-space(:size="0")
             a-tooltip(mini position="tr" :content="$t('dashboard.showInEditor')")
@@ -102,6 +102,7 @@ a-tabs.panel-tabs(
             a-checkbox(v-if="getResultView(result.key) === 'table'" v-model="wrapLines" size="small")
               | {{ $t('dashboard.wrapLines') }}
 
+      a-alert(v-if="result.limitNotice" type="warning") {{ $t(result.limitNotice === 'boundary' ? 'dashboard.boundaryLimit' : 'dashboard.previewLimit', { count: result.records.rows.length }) }}
       .result-content
         .table-panel(v-if="getResultView(result.key) === 'table'")
           QueryResultTable(
@@ -137,7 +138,7 @@ a-tabs.panel-tabs(
   import { useAppStore } from '@/store'
   import useDataChart from '@/hooks/data-chart'
   import type { ResultType } from '@/store/modules/code-run/types'
-  import { normalizeRecordsToTableModel } from '@/utils/table-normalizer'
+  import { normalizeQueryResult } from '@/utils/table-normalizer'
   import type { NormalizedTableModel } from '@/utils/table-normalizer'
   import recordsToCsv from '@/utils/records-to-csv'
   import { primaryTableNameFromSql } from '@/utils/sql'
@@ -246,6 +247,13 @@ a-tabs.panel-tabs(
   const resultRowCountLabel = (result: ResultType) => {
     const count = result.records?.rows?.length ?? 0
     const unit = t('dashboard.matchingRows')
+    if (result.limitNotice === 'preview')
+      return t('dashboard.loadedRows', {
+        count: (result.paging?.mode === 'client' && result.paging.hasMore
+          ? result.paging.visibleRows
+          : count
+        ).toLocaleString(),
+      })
     if (result.paging?.mode === 'time') {
       const total = result.paging.totalRows
       if (total === null) return t('dashboard.loadedRows', { count: count.toLocaleString() })
@@ -319,11 +327,7 @@ a-tabs.panel-tabs(
 
   const tableModelMap = computed<Record<string, NormalizedTableModel>>(() => {
     return session.results.value.reduce((acc, result) => {
-      const records =
-        result.paging?.mode === 'client'
-          ? { ...result.records, rows: result.records.rows.slice(0, result.paging.visibleRows) }
-          : result.records
-      acc[String(result.key)] = normalizeRecordsToTableModel(records)
+      acc[String(result.key)] = normalizeQueryResult(result)
       return acc
     }, {} as Record<string, NormalizedTableModel>)
   })
@@ -353,7 +357,7 @@ a-tabs.panel-tabs(
   }
 
   const onResultReachEnd = (result: ResultType) => {
-    if (!refreshingKeys.value.has(result.key)) return loadMoreTableQueryResult(result)
+    if (!refreshingKeys.value.has(result.key)) loadMoreTableQueryResult(result)
   }
 
   watch(

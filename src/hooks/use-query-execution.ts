@@ -1,21 +1,16 @@
-import { ref, reactive, computed, watch, shallowRef } from 'vue'
-import { replaceTimePlaceholders, getTableRefForSql } from '@/utils/sql'
-import {
-  buildKeysetIsoSqlRange,
-  freezeUnixTimeRange,
-  isCursorInsideFrozenWindow,
-  type FrozenUnixRange,
-} from '@/utils/log-keyset-window'
-import {
-  andWherePredicate,
-  buildKeysetPredicate,
-  isRowBeyondCursor,
-  toSqlLiteral,
-  type KeysetPageDirection,
-} from '@/utils/time-keyset'
+import { ref, reactive, computed, watch, shallowRef, shallowReactive, onScopeDispose } from 'vue'
+import { replaceTimePlaceholders } from '@/utils/sql'
+import { freezeUnixTimeRange } from '@/utils/log-keyset-window'
+import { getEffectiveTimezone } from '@/utils/timezone'
+import { useAppStore } from '@/store'
+import { prepareScrollQuery, readFirstPage } from '@/services/scroll-query'
+import { createResultRowsMapper } from '@/utils/table-normalizer'
+import { parseTimePagingSelect } from '@/utils/table-query-paging'
+import type { ResultType } from '@/store/modules/code-run/types'
 import type { ColumnType, QueryState } from '@/types/query'
+import loadMoreTableQueryResult, { cancelTableQueryRequests, fetchTableQueryTotal } from './use-table-query-load-more'
 
-const useQueryExecution = (builder, textEditor, timeRange) => {
+const useQueryExecution = (builder, textEditor, timeRange, scrollPaging = false) => {
   const editorType = ref<'builder' | 'text'>('builder')
   const queryState = reactive<QueryState>({
     editorType: 'builder',
@@ -34,24 +29,32 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     },
   })
   const loading = ref(false)
-  const loadingMore = ref(false)
-  /** More rows can be fetched by scrolling (keyset-style time window). */
-  const hasMore = ref(false)
   const columns = shallowRef<ColumnType[]>([])
   const rows = shallowRef<any[]>([])
-  const totalRowCount = ref<number | null>(null)
+  const active = shallowRef<ResultType>()
+  const paging = computed(() => active.value?.paging)
+  const loadingMore = computed(() => paging.value?.mode === 'time' && !!paging.value.loadingMore)
+  const loadMoreFailed = computed(() => paging.value?.mode === 'time' && !!paging.value.failed)
+  const hasMore = computed(() => !!paging.value?.hasMore)
+  const limitNotice = computed(() => active.value?.limitNotice)
+  const totalRowCount = computed(() => {
+    if (!active.value || limitNotice.value === 'preview') return null
+    return paging.value?.mode === 'time' ? paging.value.totalRows ?? null : active.value.records.rows.length
+  })
+  let request: AbortController | undefined
+  function cancel() {
+    request?.abort()
+    if (active.value) cancelTableQueryRequests(active.value)
+    active.value = undefined
+  }
+  onScopeDispose(cancel)
 
-  /** Page size actually used by the SQL (text mode may set LIMIT inline). */
-  function resolvePageSize(): number {
-    const match = /limit\s+(\d+)\s*;?\s*$/i.exec((queryState.sql || '').trim())
-    if (match) {
-      const fromSql = Number(match[1])
-      if (fromSql > 0) {
-        return fromSql
-      }
-    }
-    const fromState = Number(queryState.limit)
-    return fromState > 0 ? fromState : 0
+  const mapLogRows = createResultRowsMapper((row, schema) =>
+    Object.fromEntries(schema.map(({ name }, index) => [name, row[index]]))
+  )
+  function showRows(result: ResultType) {
+    rows.value = mapLogRows(result)
+    return rows.value
   }
 
   function getCurrentStateProp(prop: string) {
@@ -68,43 +71,6 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
   function getExecutionDatabase(): string | undefined {
     const stateDatabase = getCurrentStateProp('database') as string | undefined
     return stateDatabase || builder.builderFormState.database || undefined
-  }
-
-  async function getTotalRowCount() {
-    if (!queryState.table || !queryState.sql) {
-      totalRowCount.value = null
-      return
-    }
-
-    try {
-      const currentTimeRanges = timeRange.timeRangeValues.value
-      const currentSql = replaceTimePlaceholders(queryState.sql, currentTimeRanges)
-
-      // Extract WHERE clause from the original SQL
-      const whereMatch = currentSql.match(/WHERE\s+([\s\S]+?)(?:\s+ORDER\s+BY|\s+LIMIT\s+|\s*$)/i)
-      const whereClause = whereMatch ? `WHERE ${whereMatch[1]}` : ''
-
-      const tableName = getTableRefForSql(queryState)
-      const countSql = `SELECT COUNT(*) FROM ${tableName} ${whereClause}`
-
-      const { default: editorAPI } = await import('@/api/editor')
-      const database = getExecutionDatabase()
-      const result: any = await editorAPI.runSQL(countSql, database)
-
-      if (result.output?.[0]?.records) {
-        const { records } = result.output[0]
-        if (records.rows?.[0]?.[0] !== undefined) {
-          totalRowCount.value = Number(records.rows[0][0])
-        } else {
-          totalRowCount.value = null
-        }
-      } else {
-        totalRowCount.value = null
-      }
-    } catch (error) {
-      console.error('Failed to get total row count:', error)
-      totalRowCount.value = null
-    }
   }
 
   async function executeQuery(isNewQuery = true) {
@@ -155,129 +121,62 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     currentSql = replaceTimePlaceholders(currentSql, currentTimeRanges)
     if (!currentSql) return []
 
+    cancel()
+    const controller = new AbortController()
+    request = controller
+    const { signal } = controller
+    const app = useAppStore()
+    const database = queryState.database ?? app.database
+    const timezone = getEffectiveTimezone(app.userTimezone)
     loading.value = true
     try {
       const { default: editorAPI } = await import('@/api/editor')
-      const database = getExecutionDatabase()
-      const result = await editorAPI.runSQL(currentSql, database)
-      if (result.output?.[0]?.records) {
-        const { records } = result.output[0]
-        columns.value = records.schema.column_schemas.map((col: any) => ({
-          name: col.name,
-          data_type: col.data_type,
-          title: col.name,
-          semantic_type: col.semantic_type,
-        }))
-
-        const processedRows = records.rows.map((row) => {
-          const record = {}
-          records.schema.column_schemas.forEach((col, index) => {
-            record[col.name] = row[index]
-          })
-          return record
-        })
-        rows.value = processedRows
-        const pageSize = resolvePageSize()
-        hasMore.value = processedRows.length > 0 && (!pageSize || processedRows.length >= pageSize)
-        loadingMore.value = false
-
-        // Get total row count after successful query
-        if (isNewQuery) {
-          getTotalRowCount()
+      // Only the builder owns its trailing LIMIT. Text SQL always keeps its own bound.
+      let pageSize: number | undefined
+      if (scrollPaging && queryState.editorType === 'builder') {
+        const match = / LIMIT (\d+)$/i.exec(currentSql)
+        const size = Number(match?.[1])
+        const base = currentSql.slice(0, match?.index)
+        if (match && size >= 1 && size <= 1000 && parseTimePagingSelect(base)) {
+          currentSql = base
+          pageSize = size
         }
-
-        return processedRows
       }
-      return []
+      const query = scrollPaging ? await prepareScrollQuery(currentSql, database, signal, pageSize) : undefined
+      if (signal.aborted) return []
+      const response = await editorAPI.runSQL(query?.execSql ?? currentSql, database, {
+        signal,
+        headers: { 'x-greptime-timezone': timezone },
+      })
+      if (signal.aborted) return []
+      const records = response.output?.[0]?.records
+      if (!records) return []
+      const result: ResultType = shallowReactive({
+        key: 0,
+        type: 'sql',
+        database,
+        timezone,
+        dimensionsAndXName: { dimensions: [], xAxis: '' },
+        ...(query ? readFirstPage(query, records) : { records }),
+      })
+      if (result.paging) result.paging = reactive(result.paging)
+      active.value = result
+      columns.value = records.schema.column_schemas.map((col) => ({ ...col, title: col.name }))
+      fetchTableQueryTotal(result)
+      return showRows(result)
     } catch (error) {
-      console.error('Query failed:', error)
+      if (signal.aborted) return []
       throw error
     } finally {
-      loading.value = false
+      if (request === controller) loading.value = false
     }
   }
 
-  /**
-   * Scroll loading: time-only keyset older/newer pages without rewriting toolbar time.
-   * Relative Run windows use absolute ISO bounds so `now()` does not drift.
-   * Anytime (no frozen window) still keysets on the cursor with 1970 / now() defaults.
-   */
   async function loadMore() {
-    if (loading.value || loadingMore.value || !hasMore.value || !queryState.sql) {
-      return
-    }
-    const tsName = queryState.tsColumn?.name
-    if (!tsName || !rows.value.length) {
-      hasMore.value = false
-      return
-    }
-    const frozen = queryState.frozenUnixRange as FrozenUnixRange | null | undefined
-    const older = (queryState.orderBy || 'DESC') === 'DESC'
-    const direction: KeysetPageDirection = older ? 'older' : 'newer'
-    const cursorRow = rows.value[rows.value.length - 1]
-    const cursor = cursorRow?.[tsName]
-    if (cursor === null || cursor === undefined || cursor === '') {
-      hasMore.value = false
-      return
-    }
-
-    const range = buildKeysetIsoSqlRange(frozen, cursor, direction, toSqlLiteral(cursor))
-    if (!range) {
-      hasMore.value = false
-      return
-    }
-
-    let pageSql = ''
-    try {
-      pageSql = replaceTimePlaceholders(queryState.generateSql(queryState.sourceState, range), range)
-    } catch (error) {
-      console.error('Failed to build load-more SQL:', error)
-      hasMore.value = false
-      return
-    }
-    // Text queries without $timestart/$timeend cannot be narrowed — stop instead of
-    // re-fetching the same rows forever.
-    if (!pageSql || pageSql === queryState.sql) {
-      hasMore.value = false
-      return
-    }
-
-    pageSql = andWherePredicate(pageSql, buildKeysetPredicate(tsName, cursorRow, direction))
-
-    loadingMore.value = true
-    try {
-      const limit = resolvePageSize()
-      if (limit > 0) {
-        const { updateLimitInSql } = await import('@/views/dashboard/logs/query/until')
-        pageSql = updateLimitInSql(pageSql, limit)
-      }
-      const { default: editorAPI } = await import('@/api/editor')
-      const result = await editorAPI.runSQL(pageSql, queryState.database)
-      const records = result?.output?.[0]?.records
-      const names: string[] = (records?.schema?.column_schemas ?? []).map((col: { name: string }) => col.name)
-      const pageRows: Array<Record<string, unknown>> = (records?.rows ?? []).map((row: unknown[]) => {
-        const record: Record<string, unknown> = {}
-        names.forEach((name, index) => {
-          record[name] = row[index]
-        })
-        return record
-      })
-      // Exclusive SQL should already omit the cursor; keep a safety filter with exact compare.
-      const appended = pageRows.filter((row) => isRowBeyondCursor(row, cursorRow, tsName, direction))
-      if (appended.length) {
-        rows.value = [...rows.value, ...appended]
-      }
-      const tipRow = appended.length ? appended[appended.length - 1] : cursorRow
-      const tip = tipRow?.[tsName]
-      // Anytime has no frozen edge; bounded windows stop at the toolbar start/end.
-      const stillInside = !frozen || isCursorInsideFrozenWindow(tip, frozen, direction)
-      // A full page of *new* rows means there may be more further out.
-      hasMore.value = stillInside && appended.length > 0 && (!limit || appended.length >= limit)
-    } catch (error) {
-      console.error('Failed to load more rows:', error)
-    } finally {
-      loadingMore.value = false
-    }
+    const result = active.value
+    if (!result || loading.value || loadingMore.value || !hasMore.value) return
+    await loadMoreTableQueryResult(result)
+    if (result === active.value && !loadMoreFailed.value) showRows(result)
   }
 
   async function exportToCSV(limit?: number) {
@@ -324,6 +223,9 @@ const useQueryExecution = (builder, textEditor, timeRange) => {
     queryState,
     loading,
     loadingMore,
+    loadMoreFailed,
+    limitNotice,
+    returnedCount: computed(() => active.value?.records.rows.length ?? 0),
     hasMore,
     columns,
     rows,

@@ -17,6 +17,12 @@ function shape(sql: string, clock?: string) {
   return select && shapeScrollPagingSql(select, schema, clock, 2)
 }
 
+function requirePage(sql: string, clock?: string) {
+  const page = shape(sql, clock)
+  if (!page) throw new Error(sql)
+  return page
+}
+
 describe('Table Query paging SQL', () => {
   it.each(['LIMIT 0', 'LIMIT 100', 'LIMIT ALL', 'FETCH FIRST 5 ROWS ONLY'])(
     'preserves explicit row bounds: %s',
@@ -45,18 +51,18 @@ describe('Table Query paging SQL', () => {
 
   it('keeps qualified sources, the original sort, and line comments intact', () => {
     const sql = 'SELECT t.ts, t.id FROM "db"."t" -- source\nORDER BY t.ts ASC, t.id DESC NULLS LAST -- order'
-    const result = shape(sql)!
+    const result = requirePage(sql)
     expect(result.execSql).toBe(`${sql}\nLIMIT 3`)
     const page = buildScrollPagingLoadMoreSql(result.plan, ['1700000000000000001', '007'], [0, 1])
     expect(page.next).toContain('t.ts > CAST(1700000000000000001 AS TIMESTAMP(9))')
     expect(page.next).toContain("t.ts = CAST(1700000000000000001 AS TIMESTAMP(9)) AND (t.id < '007' OR t.id IS NULL)")
     expect(page.next).toContain('ORDER BY t.ts ASC, t.id DESC NULLS LAST -- order\nLIMIT 3')
-    expect(page.boundary).not.toContain('LIMIT')
+    expect(page.boundary).toContain('LIMIT 10001')
     expect(page.boundary).toContain("t.id = '007'")
   })
 
   it('uses the right predicates for null sort keys', () => {
-    const { plan } = shape('SELECT * FROM t ORDER BY ts DESC, id DESC')!
+    const { plan } = requirePage('SELECT * FROM t ORDER BY ts DESC, id DESC')
     const page = buildScrollPagingLoadMoreSql(plan, ['-1700000000000000001', null], [0, 1])
     expect(page.next).toContain('ts < CAST(-1700000000000000001 AS TIMESTAMP(9))')
     expect(page.next).toContain('AND id IS NOT NULL')
@@ -64,7 +70,7 @@ describe('Table Query paging SQL', () => {
   })
 
   it('preserves backtick-quoted order columns', () => {
-    const { plan } = shape('SELECT * FROM `t` ORDER BY `ts` ASC')!
+    const { plan } = requirePage('SELECT * FROM `t` ORDER BY `ts` ASC')
     const page = buildScrollPagingLoadMoreSql(plan, ['10'], [0])
     expect(page.next).toContain('`ts` > CAST(10 AS TIMESTAMP(9))')
     expect(page.next).toContain('ORDER BY `ts` ASC')
@@ -74,7 +80,7 @@ describe('Table Query paging SQL', () => {
     const sql =
       "SELECT * FROM t WHERE ts >= now() - INTERVAL '15 minutes' OR id = 'LIMIT 10; now()' -- filter\nORDER BY ts DESC"
     expect(shape(sql)).toBeNull()
-    const { plan, execSql } = shape(sql, '1797299025791000000')!
+    const { plan, execSql } = requirePage(sql, '1797299025791000000')
     expect(execSql).toContain("CAST(1797299025791000000 AS TIMESTAMP(9)) - INTERVAL '15 minutes'")
     expect(execSql).toContain("id = 'LIMIT 10; now()'")
     expect(plan.countSql).toBe(
@@ -84,4 +90,25 @@ describe('Table Query paging SQL', () => {
     expect(page.next).toContain("'LIMIT 10; now()' -- filter\n) AND")
     expect(page.next).toContain('CAST(1797299025791000000 AS TIMESTAMP(9))')
   })
+})
+
+it('keeps WHERE on its own line after a source comment in both requests', () => {
+  const { plan } = requirePage('SELECT * FROM t -- source\nWHERE id IS NOT NULL ORDER BY ts')
+  const page = buildScrollPagingLoadMoreSql(plan, ['123'], [0])
+  expect(page.next).toContain('-- source\nWHERE (')
+  expect(page.boundary).toContain('-- source\nWHERE (')
+})
+
+it('uses the same two frozen bounds across all requests with qualified lowercase ordering', () => {
+  const { plan, execSql } = requirePage(
+    'SELECT * FROM t AS q -- source\nWHERE q.ts <= NOW() AND q.ts >= now() - INTERVAL \'10 minutes\' ORDER BY q."ts" asc, q.id desc',
+    '1797299025791000000'
+  )
+  const { next, boundary } = buildScrollPagingLoadMoreSql(plan, ['1797299010000000000', 'x'], [0, 1])
+  ;[execSql, plan.countSql, next, boundary].forEach((sql) => {
+    expect(sql.match(/1797299025791000000/g)).toHaveLength(2)
+    expect(sql).not.toMatch(/now\(/i)
+  })
+  expect(next).toContain('q."ts" > CAST(')
+  expect(next).toContain("q.id < 'x'")
 })

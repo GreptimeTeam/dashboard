@@ -14,15 +14,7 @@ import { useAppStore } from '@/store'
 import { parseSqlStatements } from '@/utils/sql'
 import { Log, LogStatementRef, ResultInLog } from '@/types/log'
 import { ResultType, DimensionType, SchemaType, PromForm, StatementSourceRange } from '@/store/modules/code-run/types'
-import {
-  cursorIndexes,
-  isUnboundedSelect,
-  parseTimePagingSelect,
-  sameCursor,
-  shapeScrollPagingSql,
-} from '@/utils/table-query-paging'
-import { DEFAULT_SCROLL_PAGE_SIZE } from '@/utils/time-keyset'
-import lookupTableQuerySchema from '@/utils/table-query-schema-lookup'
+import { prepareScrollQuery, readFirstPage } from './scroll-query'
 
 const resultKeyCount = reactive<{ [key: string]: number }>({})
 const explainResultKeyCount = ref(0)
@@ -246,30 +238,6 @@ const createLogFromResponse = (
 
 export const getExplainResultKeyCount = () => explainResultKeyCount
 
-async function prepareTimePage(sql: string, database: string, signal: AbortSignal) {
-  const statements = parseSqlStatements(sql)
-  // A batch can change database state or create the queried table. Submit it verbatim.
-  if (statements.length !== 1) return null
-  const select = parseTimePagingSelect(statements[0].text)
-  if (!select) return null
-
-  try {
-    const schema = await lookupTableQuerySchema(select.table, database, signal)
-    let clock: string | undefined
-    if (select.needsClock && schema.length) {
-      const response = await editorAPI.runSQL('SELECT CAST(CAST(NOW() AS TIMESTAMP(9)) AS BIGINT)', database, {
-        signal,
-        suppressErrorToast: true,
-      })
-      const rows: unknown[][] = response.output[0]?.records?.rows ?? []
-      clock = String(rows[0]?.[0] ?? '')
-    }
-    return shapeScrollPagingSql(select, schema, clock)
-  } catch {
-    return null
-  }
-}
-
 export const runCode = async (
   codeInfo: string,
   type: string,
@@ -292,7 +260,7 @@ export const runCode = async (
   if (timezone) requestConfig.headers = { 'x-greptime-timezone': timezone }
 
   try {
-    const firstPage = scrollPaging ? await prepareTimePage(codeInfo, database ?? '', abortController.signal) : null
+    const firstPage = scrollPaging ? await prepareScrollQuery(codeInfo, database ?? '', abortController.signal) : null
     if (abortController.signal.aborted) return { cancelled: true }
     const execCode = firstPage?.execSql ?? codeInfo
     const createdResults: ResultType[] = []
@@ -308,15 +276,15 @@ export const runCode = async (
       const meta = resolveStatementMeta(codeInfo, type, indexInOutput, provenance)
 
       if (Reflect.has(oneRes, 'records')) {
-        const rows = oneRes.records.rows
-        const plan = firstPage?.plan
-        const visibleRows = plan ? rows.slice(0, plan.pageSize) : rows
-        const rowLength = visibleRows.length
+        const { records, paging, limitNotice } = firstPage
+          ? readFirstPage(firstPage, oneRes.records, indexInOutput)
+          : { records: oneRes.records, paging: undefined, limitNotice: undefined }
+        const rowLength = records.rows.length
         resultsInLog.push({ type: 'select', rowCount: rowLength })
         oneResult = createResultFromOutput(
           {
             ...oneRes,
-            records: { ...oneRes.records, rows: visibleRows },
+            records,
           },
           meta.queryText,
           type,
@@ -331,27 +299,8 @@ export const runCode = async (
         if (scrollPaging) {
           oneResult.database = database
           oneResult.timezone = timezone
-          if (plan) {
-            const indexes = cursorIndexes(
-              plan,
-              oneRes.records.schema.column_schemas.map(({ name }) => name)
-            )
-            const hasMore = rows.length > plan.pageSize && indexes.every((index) => index >= 0)
-            oneResult.paging = {
-              mode: 'time',
-              plan,
-              indexes,
-              hasMore,
-              splitBoundary: hasMore && sameCursor(rows[plan.pageSize - 1], rows[plan.pageSize], indexes),
-              totalRows: rows.length <= plan.pageSize ? BigInt(rows.length) : undefined,
-            }
-          } else if (isUnboundedSelect(meta.queryText)) {
-            oneResult.paging = {
-              mode: 'client',
-              visibleRows: DEFAULT_SCROLL_PAGE_SIZE,
-              hasMore: rowLength > DEFAULT_SCROLL_PAGE_SIZE,
-            }
-          }
+          oneResult.paging = paging
+          oneResult.limitNotice = limitNotice
         }
         if (!withoutSave) {
           createdResults.push(oneResult)

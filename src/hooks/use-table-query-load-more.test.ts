@@ -15,13 +15,16 @@ const schema = {
 const rows = (data: unknown[][]) => ({ output: [{ records: { schema, rows: data } }] })
 
 function makeResult(initial: unknown[][], order: 'ASC' | 'DESC', splitBoundary = false): ResultType {
-  const select = parseTimePagingSelect(`SELECT * FROM t ORDER BY ts ${order}`)!
-  const { plan } = shapeScrollPagingSql(
+  const select = parseTimePagingSelect(`SELECT * FROM t ORDER BY ts ${order}`)
+  if (!select) throw new Error(order)
+  const page = shapeScrollPagingSql(
     select,
     [{ name: 'ts', dataType: 'TimestampMillisecond', nullable: false }],
     undefined,
     2
-  )!
+  )
+  if (!page) throw new Error(order)
+  const { plan } = page
   return {
     key: 0,
     type: 'sql',
@@ -157,7 +160,7 @@ describe('Table Query load more', () => {
     await loadMore(result)
     expect(runSQL.mock.calls[0][0]).toContain('ts < CAST(3 AS TIMESTAMP(3))')
     expect(runSQL.mock.calls[1][0]).toContain('ts = CAST(3 AS TIMESTAMP(3))')
-    expect(runSQL.mock.calls[1][0]).not.toContain('LIMIT')
+    expect(runSQL.mock.calls[1][0]).toContain('LIMIT 10001')
     expect(result.records.rows).toEqual([
       [4, 'a'],
       [3, 'b'],
@@ -204,4 +207,23 @@ describe('Table Query load more', () => {
       log.mockRestore()
     }
   })
+})
+
+it('stops before crossing an incomplete group and drops the lookahead', async () => {
+  const result = makeResult(
+    [
+      [4, 'a'],
+      [3, 'b'],
+    ],
+    'DESC',
+    true
+  )
+  runSQL
+    .mockResolvedValueOnce(rows([[2, 'later']]))
+    .mockResolvedValueOnce(rows(Array.from({ length: 10001 }, (_, i) => [3, i])))
+  await loadMore(result)
+  expect(result.records.rows).toHaveLength(10001)
+  expect(result.records.rows.at(-1)).toEqual([3, 9999])
+  expect(result.limitNotice).toBe('boundary')
+  expect(result.paging?.hasMore).toBe(false)
 })
