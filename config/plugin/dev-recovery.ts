@@ -1,10 +1,10 @@
 import type { Plugin } from 'vite'
 
 /**
- * Dev-only safety net for the "white screen after an edit" failure mode.
+ * Dev-only safety net for HMR failure modes that leave the page stuck until a
+ * full reload (or a pointless "restart the dev server").
  *
- * Two situations leave the dashboard permanently blank until the dev server is
- * restarted, both observed while editing this app:
+ * Observed in this app:
  *
  * 1. A module request fails while the page loads — e.g. Vite re-optimizes
  *    dependencies mid-session ("new dependencies optimized: …") and an
@@ -16,17 +16,19 @@ import type { Plugin } from 'vite'
  *    bare specifier) leaves the same dead graph. Vite then delivers the *fix*
  *    as a normal HMR update, which is applied to a page that has no running
  *    app — so saving the corrected file does nothing and the page stays white.
+ * 3. Vue SFC HMR leaves a reused instance with a fresh render function but
+ *    missing setup bindings (e.g. `form` undefined → `form.is_admin` throws in
+ *    the render function). The stack looks like a real bug; a soft reload
+ *    clears it. `main.ts` reports these via `window.__viteDevRecovery`.
  *
- * This injects a small client script that reloads the page for (1) and, once a
- * module error was seen, also on the next HMR update while the app root is
- * still empty, which makes (2) recover on the next successful save. Reloads are
- * throttled so a genuinely broken file cannot cause a reload loop.
+ * Reloads are throttled so a genuinely broken file cannot cause a reload loop.
  */
 const RECOVERY_CLIENT = `
 ;(() => {
   const WINDOW_MS = 30000
   const MAX_RELOADS = 3
   const COOLDOWN_MS = 1000
+  const HMR_GRACE_MS = 8000
   const KEY = '__vite_dev_recovery__'
   const ROOTS = ['#app', '#react-root']
   const PATTERNS = [
@@ -38,9 +40,12 @@ const RECOVERY_CLIENT = `
     /does not provide an export named/i,
     /Unable to preload CSS for/i,
   ]
+  const RENDER_DESYNC = /Cannot read propert(?:y|ies) of (?:undefined|null)/i
+  const RENDER_INFO = /render function|component update|scheduler flush/i
 
   let moduleErrorSeen = false
   let lastReloadAt = 0
+  let lastHmrAt = 0
 
   const appMounted = () =>
     ROOTS.some((selector) => {
@@ -84,6 +89,16 @@ const RECOVERY_CLIENT = `
 
   const matches = (message) => PATTERNS.some((pattern) => pattern.test(message))
 
+  const reportVueError = (err, info) => {
+    const message = String((err && (err.message || err)) || '')
+    const context = String(info || '')
+    if (!message || !RENDER_DESYNC.test(message) || !RENDER_INFO.test(context)) return
+    if (!lastHmrAt || Date.now() - lastHmrAt > HMR_GRACE_MS) return
+    reload('vue render desync after HMR (' + message + ')')
+  }
+
+  window.__viteDevRecovery = { reportVueError }
+
   window.addEventListener('vite:preloadError', (event) => {
     event.preventDefault?.()
     onModuleError('module preload failed')
@@ -113,12 +128,21 @@ const RECOVERY_CLIENT = `
       const client = await import(/* @vite-ignore */ script.src)
       if (!client || typeof client.createHotContext !== 'function') return
       const hot = client.createHotContext('/@vite/dev-recovery')
+      const markHmr = () => {
+        lastHmrAt = Date.now()
+      }
       const check = () => {
         if (!moduleErrorSeen || appMounted()) return
         reload('app did not mount after an update', true)
       }
-      hot.on('vite:beforeUpdate', check)
-      hot.on('vite:afterUpdate', check)
+      hot.on('vite:beforeUpdate', () => {
+        markHmr()
+        check()
+      })
+      hot.on('vite:afterUpdate', () => {
+        markHmr()
+        check()
+      })
       hot.on('vite:ws:connect', check)
     } catch (error) {
       console.debug('[dev-recovery] could not watch HMR updates', error)

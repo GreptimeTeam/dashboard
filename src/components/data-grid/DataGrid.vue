@@ -715,10 +715,11 @@
           lockedFields
         )
       : widths
-    // User drag wins after fit-scale so a manual widen is not immediately undone.
+    // User drag wins over estimate maxWidth / fit-scale — apply last and unclamped.
     fields.forEach((field) => {
-      if (userWidths.value[field] != null) {
-        fitted[field] = userWidths.value[field]
+      const userPx = userWidths.value[field]
+      if (userPx != null) {
+        fitted[field] = userPx
       }
     })
     return fitted
@@ -746,11 +747,13 @@
         hostWidth.value,
       ] as const,
     () => {
+      const lockedFields = Object.keys(userWidths.value)
       const next = computeColumnWidthRules(
         layoutFields.value,
         estimateColumnWidths(),
         props.leftoverStrategy,
-        flexFields.value
+        flexFields.value,
+        lockedFields
       )
       if (!areWidthRulesEqual(columnWidthRules.value, next)) {
         columnWidthRules.value = next

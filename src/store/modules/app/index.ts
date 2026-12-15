@@ -426,13 +426,16 @@ const useAppStore = defineStore('app', () => {
         return 0
       })
 
-      if (!databaseList.value.includes(database.value)) {
-        database.value = databaseList.value[0]
-      }
+      // Empty SHOW DATABASES must not wipe `database` to undefined — request
+      // params/headers would send an empty db.
+      const pickDatabase = (list: string[], current: string) =>
+        (current && list.includes(current) ? current : list[0]) || 'public'
+      const nextDatabase = pickDatabase(databaseList.value, database.value)
+      database.value = nextDatabase
 
       const { databaseActiveKeys: keys } = storeToRefs(useDataBaseStore())
       keys.value = [database.value]
-      saveConnectionConfig({ database: database.value })
+      saveConnectionConfig({ database: nextDatabase })
 
       dbConnectionStatus.value = 'connected'
       return true

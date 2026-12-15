@@ -23,18 +23,31 @@ export type LeftoverStrategy = 'last-column' | 'proportional'
  * Frozen px widths replace `'auto'` so VXE stops re-measuring on every recalculate.
  * Do not pin absorbers as fixed `width` — that drops them out of leftover fill
  * and leaves the table narrower than the container after drag-to-narrow.
+ *
+ * Exception: `userLockedFields` (manual resize) always get fixed `width` so a
+ * drag is not undone by fit redistribution or estimate `maxWidth` caps.
  */
 export function computeColumnWidthRules(
   fields: string[],
   frozen: Record<string, number> | null = null,
   leftoverStrategy: LeftoverStrategy = 'last-column',
-  flexFields: readonly string[] | null = null
+  flexFields: readonly string[] | null = null,
+  userLockedFields: ReadonlySet<string> | readonly string[] | null = null
 ): Record<string, ColumnWidthRule> {
   const flexSet = flexFields && flexFields.length > 0 ? new Set(flexFields) : null
+  let locked: ReadonlySet<string> | null = null
+  if (userLockedFields != null) {
+    locked = userLockedFields instanceof Set ? userLockedFields : new Set(userLockedFields)
+  }
   const absorber = fields[fields.length - 1]
   const rules: Record<string, ColumnWidthRule> = {}
   fields.forEach((field) => {
     const width = frozen?.[field] ?? 'auto'
+    // Manual resize is authoritative — pin px, never re-enter the absorber pool.
+    if (locked?.has(field) && typeof width === 'number') {
+      rules[field] = { width }
+      return
+    }
     const isAbsorber = flexSet ? flexSet.has(field) : leftoverStrategy === 'proportional' || field === absorber
     rules[field] = isAbsorber ? { minWidth: width } : { width }
   })

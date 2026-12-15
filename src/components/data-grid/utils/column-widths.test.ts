@@ -52,6 +52,16 @@ describe('computeColumnWidthRules', () => {
       message: { width: 80 },
     })
   })
+
+  it('pins user-resized fields to fixed width even when they are absorbers', () => {
+    expect(
+      computeColumnWidthRules(fields, { time: 180, level: 240, message: 400 }, 'last-column', ['level'], ['level'])
+    ).toEqual({
+      time: { width: 180 },
+      level: { width: 240 },
+      message: { width: 400 },
+    })
+  })
 })
 
 describe('resolveColumnWidthRule', () => {
