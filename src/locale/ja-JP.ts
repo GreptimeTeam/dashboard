@@ -67,6 +67,7 @@ export default {
   'pipeline.createTableFromPipeline': 'パイプラインからテーブルを作成',
   'pipeline.createTitle': 'パイプラインを作成',
   'pipeline.editTitle': 'パイプラインを編集 - {name}',
+  'pipeline.loadFailed': 'パイプライン一覧の読み込みに失敗しました:{msg}',
   'pipeline.description': 'パイプラインは GreptimeDB でログデータの解析と変換を行う仕組みです。',
   'pipeline.inputDescription': '現在のパイプライン設定で処理する元のログを入力してください',
   'pipeline.outputDescription': '処理済みログがここに表示されます。API 経由で取り込んだログもこの構造に従います。',

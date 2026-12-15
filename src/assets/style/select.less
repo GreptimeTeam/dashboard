@@ -35,15 +35,21 @@
   border-radius: var(--gpt-radius-sm);
 }
 
+// Match single select / input: transparent fill + visible border (not grey-bg,
+// which reads as disabled next to @input-color-bg_disabled / --gpt-bg-surface).
 .arco-select-view-multiple {
   padding-right: 8px;
   padding-left: 8px;
-  background: var(--grey-bg-color);
-  border: 1px solid transparent;
-  .arco-select-view-hover();
+  background: transparent;
+  border: 1px solid var(--gpt-border-strong);
+
+  &:hover:not(.arco-select-view-disabled) {
+    background: transparent;
+    border-color: var(--gpt-main-dark);
+  }
 
   .arco-select-view-inner .arco-select-view-tag {
-    background: var(--grey-bg-color);
+    background: var(--gpt-bg-app);
     border-color: transparent;
     border-radius: 6px;
   }
@@ -52,6 +58,7 @@
 .arco-select-view-multiple:focus-within,
 .arco-select-view-multiple.arco-select-view-focus {
   background-color: transparent;
+  border-color: var(--gpt-main-purple);
 }
 
 .arco-select-view-multiple:not(.arco-input-group .arco-select-view-multiple) {

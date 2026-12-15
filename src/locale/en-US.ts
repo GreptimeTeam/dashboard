@@ -67,6 +67,7 @@ export default {
   'pipeline.createTableFromPipeline': 'Create Table from Pipeline',
   'pipeline.createTitle': 'Create Pipeline',
   'pipeline.editTitle': 'Edit Pipeline - {name}',
+  'pipeline.loadFailed': 'Failed to load pipelines: {msg}',
   'pipeline.description': 'Pipeline is a mechanism in GreptimeDB for parsing and transforming log data,',
   'pipeline.inputDescription': 'Input your original log for processing by the current pipeline configuration',
   'pipeline.outputDescription': 'Processed logs displayed here. Logs that ingested via API will follow this structure.',
