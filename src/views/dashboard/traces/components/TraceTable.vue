@@ -33,6 +33,7 @@ a-card(:bordered="false")
     :ts-column="tsColumn"
     :column-drag="true"
     :pinned-column-fields="pinnedColumnFields"
+    :enable-cell-copy="true"
     :show-context-menu="queryState.editorType === 'builder'"
     :class="{ builder_type: queryState.editorType === 'builder', trace_table: true }"
     @reach-end="emit('reachEnd')"

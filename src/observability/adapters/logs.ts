@@ -404,6 +404,8 @@ export type LogsRowsResult = {
   /** @deprecated Prefer tsColumn */
   tsColumnName: string | null
   hasMore: boolean
+  /** Only the initial page offers a count, using the same where clause. */
+  fetchTotal?: (signal: AbortSignal) => Promise<string | undefined>
 }
 
 function normalizeTsDataType(raw?: string): string | undefined {
@@ -446,7 +448,8 @@ export async function fetchLogsRows(
   }
 
   const fieldMap = ctx.semantics.logs.fieldMap.value
-  const schema = await loadSchema(tableName, boundSignalDatabase(ctx, 'logs'))
+  const database = boundSignalDatabase(ctx, 'logs')
+  const schema = await loadSchema(tableName, database)
   // The panel label may be a JSON chip (`resource_attributes.service.name`), not a column.
   if (options?.labelCol && !isLogsRoleValue(options.labelCol, new Set(schema.map((column) => column.name)))) {
     return empty
@@ -478,8 +481,11 @@ export async function fetchLogsRows(
       whereParts.push(levelPredicate)
     }
   }
-  if (timeCol && options?.beforeTs !== undefined && options.beforeTs !== null && options.beforeTs !== '') {
-    const cursor = options.beforeTs
+  // Counts use the initial window/filters, never the keyset cursor.
+  const baseWhereParts = whereParts.slice()
+  const hasCursor = !!timeCol && options?.beforeTs !== undefined && options.beforeTs !== null && options.beforeTs !== ''
+  if (hasCursor) {
+    const cursor = options?.beforeTs
     const literal =
       typeof cursor === 'number' || /^\d+$/.test(String(cursor))
         ? String(cursor)
@@ -495,7 +501,7 @@ FROM ${quoteIdent(tableName)}
 WHERE ${whereParts.join(' AND ')}
 ${order}
 LIMIT ${limit}`
-    const response = await editorApi.runSQL(sql, boundSignalDatabase(ctx, 'logs'))
+    const response = await editorApi.runSQL(sql, database)
     const records = response?.output?.[0]?.records
     const schemas = records?.schema?.column_schemas ?? []
     const rows = records?.rows ?? []
@@ -519,12 +525,29 @@ LIMIT ${limit}`
       ? { name: timeCol, data_type: timeSchema?.data_type || 'TimestampMillisecond' }
       : null
 
+    const fetchTotal = hasCursor
+      ? undefined
+      : async (signal: AbortSignal) => {
+          const countSql = `SELECT COUNT(*)
+FROM ${quoteIdent(tableName)}
+WHERE ${baseWhereParts.join(' AND ')}`
+          const countResponse = await editorApi.runSQL(countSql, database, {
+            signal,
+            suppressErrorToast: true,
+          })
+          const counts: unknown[][] = countResponse.output[0]?.records?.rows ?? []
+          const count = counts[0]?.[0]
+          if (typeof count === 'number' && !Number.isSafeInteger(count)) return undefined
+          return /^\d+$/.test(String(count)) ? String(count) : undefined
+        }
+
     return {
       columns,
       data,
       tsColumn,
       tsColumnName: timeCol ?? null,
       hasMore: data.length >= limit,
+      fetchTotal,
     }
   } catch (error) {
     console.error('Failed to fetch log rows:', error)

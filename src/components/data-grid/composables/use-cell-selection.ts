@@ -10,6 +10,10 @@ export default function useCellSelection(options: {
   readableCellText: (rowIndex: number, field: string) => string
   fields: () => string[]
   scrollToRow: (row: TableData, field: string) => void
+  /** Close transient detail state before moving the focused cell. */
+  onNavigate?: () => void
+  /** Activate the focused cell (Enter/Space), e.g. open its detail popover. */
+  onActivate?: () => void
 }) {
   const { rootEl, displayData, readableCellText } = options
   const { t } = useI18n()
@@ -27,6 +31,10 @@ export default function useCellSelection(options: {
     focusedCell.value = { rowIndex, field }
     // Keep keyboard nav / ⌘C on the grid host after cell click.
     rootEl.value?.focus({ preventScroll: true })
+  }
+
+  function clearFocusedCell() {
+    focusedCell.value = null
   }
 
   function cellClassName({ row, column }: { row: TableData; column: { field?: string } }) {
@@ -80,6 +88,7 @@ export default function useCellSelection(options: {
     if (!nextRow || !nextField) {
       return
     }
+    options.onNavigate?.()
     focusedCell.value = {
       rowIndex: typeof nextRow.__rowIndex === 'number' ? nextRow.__rowIndex : focus.rowIndex,
       field: nextField,
@@ -88,12 +97,23 @@ export default function useCellSelection(options: {
     options.scrollToRow(nextRow, nextField)
   }
 
+  function isInteractiveTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) {
+      return false
+    }
+    if (target === rootEl.value) {
+      return false
+    }
+    return Boolean(
+      target.closest('input, textarea, select, button, a, [contenteditable="true"], [role="button"], [role="link"]')
+    )
+  }
+
   function onGridKeydown(event: KeyboardEvent) {
     if (!options.enabled()) {
       return
     }
-    const target = event.target as HTMLElement | null
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    if (isInteractiveTarget(event.target)) {
       return
     }
 
@@ -130,10 +150,15 @@ export default function useCellSelection(options: {
         event.preventDefault()
         moveFocusedCell(0, 1)
         break
+      case 'Enter':
+      case ' ':
+        event.preventDefault()
+        options.onActivate?.()
+        break
       default:
         break
     }
   }
 
-  return { cellClassName, setFocusedCell, onGridKeydown }
+  return { focusedCell, cellClassName, setFocusedCell, clearFocusedCell, onGridKeydown }
 }

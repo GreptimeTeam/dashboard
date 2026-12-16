@@ -76,4 +76,44 @@ describe('drilldown log pagination', () => {
     await pending
     expect(table.tableData.value).toEqual([{ ts: 3 }])
   })
+
+  it('shows the matching total without delaying the first page', async () => {
+    const ctx = {
+      semantics: { logs: { table: { value: 'logs' }, fieldMap: { value: { time: 'ts' } } } },
+      query: { unixTimeRange: () => [] },
+    } as unknown as DrilldownContext
+    const table = useDrilldownLogsTable(ctx)
+    let resolveTotal!: (total: string | undefined) => void
+    const result = page(2)
+    result.fetchTotal = vi.fn(
+      () =>
+        new Promise<string | undefined>((resolve) => {
+          resolveTotal = resolve
+        })
+    )
+    vi.mocked(fetchLogsRows).mockResolvedValueOnce(result)
+    await table.load()
+    expect(table.tableData.value).toEqual([{ ts: 2 }])
+    expect(table.totalRows.value).toBeNull()
+    resolveTotal('42')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(table.totalRows.value).toBe('42')
+  })
+
+  it('uses the short page length as the total when no further page exists', async () => {
+    const ctx = {
+      semantics: { logs: { table: { value: 'logs' }, fieldMap: { value: { time: 'ts' } } } },
+      query: { unixTimeRange: () => [] },
+    } as unknown as DrilldownContext
+    const table = useDrilldownLogsTable(ctx)
+    const result = page(2)
+    result.hasMore = false
+    const fetchTotal = vi.fn()
+    result.fetchTotal = fetchTotal
+    vi.mocked(fetchLogsRows).mockResolvedValueOnce(result)
+    await table.load()
+    expect(table.totalRows.value).toBe('1')
+    expect(fetchTotal).not.toHaveBeenCalled()
+  })
 })

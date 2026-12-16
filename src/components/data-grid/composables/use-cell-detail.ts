@@ -72,16 +72,16 @@ export default function useCellDetail(options: {
   }
 
   function isDetailContentOverflowing(cell: HTMLElement) {
-    const targets = [
-      cell.querySelector('.dg-cell-text'),
-      cell.querySelector('.dg-merged-cell'),
-      cell.querySelector('.vxe-cell'),
-    ]
+    // Slot cells (e.g. trace_id links, metric series) may ellipsis an inner
+    // element rather than `.dg-cell-text`; inspect every clipping node.
+    const targets = [cell, ...cell.querySelectorAll<HTMLElement>('*')]
     return targets.some((target) => {
-      if (!(target instanceof HTMLElement)) {
-        return false
-      }
-      return target.scrollWidth - target.clientWidth > 1 || target.scrollHeight - target.clientHeight > 1
+      const style = window.getComputedStyle(target)
+      const clipsX = style.overflowX !== 'visible' || style.textOverflow === 'ellipsis'
+      const clipsY = style.overflowY !== 'visible'
+      const overflowX = clipsX && target.scrollWidth - target.clientWidth > 1
+      const overflowY = clipsY && target.scrollHeight - target.clientHeight > 1
+      return overflowX || overflowY
     })
   }
 
@@ -174,6 +174,7 @@ export default function useCellDetail(options: {
     cellDetailVisible,
     cellDetailAnchorStyle,
     closeCellDetail,
+    openCellDetail: openForCell,
     onTipEnter,
     onTipLeave: scheduleClose,
   }

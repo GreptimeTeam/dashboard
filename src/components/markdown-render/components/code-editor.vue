@@ -51,6 +51,7 @@
           :displayed-columns="tableModel.displayedColumns"
           :ts-column="tableModel.tsColumn"
           :show-context-menu="false"
+          :enable-cell-copy="true"
         )
       a-tab-pane(v-if="hasChart" key="2" :title="$t('dashboard.chart')")
         DataChart(:data="result" :hasHeader="false" :defaultChartForm="chartParams ? JSON.parse(chartParams) : {}")

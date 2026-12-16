@@ -117,6 +117,7 @@ a-layout.full-height-layout.pipefile-view
           :show-context-menu="false"
           :wrap-line="true"
           :virtual="false"
+          :enable-cell-copy="true"
         )
 
       .output-empty(v-else-if="isOutputEmpty")

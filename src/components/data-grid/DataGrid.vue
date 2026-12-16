@@ -728,9 +728,11 @@
       ? h(
           'button',
           {
-            type: 'button',
-            class: 'dg-link',
-            onClick: (event: MouseEvent) => onLinkClick(field, text, event, row),
+            'type': 'button',
+            'class': 'dg-link',
+            'data-dg-field': field,
+            'data-dg-row': String(rowIndex),
+            'onClick': (event: MouseEvent) => onLinkClick(field, text, event, row),
           },
           text
         )
@@ -805,18 +807,26 @@
     const meta = resolveColumn(field) || ({ name: field, data_type: '', title: field } as ColumnType)
     const original = getOriginalRow(row)
     const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : 0
-    return h('div', { class: 'dg-cell-inner' }, [
-      slot({
-        record: original,
-        rowIndex,
-        column: meta,
-        renderedValue: formatCellText(row[field], meta, isHideJsonNulls(field)),
-        showContextMenu: showFilterMenu.value,
-        handleContextMenu: (record: TableData, columnName: string, event: Event) =>
-          contextMenu.openContextMenu(record, columnName, event),
-      }),
-      renderActionIcon(row, field),
-    ])
+    return h(
+      'div',
+      {
+        'class': 'dg-cell-inner',
+        'data-dg-field': field,
+        'data-dg-row': String(rowIndex),
+      },
+      [
+        slot({
+          record: original,
+          rowIndex,
+          column: meta,
+          renderedValue: formatCellText(row[field], meta, isHideJsonNulls(field)),
+          showContextMenu: showFilterMenu.value,
+          handleContextMenu: (record: TableData, columnName: string, event: Event) =>
+            contextMenu.openContextMenu(record, columnName, event),
+        }),
+        renderActionIcon(row, field),
+      ]
+    )
   }
 
   const vxeColumns = computed(() => {
@@ -865,7 +875,39 @@
     return getCellString(row[field])
   }
 
-  const { cellClassName, setFocusedCell, onGridKeydown } = useCellSelection({
+  function openFocusedCell() {
+    const focus = focusedCell.value
+    if (!focus) {
+      return
+    }
+    const row = props.data[focus.rowIndex]
+    if (!row) {
+      return
+    }
+    if (focus.field === props.tsColumn?.name) {
+      if (props.tsCellDetail) {
+        emit('tsCellClick', getOriginalRow(row), focus.rowIndex)
+        return
+      }
+      if (props.tsToggle) {
+        changeTsView()
+        return
+      }
+    }
+    if (isTimeField(focus.field) && props.tsToggle) {
+      changeTsView()
+      return
+    }
+    const marked = Array.from(rootEl.value?.querySelectorAll<HTMLElement>('[data-dg-field]') ?? []).find(
+      (element) => element.dataset.dgField === focus.field && Number(element.dataset.dgRow) === focus.rowIndex
+    )
+    const cell = marked?.closest<HTMLElement>('.vxe-body--column.dg-detail-cell')
+    if (cell) {
+      cellDetailApi.openCellDetail(cell)
+    }
+  }
+
+  const { focusedCell, cellClassName, setFocusedCell, clearFocusedCell, onGridKeydown } = useCellSelection({
     enabled: () => props.enableCellCopy,
     rootEl,
     displayData,
@@ -873,7 +915,27 @@
     fields: () =>
       vxeColumns.value.map((col) => (col as { field?: string }).field).filter((field): field is string => !!field),
     scrollToRow: (row, field) => resolveGridApi()?.scrollToRow?.(row, field),
+    onNavigate: closeCellDetail,
+    onActivate: openFocusedCell,
   })
+
+  watch(
+    () =>
+      [
+        props.data,
+        props.columns,
+        props.displayedColumns,
+        props.columnMode,
+        props.tsColumn,
+        pagination.currentPage.value,
+      ] as const,
+    () => {
+      // Appends keep the focused cell; a new result set or page change cannot.
+      if (!displayDataAppended.value) {
+        clearFocusedCell()
+      }
+    }
+  )
 
   function onCellClick({ row, column }: { row: TableData; column: { field?: string }; $event?: MouseEvent }) {
     const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
