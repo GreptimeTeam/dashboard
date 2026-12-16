@@ -8,7 +8,7 @@ a-card.log(:bordered="false")
   )
     TransitionGroup(:name="!simple ? 'list' : ''")
       a-list-item(v-for="log of logs" :key="log" :log="log")
-        a-space.info(fill :size="8")
+        .info
           .start-time
             | {{ log.startTime }}
           .tag
@@ -20,10 +20,10 @@ a-card.log(:bordered="false")
             content-class="ingest-log-tooltip"
             :content="log.error"
           )
-            div {{ log.error }}
-          div(v-else-if="log.error") {{ log.error }}
-          a-space(v-if="log.message" :size="3")
-            | {{ log.message }}
+            .log-error-text {{ log.error }}
+          .log-error-text(v-else-if="log.error") {{ log.error }}
+          .log-summary(v-if="log.message")
+            span.log-message {{ log.message }}
             .total-time(v-if="!log.error")
               | {{ `in ${log.networkTime} ms` }}
           a-popover(v-if="!simple && log.codeTooltip && allowCodePopover" position="tl" content-class="code-tooltip")
@@ -40,7 +40,7 @@ a-card.log(:bordered="false")
                   a-typography-text.ml-4(code) {{ value }}
             .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
             .file-info(v-else) {{ log.codeInfo }}
-          div(v-else-if="!simple && log.codeInfo")
+          template(v-else-if="!simple && log.codeInfo")
             .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
             .file-info(v-else) {{ log.codeInfo }}
 </template>
@@ -70,26 +70,59 @@ a-card.log(:bordered="false")
     display: flex;
   }
 
-  .start-time {
-    font-size: var(--gpt-font-sm);
-  }
-
-  .tag {
-    width: 37px;
-  }
-
   .code-info {
+    flex: 1 1 auto;
+    min-width: 0;
     font-family: var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .file-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-weight: 600;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .info {
-    :deep(.arco-space-item:last-of-type) {
-      overflow: hidden;
-      > div {
-        text-overflow: ellipsis;
-        overflow: hidden;
-      }
-    }
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    line-height: 1.5;
+    text-align: left;
+  }
+
+  .start-time {
+    flex: 0 0 auto;
+    font-size: var(--gpt-font-sm);
+    white-space: nowrap;
+  }
+
+  .tag {
+    flex: 0 0 auto;
+    width: 37px;
+  }
+
+  .log-error-text,
+  .log-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .log-error-text {
+    color: var(--danger-color);
+  }
+
+  .log-message {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .arco-card.log {
@@ -98,9 +131,9 @@ a-card.log(:bordered="false")
   }
 
   :deep(.arco-list-item-main) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
   }
 
   :deep(.arco-item-main) {
@@ -124,10 +157,13 @@ a-card.log(:bordered="false")
   }
 
   .total-time {
+    display: inline-block;
+    margin-left: 3px;
     background: var(--th-bg-color);
     border-radius: var(--gpt-radius-sm);
     padding: 0 4px;
     min-width: max-content;
+    white-space: nowrap;
   }
 
   .list-move,
@@ -150,10 +186,6 @@ a-card.log(:bordered="false")
       background: var(--danger-bg-color);
       border-radius: var(--gpt-radius-sm);
     }
-  }
-
-  .file-info {
-    font-weight: 600;
   }
 </style>
 
