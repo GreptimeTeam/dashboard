@@ -886,6 +886,7 @@
     }
     if (focus.field === props.tsColumn?.name) {
       if (props.tsCellDetail) {
+        closeCellDetail()
         emit('tsCellClick', getOriginalRow(row), focus.rowIndex)
         return
       }
@@ -953,15 +954,14 @@
     const original = getOriginalRow(row)
     const field = column?.field
     const isTimestampCell = Boolean(field && props.tsColumn?.name && field === props.tsColumn.name)
+    setFocusedCell(row, field)
     if (isTimestampCell && props.tsCellDetail) {
-      // Timestamp click selects the row detail, not a cell: keep the row
-      // highlight as the only active state (no focused-cell border on top).
-      clearFocusedCell()
+      // Timestamp click both selects the cell (copy / keyboard nav) and
+      // opens the row detail.
       closeCellDetail()
       emit('tsCellClick', original, rowIndex)
       return
     }
-    setFocusedCell(row, field)
     if (isTimestampCell) {
       if (props.tsToggle) {
         changeTsView()
@@ -1166,7 +1166,9 @@
       background-color: var(--vxe-ui-table-row-current-background-color) !important;
     }
 
-    :deep(.dg-row-active > .vxe-body--column:first-child) {
+    // Keep the row indicator from doubling up with the focused-cell border
+    // when the first column itself is the focused timestamp cell.
+    :deep(.dg-row-active > .vxe-body--column:first-child:not(.dg-cell-focused)) {
       box-shadow: inset 3px 0 0 var(--gpt-nav-active-indicator, #702fed);
     }
 
