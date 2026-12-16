@@ -901,8 +901,19 @@
     const marked = Array.from(rootEl.value?.querySelectorAll<HTMLElement>('[data-dg-field]') ?? []).find(
       (element) => element.dataset.dgField === focus.field && Number(element.dataset.dgRow) === focus.rowIndex
     )
-    const cell = marked?.closest<HTMLElement>('.vxe-body--column.dg-detail-cell')
-    if (cell) {
+    const cell = marked?.closest<HTMLElement>('.vxe-body--column')
+    if (!marked || !cell) {
+      return
+    }
+    const interactiveSelector = 'button, a, [role="button"], [role="link"]'
+    const target = marked.matches(interactiveSelector) ? marked : marked.querySelector<HTMLElement>(interactiveSelector)
+    if (target) {
+      // Enter/Space on a focused cell activates the same control as a click
+      // (trace links, row actions, custom link slots, ...).
+      target.click()
+      return
+    }
+    if (cell.classList.contains('dg-detail-cell')) {
       cellDetailApi.openCellDetail(cell)
     }
   }
