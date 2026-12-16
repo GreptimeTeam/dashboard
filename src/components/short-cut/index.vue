@@ -53,12 +53,9 @@ a-tooltip(position="right" :content="getCodeInfo().code")
     const timeIndexName = parent.timeIndexName && parent.timeIndexName !== '%TIMESTAMP%' ? parent.timeIndexName : ''
     // With a time index: no hard LIMIT in the editor — Table Query scrollPaging injects page size.
     // Without: keep LIMIT 100 so unbounded SELECT * cannot pull the whole table.
-    const sortColumns = timeIndexName
-      ? [timeIndexName, ...parent.columns.filter(({ iconType }) => iconType === 'TAG').map(({ title }) => title)]
-      : []
-    const orderBySuffix = sortColumns.length
-      ? ` ORDER BY ${sortColumns.map((name) => `${quoteIdent(name)} DESC`).join(', ')}`
-      : ''
+    // Keep the generated query readable: equal-timestamp ties are handled by the
+    // paging boundary logic instead of listing every TAG column in ORDER BY.
+    const orderBySuffix = timeIndexName ? ` ORDER BY ${quoteIdent(timeIndexName)} DESC` : ''
     const limitClause = timeIndexName ? '' : ' LIMIT 100'
     const from = getTableRefForSql({ table: parent.title, database: props.database })
     const column = quoteIdent(node.title)
