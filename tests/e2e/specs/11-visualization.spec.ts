@@ -29,27 +29,66 @@ test.describe('visualization', () => {
     await expect(editButton(app)).toBeVisible({ timeout: 20_000 })
   })
 
-  test('switching dashboards detaches the previous iframe', async ({ app }) => {
+  test('switching dashboards keeps the current document visible until the next one is ready', async ({ app }) => {
     const first = 'e2e-switch-first'
     const second = 'e2e-switch-second'
     const dashboardsUrl = (url: URL) => url.pathname === '/v1/dashboards'
+    const iframeDocumentUrl = (url: URL) => url.pathname === '/dashboard.html'
+    let delayIframeDocument = false
+
     await app.route(dashboardsUrl, (route) =>
       route.fulfill({ json: { dashboards: [{ name: first }, { name: second }] } })
     )
+    await app.route(iframeDocumentUrl, async (route) => {
+      if (!delayIframeDocument || route.request().resourceType() !== 'document') return route.continue()
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000)
+      })
+      return route.continue()
+    })
 
     try {
       await visit(app, `/dashboard/perses?dashboard=${first}`)
       const iframe = app.locator('iframe.perses-dashboard-iframe')
-      await expect(iframe).toHaveAttribute('src', new RegExp(`name=${first}\\.json$`))
+      const viewer = app.frameLocator('iframe.perses-dashboard-iframe')
+      await expect(iframe).toHaveAttribute('src', new RegExp(`name=${first}\\.json`))
+      await expect(iframe).toHaveAttribute('src', /[?&]session=/)
       await expect(editButton(app)).toBeVisible()
-      const oldIframe = await iframe.elementHandle()
-      const oldFrame = await oldIframe.contentFrame()
-      await oldIframe.dispose()
 
+      delayIframeDocument = true
       await sidebarItem(app, second).click()
-      await expect(iframe).toHaveAttribute('src', new RegExp(`name=${second}\\.json$`))
+      await expect(iframe).toHaveAttribute('src', new RegExp(`name=${second}\\.json`))
+
+      // The next document is intentionally delayed: keep showing the old dashboard and do not
+      // render the next one into the old document while the iframe navigates.
+      await app.waitForTimeout(500)
+      await expect(viewer.getByRole('heading', { name: first, exact: true })).toBeVisible()
+      await expect(viewer.getByRole('heading', { name: second, exact: true })).toHaveCount(0)
+
+      await expect(viewer.getByRole('heading', { name: second, exact: true })).toBeVisible({ timeout: 10_000 })
+    } finally {
+      delayIframeDocument = false
+      await app.unroute(dashboardsUrl)
+      await app.unroute(iframeDocumentUrl)
+    }
+  })
+
+  test('dashboards with the same name use distinct iframe sessions', async ({ app }) => {
+    const duplicate = 'e2e-switch-same'
+    const dashboardsUrl = (url: URL) => url.pathname === '/v1/dashboards'
+    await app.route(dashboardsUrl, (route) =>
+      route.fulfill({ json: { dashboards: [{ name: duplicate }, { name: duplicate }] } })
+    )
+
+    try {
+      await visit(app, `/dashboard/perses?dashboard=${duplicate}`)
+      const iframe = app.locator('iframe.perses-dashboard-iframe')
+      await expect(iframe).toHaveAttribute('src', new RegExp(`name=${duplicate}\\.json`))
+      await expect(iframe).toHaveAttribute('src', /[?&]session=remote-0-e2e-switch-same/)
       await expect(editButton(app)).toBeVisible()
-      expect(oldFrame?.isDetached()).toBe(true)
+
+      await sidebarItem(app, duplicate).nth(1).click()
+      await expect(iframe).toHaveAttribute('src', /[?&]session=remote-1-e2e-switch-same/)
     } finally {
       await app.unroute(dashboardsUrl)
     }

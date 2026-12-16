@@ -1,5 +1,5 @@
 <template lang="pug">
-iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="iframeSrc")
+iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
 </template>
 
 <script lang="ts" setup name="PersesDashboardIframe">
@@ -28,6 +28,7 @@ iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="ifra
 
   interface Props {
     name: string
+    sessionId: string
     file: PersesDashboardFile | null | undefined
     dashboardEditable?: boolean
     database?: string
@@ -60,9 +61,16 @@ iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="ifra
   const appStore = useAppStore()
 
   const dashboardIframe = ref<HTMLIFrameElement | null>(null)
-  const readyIframes = new WeakSet<HTMLIFrameElement>()
+  let readyIdentity: string | null = null
 
-  const iframeSrc = computed(() => `${import.meta.env.BASE_URL}dashboard.html?name=${props.name}`)
+  // selectedId changes even when two dashboards share a name; use it to identify this iframe load.
+  const frameIdentity = computed(() => JSON.stringify([props.name, props.sessionId]))
+  const iframeSrc = computed(
+    () =>
+      `${import.meta.env.BASE_URL}dashboard.html?name=${encodeURIComponent(props.name)}&session=${encodeURIComponent(
+        props.sessionId
+      )}`
+  )
 
   const createEmptyDashboard = () => {
     const dashboardName = props.name.split('.')[0] || 'empty-dashboard'
@@ -88,7 +96,7 @@ iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="ifra
 
   const sendDashboardData = () => {
     const iframe = dashboardIframe.value
-    if (iframe?.contentWindow && readyIframes.has(iframe)) {
+    if (iframe?.contentWindow && readyIdentity === frameIdentity.value) {
       let fileData = props.file
       if (!fileData || !fileData.content || fileData.content.trim() === '') {
         const emptyDashboard = createEmptyDashboard()
@@ -106,6 +114,7 @@ iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="ifra
           password: props.password ?? appStore.password,
           authHeader: props.authHeader ?? appStore.authHeader ?? 'Authorization',
           name: props.name,
+          session: props.sessionId,
           file: fileData,
           instance: props.instance ?? '',
           timezone: appStore.userTimezone ?? '',
@@ -132,6 +141,7 @@ iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="ifra
       () => appStore.authHeader,
       () => appStore.userTimezone,
       () => props.name,
+      () => props.sessionId,
       () => props.file,
       () => props.dashboardEditable,
       () => props.database,
@@ -144,15 +154,19 @@ iframe.perses-dashboard-iframe(:key="iframeSrc" ref="dashboardIframe" :src="ifra
     () => {
       sendDashboardData()
     },
-    // When the URL changes, wait for Vue to replace the old iframe before sending data.
-    { deep: true, flush: 'post' }
+    { deep: true }
   )
 
   const handleMessage = async (event: MessageEvent) => {
     if (event.data.type === 'dashboard-iframe-ready') {
       const iframe = dashboardIframe.value
-      if (iframe && event.source === iframe.contentWindow) {
-        readyIframes.add(iframe)
+      if (
+        iframe &&
+        event.source === iframe.contentWindow &&
+        event.data.name === props.name &&
+        event.data.session === props.sessionId
+      ) {
+        readyIdentity = frameIdentity.value
         sendDashboardData()
       }
       return

@@ -107,6 +107,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
         PersesDashboardIframe(
           ref="persesIframeRef"
           :name="selectedDashboard.file.filename"
+          :session-id="selectedId"
           :file="selectedDashboard.file"
           :dashboard-editable="!isSelectedSnapshot"
           :toolbar-labels="persesToolbarLabels"
