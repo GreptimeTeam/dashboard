@@ -2,6 +2,7 @@ import { useAppStore, useDataBaseStore } from '@/store'
 import { ScriptTreeData, TableDetail, TableTreeChild, TableTreeParent } from '@/store/modules/database/types'
 import buildColumnNodes from '@/store/modules/database/column-nodes'
 import editorAPI from '@/api/editor'
+import { loadTableSchema } from '@/services/table-schema'
 
 const tablesSearchKey = ref('')
 const scriptsSearchKey = ref('')
@@ -66,11 +67,11 @@ export default function useSiderTabs() {
    */
   const loadMoreColumns = (nodeData: TableTreeParent, isSilent?: boolean, database?: string) =>
     new Promise<TableTreeChild[]>((resolve, reject) => {
-      editorAPI
-        .describeTable(nodeData.title, database)
-        .then((res: any) => {
-          const { nodes, timeIndexName } = buildColumnNodes(res?.output?.[0]?.records, nodeData.title, nodeData.key)
-          addChildren(nodeData.key, nodes, timeIndexName, 'columns', isSilent, database, nodeData.title)
+      const db = database || useAppStore().database
+      loadTableSchema({ database: db, table: nodeData.title })
+        .then((schema) => {
+          const { nodes, timeIndexName } = buildColumnNodes(schema, nodeData.title, nodeData.key)
+          addChildren(nodeData.key, nodes, timeIndexName, 'columns', isSilent, db, nodeData.title)
           resolve(nodes)
         })
         .catch(() => {

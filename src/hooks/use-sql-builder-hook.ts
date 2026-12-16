@@ -3,7 +3,7 @@ import type { Condition, BuilderFormState, TSColumn } from '@/types/query'
 import { jsonAttributeValueKind } from '@/observability/filters'
 import { sqlJsonAttrExpr } from '@/observability/logs/json-field-keys'
 import type { DrilldownFilterOp } from '@/observability/types'
-import { getTableRefForSql } from '@/utils/sql'
+import { getTableRefForSql, sqlStringLiteral } from '@/utils/sql'
 
 export interface SqlBuilderHookOptions {
   /** Time range values for SQL generation */
@@ -28,11 +28,6 @@ export function useSqlBuilderHook(options: SqlBuilderHookOptions) {
   // Initialize builder form state as reactive
   const builderFormState = reactive<BuilderFormState>({ ...initState })
 
-  function escapeSqlString(value: string) {
-    if (typeof value !== 'string') return value
-    return value.replace(/'/g, "''")
-  }
-
   function singleCondition(condition: Condition) {
     const { field, operator, value } = condition
 
@@ -44,7 +39,7 @@ export function useSqlBuilderHook(options: SqlBuilderHookOptions) {
       if (fieldType === 'Boolean') {
         return val === true || String(val).toLowerCase() === 'true' ? 'TRUE' : 'FALSE'
       }
-      return `'${escapeSqlString(val)}'`
+      return sqlStringLiteral(String(val))
     }
 
     // JSON2 attribute chips have no column: render the JSON path, read as the comparator's
@@ -62,13 +57,13 @@ export function useSqlBuilderHook(options: SqlBuilderHookOptions) {
 
     switch (operator) {
       case 'LIKE':
-        return `${target} LIKE '%${escapeSqlString(String(value))}%'`
+        return `${target} LIKE ${sqlStringLiteral(`%${String(value)}%`)}`
       case 'NOT LIKE':
-        return `${target} NOT LIKE '%${escapeSqlString(String(value))}%'`
+        return `${target} NOT LIKE ${sqlStringLiteral(`%${String(value)}%`)}`
       case 'MATCH':
-        return `${target} @@ '${escapeSqlString(String(value))}'`
+        return `${target} @@ ${sqlStringLiteral(String(value))}`
       case 'NOT MATCH':
-        return `NOT ${target} @@ '${escapeSqlString(String(value))}'`
+        return `NOT ${target} @@ ${sqlStringLiteral(String(value))}`
       case 'IN': {
         const inVal = (value as string)
           .split(',')

@@ -5,7 +5,14 @@ import {
   parseTableRefForSql,
   parseTsColumnFromSql,
 } from '@/views/dashboard/logs/query/until'
-import { bareTableName, getTableRefForSql, primaryTableNameFromSql, schemaFromTableRef } from './sql'
+import {
+  bareTableName,
+  getTableRefForSql,
+  primaryTableNameFromSql,
+  quoteTableIdentity,
+  schemaFromTableRef,
+  sqlStringLiteral,
+} from './sql'
 
 describe('getTableRefForSql', () => {
   it('quotes bare table with database (builder / normalized code mode)', () => {
@@ -35,6 +42,24 @@ describe('getTableRefForSql', () => {
 
   it('escapes embedded quotes in bare identifiers', () => {
     expect(getTableRefForSql({ table: 'weird"name', database: 'db' })).toBe('"db"."weird""name"')
+  })
+})
+
+describe('quoteTableIdentity', () => {
+  it('keeps dots and keywords inside raw table names', () => {
+    expect(quoteTableIdentity({ database: 'public', table: 'cpu.usage' })).toBe('"public"."cpu.usage"')
+    expect(quoteTableIdentity({ database: 'my db', table: 'select' })).toBe('"my db"."select"')
+  })
+
+  it('escapes embedded double quotes per identifier', () => {
+    expect(quoteTableIdentity({ database: 'db"x', table: 'cpu"usage' })).toBe('"db""x"."cpu""usage"')
+  })
+})
+
+describe('sqlStringLiteral', () => {
+  it('escapes single quotes without touching SQL expressions', () => {
+    expect(sqlStringLiteral("host's value")).toBe("'host''s value'")
+    expect(sqlStringLiteral('15 minutes')).toBe("'15 minutes'")
   })
 })
 

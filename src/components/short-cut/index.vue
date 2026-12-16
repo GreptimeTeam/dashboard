@@ -1,5 +1,5 @@
 <template lang="pug">
-a-tooltip(position="right" :content="codeInfo.code")
+a-tooltip(position="right" :content="generated?.sql || ''")
   a-button.short-cut-btn(
     type="text"
     size="small"
@@ -14,9 +14,12 @@ a-tooltip(position="right" :content="codeInfo.code")
 </template>
 
 <script lang="ts" setup name="ShortCut">
-  import useSiderTabs from '@/hooks/sider-tabs'
+  import { onScopeDispose } from 'vue'
   import type { TableTreeParent, TreeChild } from '@/store/modules/database/types'
-  import { buildTableShortcutSql } from '@/utils/table-sql-shortcuts'
+  import type { TableIdentity, TableSchema } from '@/types/table-schema'
+  import { getCachedTableSchema, loadTableSchema } from '@/services/table-schema'
+  import type { GeneratedQuery } from '@/utils/table-query-recipes'
+  import { generateTableQueryRecipe } from '@/utils/table-query-recipes'
 
   const props = defineProps<{
     label: string
@@ -27,69 +30,63 @@ a-tooltip(position="right" :content="codeInfo.code")
     icon?: boolean
   }>()
 
-  const { inputFromNewLineToQueryCode } = useQueryCode()
-  const { loadMoreColumns } = useSiderTabs()
-
+  const { inputGeneratedQuery } = useQueryCode()
   const isLoading = ref(false)
+  const schema = ref<TableSchema>()
+  const generated = ref<GeneratedQuery | null>(null)
+  let disposed = false
+  onScopeDispose(() => {
+    disposed = true
+  })
 
-  const getCodeInfo = () =>
-    buildTableShortcutSql({
-      type: props.type,
-      table: props.parent.title,
-      database: props.database,
-      timeIndexName: props.parent.timeIndexName,
-      columnName: props.node.title,
-    })
+  const identity = (): TableIdentity => ({ database: props.database, table: props.parent.title })
+  const identityKey = () => JSON.stringify([props.database, props.parent.title])
 
-  const codeInfo = ref(getCodeInfo())
-  const refreshCodeInfo = () => {
-    codeInfo.value = getCodeInfo()
-  }
-
-  watch(() => [props.type, props.node.title, props.parent.title, props.database], refreshCodeInfo)
-
-  // Tree nodes live in a shallowRef: loading metadata does not notify SQL that
-  // already read timeIndexName. Share one request per component and refresh
-  // the preview / generated SQL once it settles.
-  let metadataRequest: Promise<void> | null = null
-  const ensureTableMetadata = () => {
-    if (props.parent.timeIndexName || props.parent.columns?.length) return Promise.resolve()
-    if (!metadataRequest) {
-      metadataRequest = loadMoreColumns(props.parent, true, props.database)
-        .then(
-          () => undefined,
-          () => undefined
+  const refreshGenerated = () => {
+    generated.value = schema.value
+      ? generateTableQueryRecipe(
+          props.type,
+          schema.value,
+          props.type.startsWith('table.') ? undefined : props.node.title
         )
-        .then(() => {
-          metadataRequest = null
-        })
-    }
-    return metadataRequest
+      : null
   }
 
-  const hoverQuickSelect = async () => {
-    const needsMetadata = !props.parent.timeIndexName && !props.parent.columns?.length
-    if (needsMetadata) isLoading.value = true
-    try {
-      await ensureTableMetadata()
-    } finally {
-      if (needsMetadata) isLoading.value = false
-    }
-    refreshCodeInfo()
+  const syncFromCache = () => {
+    schema.value = getCachedTableSchema(identity())
+    refreshGenerated()
+  }
+
+  const loadSchema = async () => {
+    const wanted = identityKey()
+    const next = await loadTableSchema(identity())
+    if (disposed || identityKey() !== wanted) return false
+    schema.value = next
+    refreshGenerated()
+    return true
+  }
+
+  watch(() => [props.type, props.node.title, props.parent.title, props.database], syncFromCache)
+  syncFromCache()
+
+  // Tree nodes live in a shallowRef, so schema state is resolved through the
+  // shared service instead of reading the node's lazily-mutated fields.
+  const hoverQuickSelect = () => {
+    loadSchema().catch(() => undefined)
   }
 
   const clickShortCut = async () => {
-    if (!props.parent) return
-    const needsMetadata = !props.parent.timeIndexName && !props.parent.columns?.length
-    if (needsMetadata) isLoading.value = true
+    if (isLoading.value) return
+    isLoading.value = true
     try {
-      await ensureTableMetadata()
+      if (!(await loadSchema()) || !generated.value) return
+      inputGeneratedQuery(generated.value)
+    } catch {
+      // The schema service surfaces request failures; never insert a query
+      // generated from stale or partial metadata.
     } finally {
-      if (needsMetadata) isLoading.value = false
+      isLoading.value = false
     }
-    refreshCodeInfo()
-    if (!codeInfo.value.code) return
-    inputFromNewLineToQueryCode(codeInfo.value.code, codeInfo.value.cursorBack)
   }
 </script>
 

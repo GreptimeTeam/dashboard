@@ -1,23 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import type { RecordsType } from '../code-run/types'
+import type { TableSchema } from '@/types/table-schema'
 import buildColumnNodes from './column-nodes'
 
-function records(columns: string[], rows: string[][]): RecordsType {
-  return {
-    schema: { column_schemas: columns.map((name) => ({ name, data_type: 'String', semantic_type: '' })) },
-    rows,
-  } as unknown as RecordsType
+function schema(columns: TableSchema['columns'], timeIndex?: string): TableSchema {
+  return { database: 'public', table: 'http_requests', columns, timeIndex }
 }
 
 describe('buildColumnNodes', () => {
-  it('maps DESC rows into column nodes', () => {
-    const data = records(
-      ['Column', 'Type', 'Key', 'Null', 'Default', 'Semantic Type'],
+  it('maps schema columns into tree nodes', () => {
+    const data = schema(
       [
-        ['ts', 'TimestampMillisecond', 'PRI', 'NO', '', 'TIMESTAMP'],
-        ['host', 'String', '', 'YES', '', 'FIELD'],
-        ['service', 'String', '', 'YES', '', 'TAG'],
-      ]
+        { name: 'ts', dataType: 'TimestampMillisecond', semanticType: 'TIMESTAMP', nullable: false },
+        { name: 'host', dataType: 'String', semanticType: 'FIELD', nullable: true },
+        { name: 'service', dataType: 'String', semanticType: 'TAG', nullable: true },
+      ],
+      'ts'
     )
 
     const { nodes, timeIndexName } = buildColumnNodes(data, 'http_requests', 42)
@@ -35,15 +32,15 @@ describe('buildColumnNodes', () => {
     expect(nodes[2]).toMatchObject({ title: 'service', iconType: 'TAG' })
   })
 
-  it('accepts information_schema column names too', () => {
-    const data = records(['column_name', 'greptime_data_type', 'semantic_type'], [['value', 'Float64', 'FIELD']])
+  it('uses the legacy sentinel when there is no time index', () => {
+    const data = schema([{ name: 'value', dataType: 'Float64', semanticType: 'FIELD', nullable: true }])
     const { nodes, timeIndexName } = buildColumnNodes(data, 't', 0)
     expect(nodes[0]).toMatchObject({ title: 'value', dataType: 'Float64', iconType: 'FIELD' })
     expect(timeIndexName).toBe('%TIMESTAMP%')
   })
 
-  it('handles empty / missing records', () => {
+  it('handles an unavailable or empty schema', () => {
     expect(buildColumnNodes(undefined, 't', 0)).toEqual({ nodes: [], timeIndexName: '%TIMESTAMP%' })
-    expect(buildColumnNodes(records(['Column'], []), 't', 0).nodes).toEqual([])
+    expect(buildColumnNodes(schema([]), 't', 0).nodes).toEqual([])
   })
 })

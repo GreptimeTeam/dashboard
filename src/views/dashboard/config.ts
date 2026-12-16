@@ -1,4 +1,4 @@
-export { numberTypes, dateTypes, timestampTypes } from '@/constants/column-types'
+export { numberTypes, dateTypes, timestampTypes, SEMANTIC_TYPE_MAP } from '@/constants/column-types'
 
 export const chartTypeOptions: any = [
   {
@@ -60,16 +60,6 @@ export const getQueryTimeMap = (t: (key: string) => string): { [key: number]: st
   30: t('time-select.last30Minutes'),
   60: t('time-select.last60Minutes'),
 })
-
-// New: `TAG`, `FIELD`, `TIMESTAMP`
-// Old: `PRIMARY KEY`, `FIELD`, `TIME INDEX`
-export const SEMANTIC_TYPE_MAP: { [key: string]: string } = {
-  'FIELD': 'FIELD',
-  'TAG': 'TAG',
-  'PRIMARY KEY': 'TAG',
-  'TIMESTAMP': 'TIMESTAMP',
-  'TIME INDEX': 'TIMESTAMP',
-}
 
 export const getRelativeTimeOptions = (t: (key: string) => string) => [
   { value: 1, label: t('time-select.last1Minute') },
