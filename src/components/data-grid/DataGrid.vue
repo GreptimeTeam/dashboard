@@ -72,14 +72,6 @@
     @update:current="onPageChange"
     @update:page-size="onPageSizeChange"
   )
-  Teleport(to="body")
-    .dg-cell-tip-bridge(
-      v-show="cellDetailVisible"
-      aria-hidden="true"
-      :style="tipBridgeStyle"
-      @mouseenter="onBridgeEnter"
-      @mouseleave="onBridgeLeave"
-    )
   a-popover(
     v-model:popup-visible="cellDetailVisible"
     trigger="click"
@@ -88,11 +80,13 @@
     content-class="dg-cell-detail-popover"
     :click-to-close="false"
     :click-outside-to-close="false"
-    :popup-hover-stay="true"
+    :popup-offset="0"
+    :show-arrow="false"
   )
     .dg-cell-detail-anchor(aria-hidden="true" :style="cellDetailAnchorStyle")
     template(#content)
       .dg-cell-detail(
+        ref="detailPopup"
         @mouseenter="onTipEnter"
         @mouseleave="onTipLeave"
         @mousedown.stop
@@ -101,7 +95,16 @@
       )
         .dg-cell-detail__header
           .dg-cell-detail__title {{ cellDetail?.title }}
-          a-button.dg-cell-detail__copy(type="text" size="mini" @click.stop="copyCellDetail") {{ t('common.copy') }}
+          a-button.dg-cell-detail__copy(
+            type="text"
+            size="mini"
+            :aria-label="t('common.copy')"
+            :title="t('common.copy')"
+            @click.stop="copyCellDetail"
+          )
+            template(#icon)
+              svg.icon(aria-hidden="true")
+                use(href="#copy-new")
         pre.dg-cell-detail__content {{ cellDetail?.content }}
   a-dropdown#dg-td-context(
     v-model:popup-visible="contextMenu.contextMenuVisible.value"
@@ -646,18 +649,8 @@
     enabled: () => !props.wrapLine,
     resolveDetail: resolveCellDetail,
   })
-  const {
-    cellDetail,
-    cellDetailVisible,
-    cellDetailAnchorStyle,
-    tipBridgeStyle,
-    closeCellDetail,
-    clearDetailHoverCell,
-    onTipEnter,
-    onTipLeave,
-    onBridgeEnter,
-    onBridgeLeave,
-  } = cellDetailApi
+  const { cellDetail, detailPopup, cellDetailVisible, cellDetailAnchorStyle, closeCellDetail, onTipEnter, onTipLeave } =
+    cellDetailApi
 
   async function copyCellDetail() {
     const text = cellDetail.value?.content
@@ -927,7 +920,6 @@
     request: () => emit('reachEnd'),
     onScrollActivity: () => {
       closeCellDetail()
-      clearDetailHoverCell()
     },
   })
 
@@ -1019,7 +1011,6 @@
       ] as const,
     () => {
       closeCellDetail()
-      clearDetailHoverCell()
     }
   )
 </script>
@@ -1111,11 +1102,6 @@
     }
 
     :deep(.vxe-body--column.dg-detail-cell) {
-      cursor: default;
-    }
-
-    // Clipped cells show a hover tip — keep default cursor (not a click target).
-    :deep(.vxe-body--column.dg-detail-cell--overflow) {
       cursor: default;
     }
 
@@ -1353,18 +1339,13 @@
 </style>
 
 <style lang="less">
-  /* Invisible hit strip in the cell↔popover gap (not painted over the cell). */
-  .dg-cell-tip-bridge {
-    pointer-events: auto;
-    background: transparent;
-  }
-
   .dg-cell-detail-popover {
     max-width: 600px;
-    padding: 10px;
+    padding: 0;
 
     .dg-cell-detail {
       display: flex;
+      padding: 10px;
       min-width: 220px;
       flex-direction: column;
       gap: 6px;
@@ -1375,7 +1356,7 @@
     .dg-cell-detail__header {
       display: flex;
       gap: 8px;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
     }
 
@@ -1392,10 +1373,11 @@
 
     .dg-cell-detail__copy {
       flex-shrink: 0;
-      height: auto;
-      padding: 0 4px;
-      color: var(--gpt-link-color, #702fed);
-      font-size: 12px;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      color: var(--gpt-link-color);
+      font-size: 14px;
       user-select: none;
     }
 
