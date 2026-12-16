@@ -108,6 +108,7 @@ a-tabs.panel-tabs(
           QueryResultTable(
             :key="result.refreshCount || 0"
             column-resizable
+            :show-column-metadata="result.type === 'sql'"
             :result-key="result.key"
             :data="tableModelMap[result.key]?.rows || []"
             :columns="tableModelMap[result.key]?.columns || []"

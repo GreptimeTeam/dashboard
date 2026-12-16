@@ -5,6 +5,7 @@ import {
   cursorIndexes,
   MAX_PREVIEW_ROWS,
   type TimePagingPlan,
+  type PagingSchemaColumn,
   isUnboundedSelect,
   parseTimePagingSelect,
   sameCursor,
@@ -16,18 +17,22 @@ import lookupTableQuerySchema from '@/utils/table-query-schema-lookup'
 type ScrollQuery = {
   execSql: string
   statements: ReturnType<typeof parseSqlStatements>
+  schema?: PagingSchemaColumn[]
   plan?: TimePagingPlan
   capped: Set<number>
 }
 
 async function prepareTimePage(
+  query: ScrollQuery,
   select: NonNullable<ReturnType<typeof parseTimePagingSelect>>,
   database: string,
   signal: AbortSignal,
   pageSize: number
 ) {
   try {
+    query.schema = []
     const schema = await lookupTableQuerySchema(select.table, database, signal)
+    query.schema = schema
     let clock: string | undefined
     if (select.clockRanges.length && schema.length) {
       const response = await editorAPI.runSQL('SELECT CAST(CAST(NOW() AS TIMESTAMP(9)) AS BIGINT)', database, {
@@ -54,7 +59,7 @@ export async function prepareScrollQuery(
   const selects = statements.map((statement) => parseTimePagingSelect(statement.text))
   // Batches may create tables or switch databases. Never probe them in advance.
   if (selects.length === 1 && selects[0]) {
-    const page = await prepareTimePage(selects[0], database, signal, pageSize)
+    const page = await prepareTimePage(query, selects[0], database, signal, pageSize)
     if (page) return { ...query, ...page }
   }
   // Work backwards to preserve source offsets, separators and comments.

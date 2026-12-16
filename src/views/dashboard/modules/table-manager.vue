@@ -75,7 +75,9 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
         :virtual-list-props="{ threshold: 100, buffer: 20, height: virtualListHeight }"
       )
         template(#icon="node")
-          a-tooltip(v-if="getNodeIcon(node.node)" :content="getTableIconTooltip(node.node)")
+          a-tooltip(v-if="node.node.iconType === 'TAG'" content="TAG")
+            IconTag.table-tag-icon(:size="14")
+          a-tooltip(v-else-if="getNodeIcon(node.node)" :content="getTableIconTooltip(node.node)")
             svg.icon(:class="getTableIconClass(node.node)")
               use(:href="getNodeIcon(node.node)")
         template(#title="nodeData")
@@ -150,6 +152,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
 </template>
 
 <script lang="ts" setup name="TableManager">
+  import { IconTag } from '@arco-design/web-vue/es/icon'
   import { useDebounceFn, useElementSize } from '@vueuse/core'
   import { useI18n } from 'vue-i18n'
   import useSiderTabs from '@/hooks/sider-tabs'
@@ -374,7 +377,6 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
 
   const ICON_MAP: { [key: string]: string } = {
     FIELD: '#value',
-    TAG: '#primary-key',
     TIMESTAMP: '#time-index',
   }
 
@@ -471,6 +473,10 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
     /* global .table-tree adds 8px bottom padding; the virtual list would
        overflow the container by exactly that amount. */
     padding: 0 0 0 10px;
+
+    .table-tag-icon {
+      color: var(--gpt-semantic-tag);
+    }
 
     :deep(.arco-tree-node-icon .icon:has(use[href='#table'])) {
       color: var(--gpt-accent-ts);

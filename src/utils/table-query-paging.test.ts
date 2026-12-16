@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildScrollPagingLoadMoreSql,
+  directTableSource,
   isUnboundedSelect,
   parseTimePagingSelect,
   shapeScrollPagingSql,
@@ -111,4 +112,23 @@ it('uses the same two frozen bounds across all requests with qualified lowercase
   })
   expect(next).toContain('q."ts" > CAST(')
   expect(next).toContain("q.id < 'x'")
+})
+
+describe('direct table column roles', () => {
+  it('resolves quoted sources for direct projections with an explicit limit', () => {
+    expect(
+      directTableSource('SELECT t."host", t.ts FROM "public"."cpu.load" AS t WHERE t.ts > 0 LIMIT 1;')?.parts
+    ).toEqual(['public', 'cpu.load'])
+  })
+
+  it.each([
+    'SELECT max(ts) AS ts FROM cpu',
+    'SELECT name AS host FROM cpu',
+    'SELECT * FROM (SELECT * FROM cpu) AS cpu',
+    'SELECT * FROM cpu JOIN mem USING (host)',
+    'SELECT * FROM cpu UNION ALL SELECT * FROM mem',
+    'SELECT * FROM cpu; SELECT * FROM mem',
+  ])('skips ambiguous source metadata for %s', (sql) => {
+    expect(directTableSource(sql)).toBeNull()
+  })
 })

@@ -10,11 +10,52 @@ import { AnyObject } from '@/types/global'
 import { HttpResponse, OutputType } from '@/api/interceptor'
 import { isObject } from '@/utils/is'
 import { formatInDashboardTz, getEffectiveTimezone } from '@/utils/timezone'
-import { useAppStore } from '@/store'
+import { useAppStore, useDataBaseStore } from '@/store'
+import { directTableSource, type PagingSchemaColumn } from '@/utils/table-query-paging'
+import lookupTableQuerySchema from '@/utils/table-query-schema-lookup'
+import { SEMANTIC_TYPE_MAP } from '@/views/dashboard/config'
 import { parseSqlStatements } from '@/utils/sql'
 import { Log, LogStatementRef, ResultInLog } from '@/types/log'
 import { ResultType, DimensionType, SchemaType, PromForm, StatementSourceRange } from '@/store/modules/code-run/types'
 import { prepareScrollQuery, readFirstPage } from './scroll-query'
+
+async function attachColumnRoles(
+  columns: SchemaType[],
+  sql: string,
+  database: string,
+  signal: AbortSignal,
+  pagingSchema?: PagingSchemaColumn[]
+) {
+  if (columns.every((column) => column.semantic_type)) return
+  const source = directTableSource(sql)
+  if (!source) return
+  const roles = new Map<string, string>()
+  if (!pagingSchema) {
+    const [table, schema, catalog] = source.parts.reverse()
+    const app = useAppStore()
+    if (
+      (!schema || schema === app.tableSchema) &&
+      (!catalog || catalog === app.tableCatalog) &&
+      database === app.database
+    ) {
+      const node = useDataBaseStore().tablesTreeForDatabase[database]?.find((item) => item.title === table)
+      node?.columns?.forEach((column) => roles.set(column.title, column.iconType))
+    }
+  }
+  if (!roles.size) {
+    try {
+      const schema = pagingSchema ?? (await lookupTableQuerySchema(source.table, database, signal, 1500))
+      schema.forEach((column) => roles.set(column.name, column.semanticType))
+    } catch {
+      // A metadata lookup must never turn a successful SELECT into a failed query.
+      return
+    }
+  }
+  columns.forEach((column) => {
+    const role = SEMANTIC_TYPE_MAP[roles.get(column.name)]
+    if (role && !column.semantic_type) column.semantic_type = role
+  })
+}
 
 const resultKeyCount = reactive<{ [key: string]: number }>({})
 const explainResultKeyCount = ref(0)
@@ -268,6 +309,16 @@ export const runCode = async (
     const res: HttpResponse = scrollPaging
       ? await editorAPI.runSQL(execCode, database, requestConfig)
       : await API_MAP[type](execCode, params, requestConfig)
+    if (firstPage?.statements.length === 1 && res.output.length === 1 && res.output[0].records) {
+      await attachColumnRoles(
+        res.output[0].records.schema.column_schemas,
+        firstPage.statements[0].text,
+        database,
+        abortController.signal,
+        firstPage.schema
+      )
+      if (abortController.signal.aborted) return { cancelled: true }
+    }
     const resultsInLog: Array<ResultInLog> = []
     const statementRefs: LogStatementRef[] = []
     const resultKeys: Array<number | string> = []

@@ -10,7 +10,7 @@ import {
 } from '../utils/column-widths'
 
 export default function useColumnWidths(options: {
-  props: { size: string; fitContainer: boolean; leftoverStrategy: LeftoverStrategy }
+  props: { showColumnMetadata?: boolean; size: string; fitContainer: boolean; leftoverStrategy: LeftoverStrategy }
   slots: Slots
   layoutFields: Ref<string[]>
   flexFields: Ref<string[]>
@@ -108,9 +108,10 @@ export default function useColumnWidths(options: {
     let px = Math.ceil(estimateTextWidthPx(title, fontSizePx) * HEADER_WEIGHT_SLACK)
     if (meta && isJsonDataType(meta.data_type)) {
       px += HEADER_PILL_PAD_PX + HEADER_JSON_ACTION_PX
-    } else if (meta?.semantic_type) {
+    } else if (meta?.semantic_type && !props.showColumnMetadata) {
       px += HEADER_PILL_PAD_PX
     }
+    if (props.showColumnMetadata && meta?.semantic_type === 'TAG') px += 16
     return px
   }
 

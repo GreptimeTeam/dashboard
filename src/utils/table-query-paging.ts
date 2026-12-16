@@ -17,7 +17,7 @@ const ORDER_TYPES =
 
 type OrderColumn = { name: string; sql: string; direction: KeysetOrderDir; nullsFirst: boolean }
 type CursorColumn = OrderColumn & { dataType: string; nullable: boolean }
-export type PagingSchemaColumn = { name: string; dataType: string; nullable: boolean }
+export type PagingSchemaColumn = { name: string; dataType: string; nullable: boolean; semanticType?: string }
 
 type TimeSelect = {
   table: string
@@ -49,6 +49,24 @@ function columnName(ref: string): string {
 function splitList(sql: string): string[] {
   const commas = Array.from(topLevelSql(sql).matchAll(/,/g), (match) => match.index ?? 0)
   return [-1, ...commas].map((start, index) => sql.slice(start + 1, commas[index]).trim())
+}
+
+/** Only direct projections from one physical table can inherit its column roles. */
+export function directTableSource(statement: string) {
+  const sql = maskSqlLiterals(statement, true).trim().replace(/;$/, '')
+  const flat = topLevelSql(sql)
+  const select = /^SELECT\b/i.exec(flat)
+  const from = /\bFROM\b/i.exec(flat)
+  if (!select || !from || /;|\b(?:UNION|INTERSECT|EXCEPT|JOIN|GROUP|HAVING)\b/i.test(flat)) return null
+  const fields = sql.slice(select[0].length, from.index).trim()
+  if (fields !== '*' && !splitList(fields).every((field) => REFERENCE.test(field))) return null
+  const start = from.index + from[0].length
+  const end = /\b(?:WHERE|ORDER\s+BY|LIMIT|OFFSET|FETCH)\b/i.exec(flat.slice(start))
+  const source = SOURCE.exec(sql.slice(start, end ? start + end.index : undefined).trim())
+  if (!source) return null
+  const table = source[1]
+  const parts = table.match(new RegExp(IDENT, 'g')).map(columnName)
+  return { table, parts }
 }
 
 export function isUnboundedSelect(sql: string): boolean {

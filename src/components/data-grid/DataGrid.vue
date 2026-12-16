@@ -2,7 +2,7 @@
 .data-grid(
   ref="rootEl"
   :tabindex="enableCellCopy ? 0 : undefined"
-  :class="{ 'data-grid--wrap': wrapLine, 'data-grid--paged': paginationEnabled, 'data-grid--auto-height': !fillHeight, 'data-grid--cell-copy': enableCellCopy }"
+  :class="{ 'data-grid--metadata': showColumnMetadata, 'data-grid--wrap': wrapLine, 'data-grid--paged': paginationEnabled, 'data-grid--auto-height': !fillHeight, 'data-grid--cell-copy': enableCellCopy }"
   :style="cellTypographyStyle"
   @keydown="onGridKeydown"
   @wheel.capture.passive="loadMore.onWheel"
@@ -141,7 +141,7 @@
     type PaginationOptions,
   } from './composables/use-pagination'
   import DataGridPager from './DataGridPager.vue'
-  import { formatCellText, renderJsonHeader, renderSemanticHeader } from './renderers'
+  import { formatCellText, renderJsonHeader, renderSemanticHeader, withColumnMetadata } from './renderers'
   import { COLUMN_RESIZE_MIN_WIDTH, type LeftoverStrategy } from './utils/column-widths'
   import { getSeparateFields, isTimeColumn } from './utils/table-data'
   import { buildVxeColumns } from './utils/vxe-columns'
@@ -167,6 +167,7 @@
       data: TableData[]
       /** Keep columns, displayedColumns and tsColumn references stable on append to preserve VXE scroll. */
       columns: ColumnType[]
+      showColumnMetadata?: boolean
       /** `null` = no explicit layout (all columns); `[]` = every column hidden. */
       displayedColumns?: string[] | null
       tsColumn?: TSColumn | null
@@ -698,13 +699,17 @@
 
   function renderHeader(column: ColumnType, _field: string, title: string) {
     if (isTimeColumn(column) || props.tsColumn?.name === column.name) {
-      return renderTsHeader(title, { toggle: props.tsToggle })
+      return renderTsHeader(title, { toggle: props.tsToggle, metadata: props.showColumnMetadata ? column : undefined })
     }
     if (isJsonDataType(column.data_type)) {
-      return renderJsonHeader(column, {
+      const header = renderJsonHeader(column, {
         hideNulls: isHideJsonNulls(column.name),
         onToggleHideNulls: () => toggleHideJsonNulls(column.name),
       })
+      return props.showColumnMetadata ? withColumnMetadata(column, header) : header
+    }
+    if (props.showColumnMetadata) {
+      return withColumnMetadata(column, h('span', { class: 'dg-header-title' }, title))
     }
     if (column.semantic_type) {
       return renderSemanticHeader(column)
@@ -1278,6 +1283,25 @@
     // Custom header slots are outside `.vxe-cell--title`; let flex children shrink.
     :deep(.vxe-header--column.col--ellipsis .vxe-cell--wrapper) {
       min-width: 0;
+    }
+
+    &--metadata :deep(.vxe-header--column .vxe-cell--wrapper),
+    &--metadata :deep(.vxe-header--column .vxe-cell--title) {
+      flex: 1;
+      min-width: 0;
+    }
+
+    :deep(.dg-metadata-trigger) {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      min-width: 0;
+      gap: var(--gpt-gap-xs);
+    }
+
+    :deep(.dg-tag-icon) {
+      flex-shrink: 0;
+      color: var(--gpt-text-secondary);
     }
 
     :deep(.vxe-header--column .dg-header-title) {
