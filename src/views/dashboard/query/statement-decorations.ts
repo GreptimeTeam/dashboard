@@ -181,11 +181,10 @@ const statementDecorationTheme = EditorView.baseTheme({
     backgroundColor: STATEMENT_BG,
   },
   // Keep the whole statement range one continuous block: the cursor line also
-  // keeps the statement background. Active-line feedback moves to the gutter
-  // (existing .cm-activeLineGutter) plus a slim left accent.
+  // keeps the statement background. Active-line feedback stays in the gutter
+  // (existing .cm-activeLineGutter).
   '.cm-stmt-current-line.cm-activeLine': {
     backgroundColor: STATEMENT_BG,
-    boxShadow: 'inset 2px 0 0 var(--gpt-brand-700, #6b4f8a)',
   },
   '.cm-stmt-status-gutter': {
     width: '20px',
