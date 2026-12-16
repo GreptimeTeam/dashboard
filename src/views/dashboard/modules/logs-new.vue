@@ -8,54 +8,45 @@ a-card.log(:bordered="false")
   )
     TransitionGroup(:name="!simple ? 'list' : ''")
       a-list-item(v-for="log of logs" :key="log" :log="log")
-        .log-row(:class="{ 'is-clickable': !simple }" @click="!simple && toggleLog(log)")
-          .info(:class="{ 'is-expanded': !simple && isExpanded(log) }")
-            .start-time
-              | {{ log.startTime }}
-            .tag
-              .danger-color(v-if="log.error") [error]
-              .accent-color(v-else) [info]
-            a-popover(
-              v-if="log.error && allowCodePopover"
-              position="tl"
-              content-class="ingest-log-tooltip"
-              :content="log.error"
-            )
-              .log-error-text {{ log.error }}
-            .log-error-text(v-else-if="log.error") {{ log.error }}
-            .log-summary(v-if="log.message")
-              span.log-message {{ log.message }}
-              .total-time(v-if="!log.error")
-                | {{ `in ${log.networkTime} ms` }}
-            a-popover(v-if="!simple && log.codeTooltip && allowCodePopover" position="tl" content-class="code-tooltip")
-              template(#content)
-                div(v-if="log.type !== 'promql'") {{ log.codeTooltip }}
-                a-list(
-                  v-else
-                  size="small"
-                  :split="false"
-                  :bordered="false"
-                )
-                  a-list-item(v-for="(value, name) in log.promInfo")
-                    span.width-35 {{ name }}
-                    a-typography-text.ml-4(code) {{ value }}
-              .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
-              .file-info(v-else) {{ log.codeInfo }}
-            template(v-else-if="!simple && log.codeInfo")
-              .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
-              .file-info(v-else) {{ log.codeInfo }}
-          button.log-toggle(
-            v-if="!simple"
-            type="button"
-            :aria-expanded="isExpanded(log)"
-            @click.stop="toggleLog(log)"
+        .info
+          .start-time
+            | {{ log.startTime }}
+          .tag
+            .danger-color(v-if="log.error") [error]
+            .accent-color(v-else) [info]
+          a-popover(
+            v-if="log.error && allowCodePopover"
+            position="tl"
+            content-class="ingest-log-tooltip"
+            :content="log.error"
           )
-            icon-down.log-chevron(aria-hidden="true" :class="{ 'is-expanded': isExpanded(log) }")
+            .log-error-text {{ log.error }}
+          .log-error-text(v-else-if="log.error") {{ log.error }}
+          .log-summary(v-if="log.message")
+            span.log-message {{ log.message }}
+            .total-time(v-if="!log.error")
+              | {{ `in ${log.networkTime} ms` }}
+          a-popover(v-if="!simple && log.codeTooltip && allowCodePopover" position="tl" content-class="code-tooltip")
+            template(#content)
+              div(v-if="log.type !== 'promql'") {{ log.codeTooltip }}
+              a-list(
+                v-else
+                size="small"
+                :split="false"
+                :bordered="false"
+              )
+                a-list-item(v-for="(value, name) in log.promInfo")
+                  span.width-35 {{ name }}
+                  a-typography-text.ml-4(code) {{ value }}
+            .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
+            .file-info(v-else) {{ log.codeInfo }}
+          template(v-else-if="!simple && log.codeInfo")
+            .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
+            .file-info(v-else) {{ log.codeInfo }}
 </template>
 
 <script lang="ts" name="Log" setup>
   import type { Log } from '@/types/log'
-  import { IconDown } from '@arco-design/web-vue/es/icon'
 
   const props = defineProps({
     logs: {
@@ -71,14 +62,6 @@ a-card.log(:bordered="false")
       default: true,
     },
   })
-
-  const expandedLogs = ref<Log[]>([])
-  const isExpanded = (log: Log) => expandedLogs.value.includes(log)
-  const toggleLog = (log: Log) => {
-    expandedLogs.value = isExpanded(log)
-      ? expandedLogs.value.filter((item) => item !== log)
-      : [...expandedLogs.value, log]
-  }
 </script>
 
 <style lang="less" scoped>
@@ -87,80 +70,28 @@ a-card.log(:bordered="false")
     display: flex;
   }
 
-  .log-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 4px;
-    width: 100%;
-    min-width: 0;
-
-    &.is-clickable {
-      cursor: pointer;
-    }
-  }
-
-  .log-toggle {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    margin-top: 2px;
-    padding: 0;
-    color: var(--gpt-text-secondary);
-    background: transparent;
-    border: 0;
-    border-radius: 3px;
-    cursor: pointer;
-
-    &:hover {
-      color: var(--gpt-text-primary);
-      background: var(--gpt-nav-active-bg);
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--gpt-brand-700, #6b4f8a);
-      outline-offset: 1px;
-    }
-  }
-
-  .log-chevron {
-    font-size: 12px;
-    transition: transform 0.15s ease;
-
-    &.is-expanded {
-      transform: rotate(180deg);
-    }
-  }
-
-  .code-info,
-  .file-info,
-  .log-error-text,
-  .log-summary {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
   .code-info {
+    flex: 1 1 auto;
+    min-width: 0;
     font-family: var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .file-info {
+    flex: 1 1 auto;
+    min-width: 0;
     font-weight: 600;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .info {
-    flex: 1 1 auto;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     width: 100%;
     min-width: 0;
-    overflow: hidden;
     line-height: 1.5;
     text-align: left;
   }
@@ -176,29 +107,21 @@ a-card.log(:bordered="false")
     width: 37px;
   }
 
+  .log-error-text,
+  .log-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
   .log-error-text {
     color: var(--danger-color);
   }
 
-  .info.is-expanded {
-    align-items: flex-start;
-    flex-wrap: wrap;
-
-    .log-error-text,
-    .log-summary,
-    .code-info,
-    .file-info {
-      flex: 1 1 100%;
-      overflow: visible;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      word-break: break-word;
-      text-overflow: clip;
-    }
-  }
-
   .log-message {
-    white-space: inherit;
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
