@@ -1,9 +1,21 @@
 import { h, type VNode } from 'vue'
 import { Dropdown, Doption } from '@arco-design/web-vue'
+import { IconTag } from '@arco-design/web-vue/es/icon'
 import i18n from '@/locale'
 import type { ColumnType } from '@/types/query'
 import { isJsonDataType, stringifyJsonForDisplay } from '@/utils/json-display'
 import getCellString from '../utils/cell-text'
+
+export function withColumnMetadata(column: ColumnType, header: VNode, hint?: string) {
+  const role = column.semantic_type?.toUpperCase()
+  const label = role === 'TIMESTAMP' ? 'TIME INDEX' : role
+  const summary = [column.title || column.name, column.data_type, label].filter(Boolean).join(' · ')
+  const title = hint ? `${summary}\n${hint}` : summary
+  return h('span', { class: 'dg-metadata-trigger', title }, [
+    role === 'TAG' ? h(IconTag, { 'class': 'dg-tag-icon', 'size': 12, 'aria-hidden': true }) : null,
+    header,
+  ])
+}
 
 export function getSemanticThClass(column: ColumnType): string {
   return column.semantic_type?.toLowerCase() || ''

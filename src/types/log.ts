@@ -27,11 +27,8 @@ export interface Log {
   networkTime?: number
   /** Server-side execution time from the API response (ms). */
   execution_time_ms?: number
-  /** Shared with ResultType for Editor ↔ Log ↔ Result mapping. */
-  runId?: string
   /** Result keys created by this execution (select outputs). */
   resultKeys?: Array<number | string>
   /** Statement-level refs; prefer over matching on codeInfo text. */
   statements?: LogStatementRef[]
-  editorRevision?: string
 }

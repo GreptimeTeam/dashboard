@@ -47,6 +47,8 @@ export function buildVxeColumns(options: {
   tsToggle?: boolean
   wrapLine: boolean
   widthRules: Record<string, ColumnWidthRule>
+  /** Column fields frozen to the left (`fixed: 'left'`). */
+  frozenFields?: string[]
   renderSeparateCell: CellRenderer
   renderMergedCell: CellRenderer
   renderHeader: HeaderRenderer
@@ -63,12 +65,14 @@ export function buildVxeColumns(options: {
     tsToggle = true,
     wrapLine,
     widthRules,
+    frozenFields = [],
     renderSeparateCell,
     renderMergedCell,
     renderHeader,
     hasColumnSlot,
     renderColumnSlot,
   } = options
+  const frozenSet = new Set(frozenFields.filter(Boolean))
   const timeClassOpts = { tsCellDetail, tsToggle }
 
   const cols: Record<string, unknown>[] = []
@@ -98,6 +102,7 @@ export function buildVxeColumns(options: {
         contentColumn(tsName, tsName, {
           className: [getTimeColumnClassNames(true, true, timeClassOpts), 'dg-edge-left'].filter(Boolean).join(' '),
           headerClassName: 'dg-edge-left',
+          ...(frozenSet.has(tsName) ? { fixed: 'left' } : {}),
           ...(widthRules[tsName] || { width: 'auto' }),
           slots: {
             default: cellForField(tsName),
@@ -151,6 +156,7 @@ export function buildVxeColumns(options: {
       contentColumn(item.field, item.title, {
         className: [classNames, edge].filter(Boolean).join(' '),
         ...(edge ? { headerClassName: edge } : {}),
+        ...(frozenSet.has(item.field) ? { fixed: 'left' } : {}),
         ...rule,
         slots: {
           default: cellForField(item.field),

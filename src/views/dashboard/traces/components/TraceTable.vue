@@ -3,6 +3,8 @@ a-card(:bordered="false")
   template(#title)
     .results-header
       span {{ $t('logsQuery.results') }}
+      span.results-count.gpt-text-secondary(v-if="data.length || totalRowCount != null")
+        | ({{ data.length }}{{ totalRowCount != null ? '/' + totalRowCount : '' }} {{ $t('logsQuery.rowsInCurrentRange') }})
   template(#extra)
     a-space
       a-trigger(v-if="columns.length" trigger="click" :unmount-on-close="false")
@@ -18,10 +20,11 @@ a-card(:bordered="false")
               @update:visible-names="onPanelVisible"
             )
 
+  slot(name="notice")
   DataGrid(
-    v-model:page="currentPage"
-    v-model:page-size="pageSize"
-    :pagination="paginationConfig"
+    :has-more="hasMore"
+    :loading-more="loadingMore"
+    :load-more-failed="loadMoreFailed"
     :data="data"
     :columns="visibleColumns"
     :loading="loading"
@@ -32,6 +35,7 @@ a-card(:bordered="false")
     :pinned-column-fields="pinnedColumnFields"
     :show-context-menu="queryState.editorType === 'builder'"
     :class="{ builder_type: queryState.editorType === 'builder', trace_table: true }"
+    @reach-end="emit('reachEnd')"
     @filter-condition-add="$emit('filterConditionAdd', $event)"
     @column-order-change="handleColumnOrderChange"
   )
@@ -55,7 +59,7 @@ a-card(:bordered="false")
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue'
+  import { computed } from 'vue'
   import { IconDown } from '@arco-design/web-vue/es/icon'
   import type { PropType } from 'vue'
   import type { ColumnType, QueryState } from '@/types/query'
@@ -90,6 +94,10 @@ a-card(:bordered="false")
       type: Array as PropType<ColumnType[]>,
       default: () => [],
     },
+    hasMore: Boolean,
+    loadingMore: Boolean,
+    loadMoreFailed: Boolean,
+    totalRowCount: String,
     loading: {
       type: Boolean,
       default: false,
@@ -121,6 +129,7 @@ a-card(:bordered="false")
   })
 
   const emit = defineEmits<{
+    (e: 'reachEnd'): void
     (e: 'filterConditionAdd', payload: unknown): void
     (e: 'traceClick', payload: { traceId: string; timestamp?: unknown }): void
     (e: 'logsTraceClick', payload: { traceId: string; service?: string }): void
@@ -151,8 +160,6 @@ a-card(:bordered="false")
   })
   const hiddenColumnCount = computed(() => hiddenColumnCountFor(orderableColumnNames.value))
 
-  const pageSize = ref(20)
-  const currentPage = ref(1)
   // Stable references — inline objects would rebuild DataGrid columns every render.
   const tsColumn = { name: 'timestamp', data_type: 'TimestampNanosecond' } as const
   const pinnedColumnFields = computed(() => {
@@ -163,12 +170,6 @@ a-card(:bordered="false")
     }
     return pinned
   })
-  const pageSizeOptions = [10, 20, 50, 100]
-  const paginationConfig = computed(() => ({
-    pageSize: pageSize.value,
-    pageSizeOptions,
-  }))
-
   const visibleColumns = computed(() => {
     const ordered = visibleColumnNames.value
     const rank = new Map(ordered.map((name, index) => [name, index]))
@@ -188,13 +189,6 @@ a-card(:bordered="false")
   function handleColumnOrderChange(fields: string[]) {
     setColumnOrder(orderableColumnNames.value, fields)
   }
-
-  watch(
-    () => props.data,
-    () => {
-      currentPage.value = 1
-    }
-  )
 
   const showLogsTraceMenu = computed(() => props.embedMode && props.logsTraceEnabled)
 

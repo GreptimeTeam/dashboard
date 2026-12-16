@@ -148,7 +148,7 @@ axios.interceptors.request.use(
 
     if (isV1) {
       // Empty setting means browser timezone; send it so SQL literals match what the UI shows.
-      config.headers['x-greptime-timezone'] = getEffectiveTimezone(appStore.userTimezone)
+      config.headers['x-greptime-timezone'] ??= getEffectiveTimezone(appStore.userTimezone)
       config.transformResponse = [(data) => data]
       return {
         ...config,

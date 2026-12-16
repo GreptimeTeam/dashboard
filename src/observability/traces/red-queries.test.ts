@@ -9,7 +9,7 @@ import {
   buildDurationHeatmapSql,
   buildMatchedTraceIdsSql,
   buildRedTimeseriesSql,
-  buildRootListOrderAndExtraWhere,
+  traceListMetric,
   buildTraceIdInPredicate,
   isSpanScope,
   redMetricBarColor,
@@ -107,21 +107,21 @@ describe('traces red-queries', () => {
   })
 
   it('orders slow list by duration and filters errors', () => {
-    const slow = buildRootListOrderAndExtraWhere('duration', {
+    const slow = traceListMetric('duration', {
       time: 'timestamp',
       status: 'span_status_code',
       duration: 'duration_nano',
     })
-    expect(slow.orderBy).toBe('"duration_nano" DESC')
+    expect(slow.rankColumn).toBe('duration_nano')
     expect(slow.extraWhere).toHaveLength(0)
 
-    const errors = buildRootListOrderAndExtraWhere('errors', {
+    const errors = traceListMetric('errors', {
       time: 'timestamp',
       status: 'span_status_code',
       duration: 'duration_nano',
     })
     expect(errors.extraWhere[0]).toContain('STATUS_CODE_ERROR')
-    expect(errors.orderBy).toBe('"timestamp" DESC')
+    expect(errors.rankColumn).toBe('timestamp')
   })
 
   it('parses bucket timestamps', () => {
@@ -313,18 +313,16 @@ describe('traces span scope', () => {
       tableName: 'opentelemetry_traces',
       where: '"timestamp" >= FROM_UNIXTIME(1)',
       traceIdColumn: 'trace_id',
-      timeColumn: 'timestamp',
-      durationColumn: 'duration_nano',
       limit: 100,
     }
-    const byTime = buildMatchedTraceIdsSql({ ...base, metric: 'errors' })
+    const byTime = buildMatchedTraceIdsSql({ ...base, rankColumn: 'timestamp' })
     expect(byTime).toContain('SELECT "trace_id" AS trace_id')
     expect(byTime).toContain('"trace_id" IS NOT NULL')
     expect(byTime).toContain('GROUP BY "trace_id"')
     expect(byTime).toContain('ORDER BY MAX("timestamp") DESC')
     expect(byTime).toContain('LIMIT 100')
 
-    const byDuration = buildMatchedTraceIdsSql({ ...base, metric: 'duration' })
+    const byDuration = buildMatchedTraceIdsSql({ ...base, rankColumn: 'duration_nano' })
     expect(byDuration).toContain('ORDER BY MAX("duration_nano") DESC')
   })
 })

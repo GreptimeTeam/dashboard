@@ -1,3 +1,5 @@
+import type { TimePagingPlan } from '@/utils/table-query-paging'
+
 export interface SchemaType {
   name: string
   data_type: string
@@ -31,6 +33,20 @@ export interface StatementSourceRange {
   end: number
 }
 
+export type ResultScrollPaging =
+  | { mode: 'client'; visibleRows: number; hasMore: boolean }
+  | {
+      mode: 'time'
+      plan: TimePagingPlan
+      indexes: number[]
+      hasMore: boolean
+      splitBoundary: boolean
+      /** Undefined while counting, null if the total could not be read. */
+      totalRows?: bigint | null
+      loadingMore?: boolean
+      failed?: boolean
+    }
+
 export interface ResultType {
   records: RecordsType
   dimensionsAndXName: { dimensions: DimensionType[]; xAxis: string }
@@ -42,14 +58,15 @@ export interface ResultType {
   refreshCount?: number
   /** True while an analyze/stream SSE explain is in progress */
   streaming?: boolean
-  /** Ties this result to one execution (shared with Log). */
-  runId?: string
   /** 0-based statement index in the editor buffer at run time. */
   statementIndex?: number
   /** Editor offsets for the statement that produced this result. */
   sourceRange?: StatementSourceRange
-  /** Content fingerprint used to detect stale editor mapping. */
-  editorRevision?: string
+  database?: string
+  timezone?: string
+  /** Table Query scroll continuation (explicit; not inferred from LIMIT). */
+  paging?: ResultScrollPaging
+  limitNotice?: 'preview' | 'boundary'
 }
 
 export interface SeriesType {

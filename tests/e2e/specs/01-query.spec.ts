@@ -38,6 +38,170 @@ test.describe('table query', () => {
     }
   })
 
+  test('runs only the preceding statement from a trailing comment', async ({ app }) => {
+    await visit(app, queryUrl())
+    const editor = app.locator('.cm-content').first()
+    await editor.click()
+    await app.keyboard.press('ControlOrMeta+A')
+    await app.keyboard.insertText('SELECT 1; -- 第一条查询\nSELECT 2;')
+    await app.keyboard.press('ArrowUp')
+    await app.keyboard.press('End')
+    await app.keyboard.press('ArrowLeft')
+    const run = app.getByRole('button', { name: /Run Query|运行语句|クエリを実行/i }).first()
+    await expect(run).toContainText('#1')
+    const request = waitSql(app, /SELECT [12];/)
+    await run.click()
+    const sent = new URLSearchParams((await request).request().postData() ?? '').get('sql')
+    expect(sent).toBe('SELECT 1;')
+  })
+
+  test('scrolls through a limited result without a numbered pager', async ({ app }) => {
+    const sql = 'SELECT "timestamp", message FROM opentelemetry_logs ORDER BY "timestamp" DESC LIMIT 100'
+    const response = waitSql(app, sql)
+    await runTableSql(app, sql)
+    expect((await sqlRecords(await response)).rows).toHaveLength(EXPECT.logs.total)
+
+    const grid = app.locator('.query-result-table-container:visible').last()
+    const counter = app.locator('.result-container:visible .result-row-count').last()
+    await expect(grid.getByText('e2e-log-58', { exact: true }).first()).toBeVisible()
+    await expect(counter).toHaveText(new RegExp(`^${EXPECT.logs.total}\\s`))
+    await expect(grid.locator('.dg-pager')).toHaveCount(0)
+    await grid.locator('.vxe-table--scroll-y-handle').evaluate((scrollbar) => {
+      scrollbar.scrollTop = scrollbar.scrollHeight
+    })
+    await expect(grid.getByText('e2e-log-00', { exact: true }).first()).toBeVisible()
+    await expect(grid.locator('.dg-load-more')).toHaveCount(0)
+  })
+
+  test('shows the total for an empty limited result', async ({ app }) => {
+    const sql = 'SELECT "timestamp", message FROM opentelemetry_logs ORDER BY "timestamp" DESC LIMIT 0'
+    const response = waitSql(app, sql)
+    await runTableSql(app, sql)
+    expect((await sqlRecords(await response)).rows).toHaveLength(0)
+    await expect(app.locator('.result-container:visible .result-row-count').last()).toHaveText(/^0\s/)
+  })
+
+  test('keeps the scroll position and matching total as time pages are appended', async ({ app }) => {
+    const select = 'SELECT greptime_timestamp, instance FROM e2e_cpu_usage'
+    const sql = `${select} ORDER BY greptime_timestamp DESC, instance DESC`
+    const schema = {
+      column_schemas: [
+        { name: 'greptime_timestamp', data_type: 'TimestampMillisecond' },
+        { name: 'instance', data_type: 'String' },
+      ],
+    }
+    const routePattern = '**/v1/sql*'
+    let page = 0
+    let countRequests = 0
+    await app.route(routePattern, async (route) => {
+      const statement = new URLSearchParams(route.request().postData() ?? '').get('sql') ?? ''
+      if (statement === 'SELECT COUNT(*) FROM e2e_cpu_usage') {
+        countRequests += 1
+        const output = [
+          { records: { schema: { column_schemas: [{ name: 'count', data_type: 'Int64' }] }, rows: [[2020]] } },
+        ]
+        return route.fulfill({ json: { output } })
+      }
+      if (!statement.startsWith(select)) return route.fallback()
+      const current = page
+      page += 1
+      const rows = Array.from({ length: current < 2 ? 1001 : 20 }, (_, index) => [
+        1700000000000 - current * 1000 - index,
+        current < 2 ? 'host' : 'host-with-a-long-name-'.repeat(12),
+      ])
+      return route.fulfill({ json: { output: [{ records: { schema, rows } }] } })
+    })
+
+    try {
+      await runTableSql(app, sql)
+      const grid = app.locator('.query-result-table-container:visible').last()
+      const scrollbar = grid.locator('.vxe-table--scroll-y-handle')
+      const more = grid.locator('button.dg-load-more')
+      const counter = app.locator('.result-container:visible .result-row-count').last()
+      const offset = () => scrollbar.evaluate((element) => element.scrollTop)
+      const height = () => scrollbar.evaluate((element) => element.scrollHeight)
+      const counts = await app.evaluate(() =>
+        [1000, 2000, 2020].map((n) => `${n.toLocaleString()} / ${Number(2020).toLocaleString()}`)
+      )
+      await expect(grid.getByText('host', { exact: true }).first()).toBeVisible()
+      await expect(counter).toContainText(counts[0])
+
+      const verifyPage = async (nextPage: number) => {
+        await scrollbar.evaluate((element) => {
+          element.scrollTop = element.scrollHeight
+        })
+        await expect(more).toBeEnabled()
+        // Both the main and fixed panes must expose the whole last row after the footer opens.
+        await expect
+          .poll(() =>
+            grid.evaluate((el) => {
+              const footer = el.querySelector('button.dg-load-more')
+              const panes = Array.from(el.querySelectorAll('.vxe-table--body-wrapper'))
+              return (
+                !!footer &&
+                panes.length > 0 &&
+                panes.every((pane) => {
+                  const row = pane.querySelector('.vxe-body--row:last-child')
+                  const { bottom } = pane.getBoundingClientRect()
+                  return (
+                    !!row &&
+                    Math.abs(row.getBoundingClientRect().bottom - bottom) < 1 &&
+                    bottom <= footer.getBoundingClientRect().top
+                  )
+                })
+              )
+            })
+          )
+          .toBe(true)
+        const before = await offset()
+        const beforeHeight = await height()
+        expect(before).toBeGreaterThan(0)
+        if (nextPage === 2) {
+          await more.hover()
+          await app.mouse.wheel(0, 120)
+        } else {
+          await more.click()
+        }
+        await expect.poll(height).toBeGreaterThan(beforeHeight)
+        await expect(more).toBeHidden()
+        await expect
+          .poll(async () => Math.abs((await offset()) - before), { message: `Scroll position after page ${nextPage}` })
+          .toBeLessThanOrEqual(2)
+        await expect(counter).toContainText(counts[nextPage - 1])
+        expect(page).toBe(nextPage)
+      }
+      await verifyPage(2)
+      await verifyPage(3)
+      expect(countRequests).toBe(1)
+    } finally {
+      await app.unroute(routePattern)
+    }
+  })
+
+  test('shows the preview limit when paging metadata is unavailable', async ({ app }) => {
+    const select = 'SELECT greptime_timestamp FROM e2e_cpu_usage ORDER BY greptime_timestamp ASC'
+    const pattern = '**/v1/sql*'
+    let sent = ''
+    await app.route(pattern, async (route) => {
+      const sql = new URLSearchParams(route.request().postData() ?? '').get('sql') ?? ''
+      if (sql === 'DESC e2e_cpu_usage') return route.fulfill({ json: { output: [] } })
+      if (!sql.startsWith(select)) return route.fallback()
+      sent = sql
+      const schema = { column_schemas: [{ name: 'greptime_timestamp', data_type: 'TimestampMillisecond' }] }
+      const rows = Array.from({ length: 10001 }, (_, i) => [1700000000000 + i])
+      return route.fulfill({ json: { output: [{ records: { schema, rows } }] } })
+    })
+    try {
+      await runTableSql(app, select)
+      const result = app.locator('.result-container:visible').last()
+      await expect(result.locator('.arco-alert')).toContainText('10000')
+      expect(sent).toMatch(/LIMIT 10001$/)
+      await expect(result.locator('.result-row-count')).not.toContainText('10001')
+    } finally {
+      await app.unroute(pattern)
+    }
+  })
+
   test('lists the seeded tables in the sidebar', async ({ app }) => {
     await visit(app, queryUrl())
     await Promise.all(

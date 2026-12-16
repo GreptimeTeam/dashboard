@@ -1,11 +1,23 @@
 <template lang="pug">
 .query-result-table-container(ref="tableContainer" :id="containerId")
   DataGrid(
-    v-bind="gridAttrs"
-    :pagination="true"
+    v-bind="$attrs"
+    :data="data"
+    :columns="columns"
+    :displayed-columns="visibleFields"
+    :ts-column="tsColumn"
+    :pagination="false"
+    :has-more="hasMore"
+    :loading-more="loadingMore"
+    :load-more-failed="loadMoreFailed"
     :active-row-key="detailVisible ? selectedRowKey : null"
     :ts-cell-detail="true"
+    :enable-cell-copy="true"
+    :column-drag="true"
+    :pinned-column-fields="pinnedColumnFields"
     @ts-cell-click="handleTsClick"
+    @reach-end="emit('reachEnd')"
+    @column-order-change="(fields) => emit('columnOrderChange', fields)"
   )
     template(v-for="(_, name) in $slots" #[name]="slotProps")
       slot(v-bind="slotProps || {}" :name="name")
@@ -15,15 +27,15 @@
     :popup-container="popupContainerSelector"
     :selected-row-key="selectedRowKey"
     :curr-row="selectedRecord"
-    :rows="fullRows"
+    :rows="data"
     :columns="columns"
     @update:selected-row-key="selectedRowKey = $event"
   )
 </template>
 
 <script lang="ts" setup>
-  import { computed, ref, useAttrs } from 'vue'
-  import type { ColumnType } from '@/types/query'
+  import { computed, ref } from 'vue'
+  import type { ColumnType, TSColumn } from '@/types/query'
   import LogDetail from '@/views/dashboard/logs/query/LogDetail.vue'
   import DataGrid from '@/components/data-grid/DataGrid.vue'
 
@@ -31,15 +43,39 @@
     inheritAttrs: false,
   })
 
-  const props = defineProps<{
-    resultKey: string | number
+  const props = withDefaults(
+    defineProps<{
+      resultKey: string | number
+      data: Record<string, unknown>[]
+      columns: ColumnType[]
+      displayedColumns?: string[] | null
+      tsColumn?: TSColumn | null
+      hasMore?: boolean
+      loadingMore?: boolean
+      loadMoreFailed?: boolean
+    }>(),
+    {
+      hasMore: false,
+      loadingMore: false,
+      loadMoreFailed: false,
+    }
+  )
+
+  const emit = defineEmits<{
+    (e: 'reachEnd'): void
+    (e: 'columnOrderChange', fields: string[]): void
   }>()
 
-  const attrs = useAttrs()
+  const visibleFields = computed<string[] | null>((previous) => {
+    const fields = props.displayedColumns ?? null
+    if (previous && fields?.length === previous.length && fields.every((field, index) => field === previous[index])) {
+      return previous
+    }
+    return fields
+  })
 
-  const gridAttrs = computed(() => ({
-    ...attrs,
-  }))
+  /** Freeze timestamp on the left; also keeps it out of drag reorder. */
+  const pinnedColumnFields = computed(() => (props.tsColumn?.name ? [props.tsColumn.name] : []))
 
   const detailVisible = ref(false)
   const selectedRowKey = ref<number | null>(null)
@@ -47,12 +83,9 @@
   const containerId = computed(() => `query-result-table-${props.resultKey}`)
   const popupContainerSelector = computed(() => `#${containerId.value}`)
 
-  const columns = computed(() => (attrs.columns as ColumnType[]) ?? [])
-  const fullRows = computed(() => (attrs.data as Record<string, unknown>[]) ?? [])
-
   const selectedRecord = computed(() => {
     if (selectedRowKey.value === null) return null
-    return fullRows.value[selectedRowKey.value] ?? null
+    return props.data[selectedRowKey.value] ?? null
   })
 
   const handleTsClick = (record: Record<string, unknown>, rowIndex: number) => {

@@ -29,10 +29,38 @@ test.describe('traces query (opentelemetry_traces_v2)', () => {
     const { columns, rows } = await sqlRecords(await response)
 
     expect(columns).toEqual(expect.arrayContaining(['timestamp', 'trace_id', 'span_id', 'parent_span_id', 'span_name']))
-    expect(rows).toHaveLength(Math.min(facts.roots, 1000))
+    expect(rows).toHaveLength(Math.min(facts.roots, 1001))
+    // The probe row is not part of the displayed page.
+    await expect(explore.locator('.trace-query-container .results-count')).toContainText(
+      `${Math.min(facts.roots, 1000)}/${facts.roots}`
+    )
     const parent = columns.indexOf('parent_span_id')
     expect(rows.every((row) => row[parent] === null)).toBe(true)
     await expect(explore.locator('.trace-id-link').first()).toBeVisible()
+  })
+
+  test('appends builder pages without moving the trace grid', async ({ explore }) => {
+    const facts = requireFacts()
+    test.skip(facts.roots <= 25, 'requires more than one page of roots')
+    await visit(explore, tracesUrl({ table: TRACES_TABLE, timeQuery: TRACES_QUERY, limit: 25 }))
+    const panel = explore.locator('.trace-query-container')
+    const count = panel.locator('.results-count')
+    await expect(count).toContainText(`25/${facts.roots}`)
+    await expect(panel.locator('.arco-pagination')).toHaveCount(0)
+    const scroll = panel.locator('.trace_table .vxe-table--scroll-y-handle')
+    await scroll.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    const more = panel.locator('button.dg-load-more')
+    await expect(more).toBeEnabled()
+    await expect
+      .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThanOrEqual(1)
+    const before = await scroll.evaluate((el) => el.scrollTop)
+    expect(before).toBeGreaterThan(0)
+    await more.click()
+    await expect(count).toContainText(`${Math.min(50, facts.roots)}/${facts.roots}`)
+    await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeCloseTo(before, 0)
   })
 
   test('opens the trace timeline and shows span attributes', async ({ explore }) => {

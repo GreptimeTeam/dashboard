@@ -11,8 +11,8 @@ a-card.editor-card.editor-card--inset.gpt-query-editor-inset(:bordered="false")
       )
         template(#icon)
           icon-play-arrow
-        a-popover(position="bl" content-class="code-tooltip" :content="currentStatement")
-          div {{ $t('dashboard.runQuery') + (queryType === 'sql' && currentQueryNumber ? ' #' + currentQueryNumber : '') }}
+        a-popover(position="bl" content-class="code-tooltip" :content="runPreview")
+          div {{ $t('dashboard.runQuery') + runQueryTargetLabel }}
       a-button-group.explain-toolbar-group
         QueryToolbarRunButton(
           abort-key="explain"
@@ -163,7 +163,13 @@ a-modal(
   import type { PromForm, ResultType } from '@/store/modules/code-run/types'
   import { useStorage } from '@vueuse/core'
   import { useI18n } from 'vue-i18n'
-  import { sqlFormatter, parseSqlStatements, findStatementAtPosition, promqlFormatter } from '@/utils/sql'
+  import {
+    sqlFormatter,
+    parseSqlStatements,
+    findStatementAtPosition,
+    findStatementsInSelection,
+    promqlFormatter,
+  } from '@/utils/sql'
   import { Message } from '@arco-design/web-vue'
   import QueryToolbarRunButton from '@/components/query-toolbar-run-button/index.vue'
   import { getExplainResultKeyCount } from '@/services/code-run'
@@ -229,6 +235,20 @@ a-modal(
   })
   const currentQueryNumber = ref<number>(0)
   const currentStatement = ref<string>('')
+  /** Selected statements for the primary Run button label, e.g. #2-#3. */
+  const runPreview = ref('')
+  const selectedQueryNumbers = ref<number[]>([])
+  const runQueryTargetLabel = computed(() => {
+    if (queryType.value !== 'sql') return ''
+    const numbers = selectedQueryNumbers.value
+    if (numbers.length > 1) {
+      const first = numbers[0]
+      const last = numbers[numbers.length - 1]
+      return first === last ? ` #${first}` : ` #${first}-${last}`
+    }
+    if (numbers.length === 1) return ` #${numbers[0]}`
+    return currentQueryNumber.value ? ` #${currentQueryNumber.value}` : ''
+  })
   const importExplainModalVisible = ref(false)
   const runQueryBtnRef = ref<InstanceType<typeof QueryToolbarRunButton> | null>(null)
   const runAllBtnRef = ref<InstanceType<typeof QueryToolbarRunButton> | null>(null)
@@ -300,10 +320,12 @@ a-modal(
 
   watch(() => props.focusMode, remeasureEditors)
 
-  const updateCurrentStatement = (sql: string, cursorPosition: number) => {
+  const updateCurrentStatement = (sql: string, selection: { from: number; to: number }) => {
+    runPreview.value = sql
     if (!sql) {
       currentQueryNumber.value = 0
       currentStatement.value = ''
+      selectedQueryNumbers.value = []
       session.activeStatementIndex.value = null
       return
     }
@@ -311,13 +333,21 @@ a-modal(
     if (queryType.value === 'promql') {
       currentQueryNumber.value = 0
       currentStatement.value = sql
+      selectedQueryNumbers.value = []
       session.activeStatementIndex.value = 0
       session.logFocus.value = 'cursor'
       return
     }
 
     const statements = parseSqlStatements(sql)
-    const result = findStatementAtPosition(statements, cursorPosition)
+    const selectedStatements =
+      selection.from !== selection.to ? findStatementsInSelection(statements, selection.from, selection.to) : []
+    selectedQueryNumbers.value = selectedStatements.map(({ index }) => index + 1)
+    const result =
+      selection.from === selection.to ? findStatementAtPosition(statements, selection.from) : selectedStatements[0]
+    runPreview.value = selectedStatements.length
+      ? selectedStatements.map(({ statement }) => statement.text).join('\n')
+      : result?.statement.text ?? ''
 
     if (result) {
       const { statement, index } = result
@@ -335,6 +365,7 @@ a-modal(
     } else {
       currentQueryNumber.value = 0
       currentStatement.value = ''
+      selectedQueryNumbers.value = []
       session.activeStatementIndex.value = null
       currentSqlPreview.value = 'dashboard.runSQL'
     }
@@ -448,7 +479,7 @@ a-modal(
       const { ranges } = view.state.selection
       cursorAt.value = [ranges[0].from, ranges[0].to]
 
-      updateCurrentStatement(view.state.doc.toString(), ranges[0].from)
+      updateCurrentStatement(view.state.doc.toString(), ranges[0])
       if (type === 'sql') syncStatementDecorations()
     }
   }
@@ -462,20 +493,12 @@ a-modal(
     codeUpdate('promql')
   }
 
-  const buildEditorRevision = (doc: string) => `${doc.length}:${doc.slice(0, 32)}:${doc.slice(-32)}`
-
   const executeRunAll = async () => {
     // Provenance offsets must come from the live editor document, not a trimmed copy.
     const doc =
       queryType.value === 'sql' ? sqlView.value?.state.doc.toString() ?? codes.value.sql : codes.value[queryType.value]
     const code = doc.trim()
-    const provenance =
-      queryType.value === 'sql'
-        ? {
-            sourceStatements: parseSqlStatements(doc),
-            editorRevision: buildEditorRevision(doc),
-          }
-        : { editorRevision: buildEditorRevision(doc) }
+    const provenance = queryType.value === 'sql' ? { sourceStatements: parseSqlStatements(doc) } : undefined
     const res = await runQuery(code, queryType.value, false, promForm, 'run-all', provenance)
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)
@@ -488,7 +511,6 @@ a-modal(
     provenance?: {
       sourceStatements: ReturnType<typeof parseSqlStatements>
       executedStatementIndexes: number[]
-      editorRevision: string
     }
   } => {
     if (queryType.value === 'promql') {
@@ -498,7 +520,6 @@ a-modal(
         provenance: {
           sourceStatements: [{ text: code, start: 0, end: Math.max(0, code.length - 1) }],
           executedStatementIndexes: [0],
-          editorRevision: buildEditorRevision(code),
         },
       }
     }
@@ -506,14 +527,27 @@ a-modal(
     if (view) {
       const doc = view.state.doc.toString()
       const statements = parseSqlStatements(doc)
-      const result = findStatementAtPosition(statements, view.state.selection.main.from)
+      const selection = view.state.selection.main
+      const selected =
+        selection.from !== selection.to ? findStatementsInSelection(statements, selection.from, selection.to) : []
+
+      if (selection.from !== selection.to) {
+        if (!selected.length) return { code: '' }
+        return {
+          code: selected.map(({ statement }) => statement.text).join('\n'),
+          provenance: {
+            sourceStatements: statements,
+            executedStatementIndexes: selected.map(({ index }) => index),
+          },
+        }
+      }
+      const result = findStatementAtPosition(statements, selection.from)
       if (result) {
         return {
           code: result.statement.text,
           provenance: {
             sourceStatements: statements,
             executedStatementIndexes: [result.index],
-            editorRevision: buildEditorRevision(doc),
           },
         }
       }
@@ -524,6 +558,7 @@ a-modal(
 
   const executePartQuery = async () => {
     const { code, provenance } = resolveStatementToRun()
+    if (!code.trim()) return
     const res = await runQuery(code, queryType.value, false, promForm, 'run-part', provenance)
     if ((res as { cancelled?: boolean })?.cancelled) return
     if (res?.results?.length) session.appendResults(res.results)

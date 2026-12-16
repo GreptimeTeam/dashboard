@@ -30,7 +30,8 @@ export default {
   'logsQuery.exportLimit': 'エクスポート上限',
   'logsQuery.rowsInCurrentRange': '行',
   'logsQuery.clickToQuery': '時間範囲を選択',
-  'logsQuery.loadMoreHint': 'スクロールまたはクリックしてさらに読み込む',
+  'logsQuery.loadMoreHint': 'さらに読み込む',
+  'logsQuery.retryLoadMore': '読み込みに失敗しました。再試行',
   'logsQuery.limitPlaceholder': '上限を入力',
   'logsQuery.traceNoTable':
     'traces テーブルがまだバインドされていません。先に {page} ページでクエリを実行するか、テーブルを選択してください。',

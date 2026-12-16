@@ -32,9 +32,12 @@ export default function compactFormattedSql(formatted: string, oneLineMax = 120)
   }
 
   let result = out.join('\n').trim()
-  const oneLine = result.replace(/\s*\n\s*/g, ' ')
-  if (oneLine.length <= oneLineMax) {
-    result = oneLine
+  // Joining lines after a `--` line comment would comment out the rest of the statement.
+  if (!result.includes('--')) {
+    const oneLine = result.replace(/\s*\n\s*/g, ' ')
+    if (oneLine.length <= oneLineMax) {
+      result = oneLine
+    }
   }
   return result.endsWith(';') ? result : `${result};`
 }

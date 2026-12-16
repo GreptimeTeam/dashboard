@@ -1,8 +1,13 @@
 <template lang="pug">
 .data-grid(
   ref="rootEl"
-  :class="{ 'data-grid--wrap': wrapLine, 'data-grid--paged': paginationEnabled, 'data-grid--auto-height': !fillHeight }"
+  :tabindex="enableCellCopy ? 0 : undefined"
+  :class="{ 'data-grid--metadata': showColumnMetadata, 'data-grid--wrap': wrapLine, 'data-grid--paged': paginationEnabled, 'data-grid--auto-height': !fillHeight, 'data-grid--cell-copy': enableCellCopy }"
   :style="cellTypographyStyle"
+  @keydown="onGridKeydown"
+  @wheel.capture.passive="loadMore.onWheel"
+  @touchstart.capture.passive="loadMore.onTouchStart"
+  @touchmove.capture.passive="loadMore.onTouchMove"
 )
   .dg-grid-host(ref="gridHostEl")
     component(
@@ -28,6 +33,7 @@
       :resizable-config="resizableConfig"
       :show-header="showHeader"
       :row-class-name="rowClassName"
+      :cell-class-name="cellClassName"
       @scroll="loadMore.onScroll"
       @cell-click="onCellClick"
       @data-rendered="onDataRendered"
@@ -43,19 +49,19 @@
         a-empty.dg-empty(description="No data")
           template(#image)
             img.dg-empty-icon(alt="" :src="tableEmptyIcon")
-    .dg-load-more(
-      v-if="loadMore.showLoadMoreBar.value"
-      role="button"
-      :class="{ 'is-loading': loadingMore }"
-      :style="{ bottom: `${loadMore.scrollXOffset.value}px` }"
-      :aria-busy="loadingMore ? 'true' : 'false'"
-      @click="loadMore.requestLoadMore"
-    )
-      a-spin(v-if="loadingMore" :size="14")
-      svg.dg-load-more__icon(v-else)
-        use(href="#down")
-      span.dg-load-more__text
-        | {{ loadingMore ? t('drilldown.logs.loadingMore') : t('logsQuery.loadMoreHint') }}
+  button.dg-load-more(
+    v-if="loadMore.showLoadMoreBar.value"
+    type="button"
+    :disabled="loadingMore"
+    :class="{ 'is-loading': loadingMore }"
+    :aria-busy="loadingMore ? 'true' : 'false'"
+    @click="loadMore.requestLoadMore"
+  )
+    a-spin(v-if="loadingMore" :size="14")
+    svg.dg-load-more__icon(v-else)
+      use(href="#down")
+    span.dg-load-more__text
+      | {{ loadingMore ? t('drilldown.logs.loadingMore') : t(loadMoreFailed ? 'logsQuery.retryLoadMore' : 'logsQuery.loadMoreHint') }}
   DataGridPager(
     v-if="paginationEnabled && paginationPlacement === 'bottom'"
     :total="pagination.totalRows.value"
@@ -72,11 +78,33 @@
     position="top"
     popup-container="body"
     content-class="dg-cell-detail-popover"
+    :click-to-close="false"
+    :click-outside-to-close="false"
+    :popup-offset="0"
+    :show-arrow="false"
   )
     .dg-cell-detail-anchor(aria-hidden="true" :style="cellDetailAnchorStyle")
     template(#content)
-      .dg-cell-detail
-        .dg-cell-detail__title {{ cellDetail?.title }}
+      .dg-cell-detail(
+        ref="detailPopup"
+        @mouseenter="onTipEnter"
+        @mouseleave="onTipLeave"
+        @mousedown.stop
+        @click.stop
+        @pointerdown.stop
+      )
+        .dg-cell-detail__header
+          .dg-cell-detail__title {{ cellDetail?.title }}
+          a-button.dg-cell-detail__copy(
+            type="text"
+            size="mini"
+            :aria-label="t('common.copy')"
+            :title="t('common.copy')"
+            @click.stop="copyCellDetail"
+          )
+            template(#icon)
+              svg.icon(aria-hidden="true")
+                use(href="#copy-new")
         pre.dg-cell-detail__content {{ cellDetail?.content }}
   a-dropdown#dg-td-context(
     v-model:popup-visible="contextMenu.contextMenuVisible.value"
@@ -95,6 +123,7 @@
 
 <script setup lang="ts">
   import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
+  import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
   import { useDebounceFn, useElementSize } from '@vueuse/core'
   import { VxeGrid } from 'vxe-table'
@@ -102,6 +131,9 @@
   import type { ColumnType, TSColumn } from '@/types/query'
   import { isJsonDataType } from '@/utils/json-display'
   import tableEmptyIcon from '@/assets/images/table-empty.svg?url'
+  import useColumnWidths from './composables/use-column-widths'
+  import useCellSelection from './composables/use-cell-selection'
+  import useDisplayRows from './composables/use-display-rows'
   import useTimeFormat from './composables/use-time-format'
   import useCellDetail from './composables/use-cell-detail'
   import useContextMenu from './composables/use-context-menu'
@@ -112,17 +144,11 @@
     type PaginationOptions,
   } from './composables/use-pagination'
   import DataGridPager from './DataGridPager.vue'
-  import { formatCellText, renderJsonHeader, renderSemanticHeader } from './renderers'
-  import {
-    COLUMN_MAX_WIDTH,
-    COLUMN_RESIZE_MIN_WIDTH,
-    areWidthRulesEqual,
-    computeColumnWidthRules,
-    scaleWidthsToContainer,
-    type LeftoverStrategy,
-  } from './utils/column-widths'
-  import { buildDisplayRows, getSeparateFields, isTimeColumn } from './utils/table-data'
+  import { formatCellText, renderJsonHeader, renderSemanticHeader, withColumnMetadata } from './renderers'
+  import { COLUMN_RESIZE_MIN_WIDTH, type LeftoverStrategy } from './utils/column-widths'
+  import { getSeparateFields, isTimeColumn } from './utils/table-data'
   import { buildVxeColumns } from './utils/vxe-columns'
+  import getCellString from './utils/cell-text'
   import type { TableData } from './types'
 
   type VxeColumnInfo = { field?: string; renderWidth: number; renderAutoWidth: number }
@@ -135,13 +161,16 @@
       /** Already reordered at column-dragend time (visibleColumn may still be stale). */
       collectColumn?: VxeColumnInfo[]
     }
+    scrollToRow?: (row: TableData, field: string) => void
     scrollTo?: (scrollLeft: number, scrollTop: number) => Promise<void> | void
   }
 
   const props = withDefaults(
     defineProps<{
       data: TableData[]
+      /** Keep columns, displayedColumns and tsColumn references stable on append to preserve VXE scroll. */
       columns: ColumnType[]
+      showColumnMetadata?: boolean
       /** `null` = no explicit layout (all columns); `[]` = every column hidden. */
       displayedColumns?: string[] | null
       tsColumn?: TSColumn | null
@@ -174,6 +203,7 @@
       hasMore?: boolean
       /** A load-more request is in flight. */
       loadingMore?: boolean
+      loadMoreFailed?: boolean
       /** Disable row virtualization (small previews render every row). */
       virtual?: boolean | 'auto'
       virtualThreshold?: number
@@ -198,7 +228,9 @@
       columnDrag?: boolean
       /**
        * Column fields that must stay put (e.g. timestamp / trace_id). They are
-       * excluded from drag and from `column-order-change` payloads.
+       * excluded from drag / `column-order-change`, and frozen left (`fixed`).
+       * Use a stable array on append. An inline array can trigger a VXE column rebuild.
+       * Timestamp is also drag-pinned when `tsColumn` is set.
        */
       pinnedColumnFields?: string[]
     }>(),
@@ -221,6 +253,7 @@
       filterMenuKind: 'sql-builder',
       hasMore: false,
       loadingMore: false,
+      loadMoreFailed: false,
       virtual: 'auto',
       virtualThreshold: 50,
       leftoverStrategy: 'last-column',
@@ -494,17 +527,14 @@
     }))
   })
 
-  const displayData = computed(() => {
-    // Read tsViewStr here so toggling format always rebuilds display strings
-    // (merged + separate). Default-arg reads inside formatTsDisplay are easy to miss.
-    // tsToggle=false → always raw (API already readable / no format switch).
-    const tsFormatted = props.tsToggle ? tsViewStr.value : false
-    return buildDisplayRows({
-      ...fieldsInput.value,
-      data: pageSourceData.value,
-      columnMode: props.columnMode,
-      textOf: (value, column) => formatTsDisplay(value, column, tsFormatted),
-    })
+  const { displayData, displayDataAppended } = useDisplayRows({
+    source: pageSourceData,
+    fields: fieldsInput,
+    columnMode: () => props.columnMode,
+    paginated: () => paginationEnabled.value,
+    hasMore: () => props.hasMore,
+    formatted: () => props.tsToggle && tsViewStr.value,
+    formatTsDisplay,
   })
 
   const layoutFields = computed(() => {
@@ -538,194 +568,21 @@
     )
   }
 
-  /**
-   * Advance widths as a fraction of the cell font size, measured on 14px Geist:
-   *
-   *   lowercase / punctuation  7.2px  (0.52em)
-   *   digits / uppercase       8.8px  (0.63em)   ← hex ids, enums, timestamps
-   *   CJK / full-width        13.9px  (1.00em)
-   *
-   * A single factor cannot cover all three: fitting lowercase made 32-char trace
-   * ids clip, fitting ids wasted ~30% on timestamp columns. Ratios scale with the
-   * font so `size="mini"` (12px) also works.
-   */
-  const NARROW_CHAR_RATIO = 0.52
-  const WIDE_CHAR_RATIO = 0.63
-  const CJK_CHAR_RATIO = 1
-  /** Uniform cell pad × 2 (+4px buffer); edge columns add extra via CSS. */
-  const ESTIMATED_CELL_PADDING_PX = 18
-  /**
-   * Extra room for slot decorations: context-menu icon (12px) + flex gap (4px) +
-   * slack. Slot content can be wider than its text (buttons, icons), and the slot
-   * renderer caps itself at 100% width, so under-allocating clips it.
-   */
-  /** Floor for slot columns: pills and single buttons fit at this width. */
-  const SLOT_MIN_WIDTH_PX = 120
-  const SLOT_DECORATION_PX = 28
-  const ESTIMATED_MAX_WIDTH_PX = 600
-  const ESTIMATED_MIN_WIDTH_PX = 60
-  /**
-   * Header weight 600 is slightly wider than body ratios. Keep a small overshoot
-   * (legacy DataTable virtual used `8*len+32`, typically a few px over DOM).
-   */
-  const HEADER_WEIGHT_SLACK = 1.08
-  /**
-   * Floor for time columns: formatted `YYYY-MM-DD HH:mm:ss.SSS` (~176px text at
-   * 14px Geist) + cell pad + first/last edge pad (dg-edge-*-16px). Legacy 200px
-   * clipped the last column; 190px page widths clipped every time column.
-   */
-  const TIME_COLUMN_MIN_WIDTH_PX = 220
-  /** Canonical formatted sample so empty / null rows still size for the toggle. */
-  const TIME_FORMAT_SAMPLE = '2020-12-31 23:59:59.999'
-  /** Pill padding (L+R) on `.gpt-semantic-th`. */
-  const HEADER_PILL_PAD_PX = 12
-  /** JSON header dropdown affordance. */
-  const HEADER_JSON_ACTION_PX = 14
-  /** Matches legacy `measureCellNaturalWidth` +4 anti-ellipsis buffer. */
-  const WIDTH_ELLIPSIS_BUFFER_PX = 4
-  // Full-width ranges: CJK, Hangul, Hiragana/Katakana, full-width forms.
-  const CJK_CHARS = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/g
-  const WIDE_CHARS = /[0-9A-Z]/g
-
-  /** Content width estimate in px for one cell string (no DOM reads). */
-  function estimateTextWidthPx(text: string, fontSizePx: number): number {
-    const cjk = text.match(CJK_CHARS)?.length ?? 0
-    const wide = text.match(WIDE_CHARS)?.length ?? 0
-    const narrow = Math.max(0, text.length - cjk - wide)
-    const em = narrow * NARROW_CHAR_RATIO + wide * WIDE_CHAR_RATIO + cjk * CJK_CHAR_RATIO
-    return Math.ceil(em * fontSizePx + ESTIMATED_CELL_PADDING_PX)
-  }
-
-  /**
-   * Header floor: title text (+ light pill chrome). Same for empty and non-empty —
-   * body cells can only widen further. Time columns keep the legacy 200px floor.
-   */
-  function estimateHeaderWidthPx(field: string, meta: ColumnType | undefined, fontSizePx: number): number {
-    if (isTimeField(field)) {
-      return TIME_COLUMN_MIN_WIDTH_PX
-    }
-    const title = meta?.title || field
-    let px = Math.ceil(estimateTextWidthPx(title, fontSizePx) * HEADER_WEIGHT_SLACK)
-    if (meta && isJsonDataType(meta.data_type)) {
-      px += HEADER_PILL_PAD_PX + HEADER_JSON_ACTION_PX
-    } else if (meta?.semantic_type) {
-      px += HEADER_PILL_PAD_PX
-    }
-    return px
-  }
-
-  /**
-   * Per-column widths derived from the display strings — no DOM reads.
-   *
-   * Widths used to come from VXE's `calcColumnAutoWidth`, which is
-   * O(columns × cells) because it queries the whole table once per column
-   * (232 columns spent ~2.7s in a single long task). Estimating from the
-   * already-stringified rows costs one string scan per column.
-   */
-  /**
-   * Widths the user dragged, kept for this component's lifetime only.
-   *
-   * Deliberately **not** persisted: column sets are derived from query results and
-   * differ per table/query, so stored widths go stale quickly and would accumulate
-   * one entry per table. Keeping them in memory is enough to stop a column rebuild
-   * (page change, visibility toggle, new result set) from snapping back.
-   */
-  const userWidths = ref<Record<string, number>>({})
-
-  function estimateColumnWidths(): Record<string, number> {
-    const fields = layoutFields.value
-    const rows = displayData.value
-    const sourceRows = pageSourceData.value
-    const fontSize = CELL_TYPOGRAPHY[props.size]?.font ?? 14
-    const widths: Record<string, number> = {}
-    fields.forEach((field) => {
-      // Columns with a parent slot carry decorations (link buttons, context-menu
-      // icons, gaps) that raw text width does not account for — and their content
-      // may not be text at all (pills, action buttons), in which case content is
-      // only the header. Floor them so controls are never clipped.
-      const hasSlot = Boolean(slots[`column-${field}`])
-      const decoration = hasSlot ? SLOT_DECORATION_PX : 0
-      const floor = hasSlot ? SLOT_MIN_WIDTH_PX : ESTIMATED_MIN_WIDTH_PX
-      const meta = resolveColumn(field)
-
-      // Flex absorbers only need a floor — leftover viewport fills the rest.
-      // Measuring full SQL / long text as minWidth would force horizontal scroll.
-      const isFlex = Boolean((meta as (ColumnType & { flex?: boolean }) | undefined)?.flex)
-      let contentPx = estimateHeaderWidthPx(field, meta, fontSize)
-      if (!isFlex) {
-        if (isTimeField(field)) {
-          // Always cover the formatted sample — empty/null cells and undersized
-          // page `width` hints must not leave the column too narrow for the toggle.
-          contentPx = Math.max(contentPx, estimateTextWidthPx(TIME_FORMAT_SAMPLE, fontSize))
-          // Size for BOTH raw and formatted text so the format toggle does not
-          // shrink/clip the column.
-          for (let i = 0; i < sourceRows.length; i += 1) {
-            const value = sourceRows[i][field]
-            const raw = formatTsDisplay(value, meta, false)
-            const formatted = formatTsDisplay(value, meta, true)
-            contentPx = Math.max(
-              contentPx,
-              estimateTextWidthPx(raw, fontSize),
-              estimateTextWidthPx(formatted, fontSize)
-            )
-          }
-        } else {
-          // Widest body string wins — *not* the longest one (digit-heavy ids are
-          // wider than lowercase of the same length).
-          for (let i = 0; i < rows.length; i += 1) {
-            const text = rows[i][field]
-            if (typeof text === 'string') {
-              contentPx = Math.max(contentPx, estimateTextWidthPx(text, fontSize))
-            }
-          }
-        }
-      }
-
-      const estimated = isFlex
-        ? Math.max(floor, contentPx + decoration + WIDTH_ELLIPSIS_BUFFER_PX)
-        : Math.min(ESTIMATED_MAX_WIDTH_PX, Math.max(floor, contentPx + decoration + WIDTH_ELLIPSIS_BUFFER_PX))
-      // Page-declared `width` (Actions) must reserve space before fit-scale; otherwise
-      // a uniform shrink is undone when buildVxeColumns re-applies the explicit px.
-      const explicitWidth = typeof meta?.width === 'number' && meta.width > 0 ? meta.width : null
-      widths[field] = explicitWidth != null ? Math.max(estimated, explicitWidth) : estimated
-    })
-    // Lock only non-absorber explicit widths (e.g. Flow Actions with flex on
-    // `comment`). Proportional pages treat every column as an absorber — scale
-    // them all (explicit px is already a pre-scale floor above).
-    const lockedFields = props.fitContainer
-      ? fields.filter((field) => {
-          const meta = resolveColumn(field)
-          if (!(typeof meta?.width === 'number' && meta.width > 0)) return false
-          const isFlex = Boolean((meta as ColumnType & { flex?: boolean }).flex)
-          if (isFlex) return false
-          if (flexFields.value.length > 0) return !flexFields.value.includes(field)
-          if (props.leftoverStrategy === 'proportional') return false
-          if (props.leftoverStrategy === 'last-column') {
-            return field !== fields[fields.length - 1]
-          }
-          return true
-        })
-      : null
-    const fitted = props.fitContainer
-      ? scaleWidthsToContainer(
-          fields,
-          widths,
-          Math.max(0, hostWidth.value - SCROLLBAR_SIZE),
-          ESTIMATED_MIN_WIDTH_PX,
-          lockedFields
-        )
-      : widths
-    // User drag wins over estimate maxWidth / fit-scale — apply last and unclamped.
-    fields.forEach((field) => {
-      const userPx = userWidths.value[field]
-      if (userPx != null) {
-        fitted[field] = userPx
-      }
-    })
-    return fitted
-  }
-
-  const columnWidthRules = ref<ReturnType<typeof computeColumnWidthRules>>({})
+  const { userWidths, columnWidthRules } = useColumnWidths({
+    props,
+    slots,
+    layoutFields,
+    flexFields,
+    displayData,
+    pageSourceData,
+    displayDataAppended,
+    isTimeField,
+    resolveColumn,
+    formatTsDisplay,
+    hostWidth,
+    scrollbarSize: SCROLLBAR_SIZE,
+    fontSize: () => CELL_TYPOGRAPHY[props.size]?.font ?? 14,
+  })
 
   // Column virtualization is always safe: widths never depend on the DOM,
   // so off-screen columns don't need to be rendered to be sized.
@@ -733,34 +590,6 @@
     enabled: props.columnMode === 'separate' && layoutFields.value.length > 8,
     gt: 0,
   }))
-
-  watch(
-    () =>
-      [
-        layoutFields.value.join('\0'),
-        displayData.value,
-        props.size,
-        props.leftoverStrategy,
-        flexFields.value.join('\0'),
-        userWidths.value,
-        props.fitContainer,
-        hostWidth.value,
-      ] as const,
-    () => {
-      const lockedFields = Object.keys(userWidths.value)
-      const next = computeColumnWidthRules(
-        layoutFields.value,
-        estimateColumnWidths(),
-        props.leftoverStrategy,
-        flexFields.value,
-        lockedFields
-      )
-      if (!areWidthRulesEqual(columnWidthRules.value, next)) {
-        columnWidthRules.value = next
-      }
-    },
-    { immediate: true }
-  )
 
   function getOriginalRow(row: TableData): TableData {
     const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
@@ -790,19 +619,51 @@
     onFilter: (payload) => emit('filterConditionAdd', payload),
   })
 
+  function resolveCellDetail(cell: HTMLElement) {
+    const marked = cell.querySelector('[data-dg-field]') as HTMLElement | null
+    if (!marked) {
+      return null
+    }
+    const field = marked.dataset.dgField || ''
+    const rowIndex = Number(marked.dataset.dgRow)
+    if (!field || !Number.isFinite(rowIndex) || rowIndex < 0) {
+      return null
+    }
+    const row = props.data[rowIndex]
+    if (!row) {
+      return null
+    }
+    if (field === '__merged_message') {
+      const content = String(row.__merged_message || '')
+      return content ? { title: 'message', content } : null
+    }
+    const meta = resolveColumn(field)
+    const content = isTimeField(field)
+      ? formatTsDisplay(row[field], meta, props.tsToggle ? undefined : false)
+      : getCellString(row[field])
+    return content ? { title: field, content } : null
+  }
+
   const cellDetailApi = useCellDetail({
     rootEl,
-    columnMode: () => props.columnMode,
+    enabled: () => !props.wrapLine,
+    resolveDetail: resolveCellDetail,
   })
-  const {
-    cellDetail,
-    cellDetailVisible,
-    cellDetailAnchorStyle,
-    scheduleCellDetail,
-    closeCellDetail,
-    clearDetailHoverCell,
-    isDetailCellTarget,
-  } = cellDetailApi
+  const { cellDetail, detailPopup, cellDetailVisible, cellDetailAnchorStyle, closeCellDetail, onTipEnter, onTipLeave } =
+    cellDetailApi
+
+  async function copyCellDetail() {
+    const text = cellDetail.value?.content
+    if (!text) {
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      Message.success(t('metrics.copiedToClipboard'))
+    } catch {
+      Message.error(t('dashboard.copyFailed'))
+    }
+  }
 
   function onLinkClick(columnName: string, value: string, event: Event, row?: TableData) {
     event.stopPropagation()
@@ -831,13 +692,17 @@
 
   function renderHeader(column: ColumnType, _field: string, title: string) {
     if (isTimeColumn(column) || props.tsColumn?.name === column.name) {
-      return renderTsHeader(title, { toggle: props.tsToggle })
+      return renderTsHeader(title, { toggle: props.tsToggle, metadata: props.showColumnMetadata ? column : undefined })
     }
     if (isJsonDataType(column.data_type)) {
-      return renderJsonHeader(column, {
+      const header = renderJsonHeader(column, {
         hideNulls: isHideJsonNulls(column.name),
         onToggleHideNulls: () => toggleHideJsonNulls(column.name),
       })
+      return props.showColumnMetadata ? withColumnMetadata(column, header) : header
+    }
+    if (props.showColumnMetadata) {
+      return withColumnMetadata(column, h('span', { class: 'dg-header-title' }, title))
     }
     if (column.semantic_type) {
       return renderSemanticHeader(column)
@@ -858,6 +723,7 @@
       : formatCellText(row[field], meta, isHideJsonNulls(field))
     const isLink = Boolean(props.linkColumn && field === props.linkColumn)
 
+    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : ''
     const textNode = isLink
       ? h(
           'button',
@@ -868,7 +734,15 @@
           },
           text
         )
-      : h('span', { class: 'dg-cell-text' }, text)
+      : h(
+          'span',
+          {
+            'class': 'dg-cell-text',
+            'data-dg-field': field,
+            'data-dg-row': String(rowIndex),
+          },
+          text
+        )
 
     return h('div', { class: 'dg-cell-inner' }, [textNode, renderActionIcon(row, field)])
   }
@@ -903,7 +777,18 @@
     })
     // Wrap in `.dg-cell-text` so nowrap + ellipsis apply — bare spans inside the
     // flex slot are hard-clipped by VXE with no `...`.
-    return h('div', { class: 'dg-cell-inner dg-merged-cell' }, [h('span', { class: 'dg-cell-text' }, nodes)])
+    const rowIndex = typeof params.row.__rowIndex === 'number' ? params.row.__rowIndex : ''
+    return h('div', { class: 'dg-cell-inner dg-merged-cell' }, [
+      h(
+        'span',
+        {
+          'class': 'dg-cell-text',
+          'data-dg-field': '__merged_message',
+          'data-dg-row': String(rowIndex),
+        },
+        nodes
+      ),
+    ])
   }
 
   function hasColumnSlot(field: string) {
@@ -945,6 +830,8 @@
       tsToggle: props.tsToggle,
       wrapLine: props.wrapLine,
       widthRules: columnWidthRules.value,
+      // Only explicit pins get `fixed: 'left'` (ts is drag-pinned separately).
+      frozenFields: props.pinnedColumnFields.filter(Boolean),
       renderSeparateCell,
       renderMergedCell,
       renderHeader,
@@ -963,10 +850,36 @@
     return ''
   }
 
-  function onCellClick({ row, column, $event }: { row: TableData; column: { field?: string }; $event?: MouseEvent }) {
+  function readableCellText(rowIndex: number, field: string): string {
+    const row = props.data[rowIndex]
+    if (!row) {
+      return ''
+    }
+    if (field === '__merged_message') {
+      return String(row.__merged_message || '')
+    }
+    const meta = resolveColumn(field)
+    if (isTimeField(field)) {
+      return formatTsDisplay(row[field], meta, props.tsToggle ? undefined : false)
+    }
+    return getCellString(row[field])
+  }
+
+  const { cellClassName, setFocusedCell, onGridKeydown } = useCellSelection({
+    enabled: () => props.enableCellCopy,
+    rootEl,
+    displayData,
+    readableCellText,
+    fields: () =>
+      vxeColumns.value.map((col) => (col as { field?: string }).field).filter((field): field is string => !!field),
+    scrollToRow: (row, field) => resolveGridApi()?.scrollToRow?.(row, field),
+  })
+
+  function onCellClick({ row, column }: { row: TableData; column: { field?: string }; $event?: MouseEvent }) {
     const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
     const original = getOriginalRow(row)
     const field = column?.field
+    setFocusedCell(row, field)
     if (field && props.tsColumn?.name && field === props.tsColumn.name) {
       if (props.tsCellDetail) {
         emit('tsCellClick', original, rowIndex)
@@ -977,23 +890,8 @@
       }
       return
     }
-    if (field && isTimeColumn(props.columns.find((c) => c.name === field))) {
-      if (props.tsToggle) {
-        changeTsView()
-      }
-      return
-    }
-    if (isDetailCellTarget($event)) {
-      return
-    }
-    if (props.columnMode === 'separate') {
-      if (field && !isTimeField(field) && field !== props.linkColumn && row[field]) {
-        scheduleCellDetail(row, field, $event)
-      }
-      return
-    }
-    if (field === '__merged_message' && row.__merged_message) {
-      scheduleCellDetail(row, field, $event)
+    if (field && isTimeColumn(props.columns.find((c) => c.name === field)) && props.tsToggle) {
+      changeTsView()
     }
   }
 
@@ -1016,19 +914,17 @@
     rowHeight: () => rowHeight.value,
     hasMore: () => props.hasMore && !paginationEnabled.value,
     loadingMore: () => props.loadingMore,
+    failed: () => props.loadMoreFailed,
     wrapLine: () => props.wrapLine,
     data: () => props.data,
     request: () => emit('reachEnd'),
     onScrollActivity: () => {
       closeCellDetail()
-      clearDetailHoverCell()
     },
   })
 
   onMounted(() => {
     loadMore.checkViewportFilled()
-    rootEl.value?.addEventListener('wheel', loadMore.markScrollIntent, { passive: true })
-    rootEl.value?.addEventListener('touchmove', loadMore.markScrollIntent, { passive: true })
   })
 
   // ── User column resize ──────────────────────────────────────────────────────
@@ -1065,8 +961,6 @@
   }
 
   onBeforeUnmount(() => {
-    rootEl.value?.removeEventListener('wheel', loadMore.markScrollIntent)
-    rootEl.value?.removeEventListener('touchmove', loadMore.markScrollIntent)
     if (resizeCommitTimer) {
       clearTimeout(resizeCommitTimer)
       resizeCommitTimer = null
@@ -1088,12 +982,6 @@
     { immediate: true }
   )
 
-  watch(loadMore.showLoadMoreBar, (visible) => {
-    if (visible) {
-      nextTick(loadMore.syncScrollXOffset)
-    }
-  })
-
   // Columns get their widths from the data (no DOM measurement), so a result set
   // change only needs to re-run the row-height pass for wrapped rows.
   function onDataRendered() {
@@ -1112,10 +1000,17 @@
 
   watch(
     () =>
-      [props.data, props.data.length, props.columns, props.displayedColumns, props.columnMode, props.tsColumn] as const,
+      [
+        props.data,
+        props.data.length,
+        props.columns,
+        props.displayedColumns,
+        props.columnMode,
+        props.tsColumn,
+        props.wrapLine,
+      ] as const,
     () => {
       closeCellDetail()
-      clearDetailHoverCell()
     }
   )
 </script>
@@ -1210,13 +1105,6 @@
       cursor: default;
     }
 
-    // Clipped cells are openable (click → popup). The only affordance is the pointer
-    // cursor: a per-cell hover ring reads as a selection and doesn't match the rest of
-    // the table, whose hover language is the row background.
-    :deep(.vxe-body--column.dg-detail-cell--overflow) {
-      cursor: pointer;
-    }
-
     .dg-cell-detail-anchor {
       position: fixed;
       z-index: -1;
@@ -1300,28 +1188,26 @@
       }
     }
 
-    // Load-more footer (Grafana-style): a slim row pinned to the bottom of the
-    // viewport, above VXE's horizontal scrollbar.
+    // A separate flex row keeps both the last record and the scrollbar accessible.
     .dg-load-more {
-      position: absolute;
-      right: 0;
-      left: 0;
-      // Above VXE's scrollbars (z-index 7) so the footer stays clickable.
-      z-index: 8;
+      flex: 0 0 26px;
       display: flex;
       gap: var(--gpt-gap-xs, 4px);
       align-items: center;
       justify-content: center;
-      height: 26px;
       font-size: var(--gpt-font-base, 12px);
       color: var(--gpt-link-color, #702fed);
       background: var(--gpt-bg-panel, #fff);
+      border: 0;
       border-top: 1px solid var(--gpt-border-subtle, rgba(71, 52, 96, 0.05));
+
+      &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+      }
       cursor: pointer;
       user-select: none;
 
-      // Opaque hover: the tint is composited over the panel color so the rows
-      // behind the footer never bleed through.
       &:hover {
         background: linear-gradient(var(--gpt-nav-active-bg), var(--gpt-nav-active-bg)), var(--gpt-bg-panel, #fff);
       }
@@ -1385,6 +1271,25 @@
       min-width: 0;
     }
 
+    &--metadata :deep(.vxe-header--column .vxe-cell--wrapper),
+    &--metadata :deep(.vxe-header--column .vxe-cell--title) {
+      flex: 1;
+      min-width: 0;
+    }
+
+    :deep(.dg-metadata-trigger) {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      min-width: 0;
+      gap: var(--gpt-gap-xs);
+    }
+
+    :deep(.dg-tag-icon) {
+      flex-shrink: 0;
+      color: var(--gpt-text-secondary);
+    }
+
     :deep(.vxe-header--column .dg-header-title) {
       display: block;
       min-width: 0;
@@ -1392,6 +1297,27 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    :deep(.vxe-body--column.dg-cell-focused) {
+      position: relative;
+    }
+
+    :deep(.vxe-body--column.dg-cell-focused)::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border: 1px solid var(--gpt-brand-700, #6b4f8a);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    &--cell-copy {
+      outline: none;
+
+      :deep(.vxe-body--column) {
+        cursor: cell;
+      }
     }
 
     &--wrap {
@@ -1415,20 +1341,44 @@
 <style lang="less">
   .dg-cell-detail-popover {
     max-width: 600px;
-    padding: 10px;
+    padding: 0;
 
     .dg-cell-detail {
       display: flex;
+      padding: 10px;
       min-width: 220px;
       flex-direction: column;
       gap: 6px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .dg-cell-detail__header {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
     }
 
     .dg-cell-detail__title {
+      flex: 1;
+      min-width: 0;
       color: var(--color-text-2, #4e5969);
       font-size: 12px;
       font-weight: 600;
       word-break: break-word;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .dg-cell-detail__copy {
+      flex-shrink: 0;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      color: var(--gpt-link-color);
+      font-size: 14px;
+      user-select: none;
     }
 
     .dg-cell-detail__content {
@@ -1439,7 +1389,9 @@
       font-family: inherit;
       font-size: 12px;
       line-height: 1.5;
+      cursor: text;
       user-select: text;
+      -webkit-user-select: text;
       white-space: pre-wrap;
       word-break: break-word;
     }

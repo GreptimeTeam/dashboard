@@ -123,6 +123,7 @@
                   @update:ordered-names="onPanelOrder"
                   @update:visible-names="onPanelVisible"
                 )
+      a-alert(v-if="limitNotice" type="warning") {{ $t(limitNotice === 'boundary' ? 'dashboard.boundaryLimit' : 'dashboard.previewLimit', { count: returnedCount }) }}
       LogTableData(
         :key="`${queryState.table}-${columnModeKey}`"
         :wrap-line="wrap"
@@ -132,12 +133,13 @@
         :loading="queryLoading"
         :has-more="hasMore"
         :loading-more="loadingMore"
+        :load-more-failed="loadMoreFailed"
         :sql-mode="queryState.editorType"
         :ts-column="queryState.tsColumn"
         :column-mode="columnMode"
         :displayed-columns="visibleColumnNames"
+        :pinned-column-fields="pinnedColumnFields"
         :column-drag="columnMode === 'separate'"
-        :pinned-column-fields="timestampColumnName ? [timestampColumnName] : []"
         :trace-id-column="traceIdColumn"
         @trace-click="openTrace"
         @filter-condition-add="handleFilterConditionAdd"
@@ -214,11 +216,14 @@
     queryState,
     loading: queryLoading,
     loadingMore,
+    loadMoreFailed,
+    limitNotice,
+    returnedCount,
     hasMore,
     columns,
     rows,
     totalRowCount,
-  } = useQueryExecution(builder, textEditor, timeRange)
+  } = useQueryExecution(builder, textEditor, timeRange, true)
   // 5. URL sync
   const urlSync = useQueryUrlSync({
     builderFormState,
@@ -255,6 +260,8 @@
       columns.value.find((column) => column.data_type?.toLowerCase().includes('timestamp'))?.name ||
       ''
   )
+  // VXE resets the scroll position when the column definitions are rebuilt on append.
+  const pinnedColumnFields = computed(() => (timestampColumnName.value ? [timestampColumnName.value] : []))
   // A `trace_id` column makes every value a link to the Trace detail page. The log row only
   // claims a trace (no foreign key), so existence is checked by the detail page itself.
   const traceIdColumn = computed(() => findTraceIdColumn(columns.value))

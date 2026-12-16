@@ -38,7 +38,19 @@ function fakeCtx(scope: SpanScope, filters: Array<{ key: string; op: string; val
 
 function recordsResponse(columns: string[], rows: unknown[][]) {
   return {
-    output: [{ records: { schema: { column_schemas: columns.map((name) => ({ name })) }, rows } }],
+    output: [
+      {
+        records: {
+          schema: {
+            column_schemas: columns.map((name) => ({
+              name,
+              data_type: name === 'timestamp' ? 'TimestampNanosecond' : 'Int64',
+            })),
+          },
+          rows,
+        },
+      },
+    ],
   }
 }
 
@@ -87,6 +99,118 @@ describe('span scope', () => {
   describe('fetchRootSpanList', () => {
     const LIST_COLUMNS = ['timestamp', 'trace_id', 'span_name']
 
+    it('counts only roots whose trace matched, without applying the page cursor or live filters', async () => {
+      const ctx = fakeCtx('all', [{ key: 'service_name', op: '=', value: 'db' }])
+      runSQL
+        .mockResolvedValueOnce(
+          recordsResponse(
+            ['trace_id', 'rank_value'],
+            [
+              ['a', 10],
+              ['b', 5],
+            ]
+          )
+        )
+        .mockResolvedValueOnce(recordsResponse(LIST_COLUMNS, []))
+        .mockResolvedValueOnce(recordsResponse(['count'], [['9007199254740993']]))
+      const first = await fetchRootSpanList(ctx, { redMetric: 'errors', limit: 1 })
+      expect(runSQL).toHaveBeenCalledTimes(2)
+      ctx.query.unixTimeRange = () => [300, 400]
+      ctx.query.filters.value = []
+      const { signal } = new AbortController()
+      expect(await first.fetchTotal?.(signal)).toBe('9007199254740993')
+      const sql = sqlAt(2)
+      const [roots, matches] = sql.split(' IN (SELECT ')
+      expect(roots).toContain('SELECT COUNT(*)')
+      expect(roots).toContain('"parent_span_id" IS NULL')
+      expect(roots).not.toContain('db')
+      expect(matches).toContain('db')
+      expect(matches).toContain('STATUS_CODE_ERROR')
+      expect(matches).not.toContain('parent_span_id')
+      expect(sql.match(/FROM_UNIXTIME\(200\)/g)).toHaveLength(2)
+      expect(sql).not.toMatch(/LIMIT|ORDER BY|HAVING/)
+      expect(runSQL.mock.calls[2][2]).toEqual({ signal, suppressErrorToast: true })
+    })
+
+    it('freezes the window and retries the same nanosecond boundary with an ID tie-breaker', async () => {
+      const ctx = fakeCtx('root')
+      const ts = '1793781109794806001'
+      runSQL
+        .mockResolvedValueOnce(
+          recordsResponse(LIST_COLUMNS, [
+            [ts, "b'2"],
+            [ts, 'a'],
+          ])
+        )
+        .mockRejectedValueOnce(new Error('retry'))
+        .mockResolvedValueOnce(recordsResponse(LIST_COLUMNS, [[ts, 'a']]))
+      const first = await fetchRootSpanList(ctx, { limit: 1 })
+      expect(first.rows.map((row) => row.trace_id)).toEqual(["b'2"])
+      ctx.query.unixTimeRange = () => [300, 400]
+      await expect(first.nextPage?.()).rejects.toThrow('retry')
+      const last = await first.nextPage?.()
+      expect(sqlAt(2)).toBe(sqlAt(1))
+      expect(sqlAt(2)).toContain('FROM_UNIXTIME(200)')
+      expect(sqlAt(2)).toContain(`"timestamp" = CAST(${ts} AS TIMESTAMP(9)) AND "trace_id" < 'b''2'`)
+      expect(last?.rows[0].trace_id).toBe('a')
+      expect(last?.nextPage).toBeUndefined()
+      expect(last?.fetchTotal).toBeUndefined()
+    })
+
+    it('pages slow traces by duration, including null durations at the end', async () => {
+      const fields = ['trace_id', 'duration_nano']
+      runSQL
+        .mockResolvedValueOnce(
+          recordsResponse(fields, [
+            ['c', 50],
+            ['b', null],
+          ])
+        )
+        .mockResolvedValueOnce(
+          recordsResponse(fields, [
+            ['b', null],
+            ['a', null],
+          ])
+        )
+        .mockResolvedValueOnce(recordsResponse(fields, [['a', null]]))
+      const first = await fetchRootSpanList(fakeCtx('root'), { limit: 1, redMetric: 'duration' })
+      const second = await first.nextPage?.()
+      await second?.nextPage?.()
+      expect(sqlAt(1)).toContain('"duration_nano" < 50')
+      expect(sqlAt(1)).toContain('ORDER BY "duration_nano" DESC NULLS LAST, "trace_id" DESC')
+      expect(sqlAt(2)).toContain(`"duration_nano" IS NULL AND "trace_id" < 'b'`)
+    })
+
+    it('uses the matched span ranking even when roots arrive out of order or are missing', async () => {
+      const ids = ['trace_id', 'rank_value']
+      runSQL
+        .mockResolvedValueOnce(
+          recordsResponse(ids, [
+            ['b', 99],
+            ['a', 98],
+            ['missing', 90],
+            ['c', 80],
+          ])
+        )
+        .mockResolvedValueOnce(
+          recordsResponse(LIST_COLUMNS, [
+            [20, 'a'],
+            [10, 'b'],
+          ])
+        )
+        .mockResolvedValueOnce(recordsResponse(ids, [['c', 80]]))
+        .mockResolvedValueOnce(recordsResponse(LIST_COLUMNS, [[1, 'c']]))
+      const ctx = fakeCtx('all', [{ key: 'service_name', op: '=', value: 'db' }])
+      const first = await fetchRootSpanList(ctx, { limit: 3, redMetric: 'duration' })
+      expect(first.rows.map((row) => row.trace_id)).toEqual(['b', 'a'])
+      const last = await first.nextPage?.()
+      expect(sqlAt(2)).toContain('HAVING (MAX("duration_nano") < 90')
+      expect(sqlAt(2)).toContain(`"trace_id" < 'missing'`)
+      expect(sqlAt(3)).not.toContain('HAVING')
+      expect(last?.rows[0].trace_id).toBe('c')
+      expect(last?.nextPage).toBeUndefined()
+    })
+
     it('runs a single root query in root scope, error predicate included', async () => {
       runSQL.mockResolvedValue(recordsResponse(LIST_COLUMNS, []))
       await fetchRootSpanList(fakeCtx('root'), { redMetric: 'errors' })
@@ -121,6 +245,7 @@ describe('span scope', () => {
       expect(sqlAt(1)).toContain(`"trace_id" IN ('t-1', 't-2')`)
       expect(sqlAt(1)).not.toContain('STATUS_CODE_ERROR')
       expect(result.rows).toHaveLength(1)
+      expect(result.fetchTotal).toBeUndefined()
     })
 
     it('applies label chips to the trace lookup, not to the root rows', async () => {

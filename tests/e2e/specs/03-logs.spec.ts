@@ -72,6 +72,76 @@ test.describe('logs query', () => {
     await expectPageShown(app, 10)
   })
 
+  test('keeps the scroll position and matching total when appending any-time logs', async ({ app }) => {
+    await openLogs(app, logsUrl({ limit: 25, timeQuery: 'timeLength=-1' }))
+    await expectPageShown(app, 25)
+    await expectPageTotal(app, 60)
+    const grid = app.locator('#log-table-container')
+    const scrollbar = grid.locator('.vxe-table--scroll-y-handle')
+    const more = grid.locator('button.dg-load-more')
+    const offset = () => scrollbar.evaluate((el) => el.scrollTop)
+    const append = async (expected: number) => {
+      await scrollbar.evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await expect(more).toBeEnabled()
+      await expect
+        .poll(() => scrollbar.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+        .toBeLessThanOrEqual(1)
+      const before = await offset()
+      expect(before).toBeGreaterThan(0)
+      await more.click()
+      await expectPageShown(app, expected)
+      await expect(more).toBeHidden()
+      await expectPageTotal(app, 60)
+      await expect.poll(async () => Math.abs((await offset()) - before)).toBeLessThanOrEqual(2)
+    }
+    await append(50)
+    await append(60)
+  })
+
+  test('retries a failed continuation with the same cursor', async ({ app }) => {
+    await openLogs(app, logsUrl({ limit: 5 }))
+    await expectPageShown(app, 5)
+    const grid = app.locator('#log-table-container')
+    const more = grid.locator('button.dg-load-more')
+    const pattern = '**/v1/sql*'
+    const requests: string[] = []
+    await app.route(pattern, async (route) => {
+      const sql = new URLSearchParams(route.request().postData() ?? '').get('sql') ?? ''
+      if (!LOGS_SELECT.test(sql)) return route.fallback()
+      requests.push(sql)
+      if (requests.length === 1) return route.fulfill({ json: { output: [] } })
+      return route.fallback()
+    })
+    try {
+      await grid.locator('.vxe-table--scroll-y-handle').evaluate((el) => {
+        el.scrollTop = el.scrollHeight
+      })
+      await more.click()
+      await expect(more).toContainText(/retry|重试|再試行/i)
+      await more.press('Enter')
+      await expectPageShown(app, 10)
+      expect(requests).toHaveLength(2)
+      expect(requests[0]).toBe(requests[1])
+    } finally {
+      await app.unroute(pattern)
+    }
+  })
+
+  test('honours an explicit text editor limit without requesting another page', async ({ app }) => {
+    const sql = 'SELECT * FROM opentelemetry_logs ORDER BY "timestamp" asc LIMIT 5'
+    const response = waitSql(app, sql)
+    await visit(
+      app,
+      `/dashboard/logs-query?editorType=text&timeLength=-1&editorSql=${encodeURIComponent(sql)}&queryId=logs-limit-five`
+    )
+    await response
+    await expectPageShown(app, 5)
+    await expectPageTotal(app, 5)
+    await expect(app.locator('#log-table-container button.dg-load-more')).toHaveCount(0)
+  })
+
   test('renders quotes, angle brackets and emoji literally', async ({ app }) => {
     await openLogs(app, logsUrl())
     // Row 0 is the newest seed row (DESC by timestamp) and carries the tricky message: an

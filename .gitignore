@@ -27,3 +27,4 @@ test-results/
 
 # local git worktrees (each is a full checkout)
 .worktrees/
+.agents/

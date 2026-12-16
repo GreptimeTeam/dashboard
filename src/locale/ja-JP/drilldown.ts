@@ -191,6 +191,8 @@ export default {
   'drilldown.logs.allLogs': 'すべてのログ',
   'drilldown.logs.logCount': '{count} 件のログ',
   'drilldown.logs.noLogRows': '現在の時間範囲にログ行がありません',
+  'drilldown.logs.schemaChanged':
+    'ログの列が変更されたため、追加の読み込みを停止しました。クエリを再実行してください。',
   'drilldown.logs.logsSectionTitle': 'ログ',
   'drilldown.logs.labelsTab': 'ラベル',
   'drilldown.logs.comingSoon': '近日公開',
@@ -223,6 +225,8 @@ export default {
   'drilldown.traces.noTableDescription': '上で greptime_trace_v1(または互換テーブル)を選択してください。',
   'drilldown.traces.erroredTracesTab': 'エラーのあるトレース',
   'drilldown.traces.slowTracesTab': '遅いトレース',
+  'drilldown.traces.schemaChanged':
+    'トレースの列が変更されたため、追加の読み込みを停止しました。クエリを再実行してください。',
   'drilldown.traces.breakdownTab': '内訳',
   'drilldown.traces.breakdownByAttr': 'グループ化',
   'drilldown.traces.breakdownByAttrPlaceholder': '属性を選択（複数可）',

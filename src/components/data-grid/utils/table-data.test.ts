@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ColumnType, TSColumn } from '@/types/query'
 import { buildDisplayRows, getSeparateFields, getVisibleFieldNames, isTimeColumn } from './table-data'
 
-const tsColumn: TSColumn = { name: 'time', title: 'time', data_type: 'TimestampNanosecond' }
+const tsColumn: TSColumn = { name: 'time', data_type: 'TimestampNanosecond' }
 
 const columns: ColumnType[] = [
   { name: 'level', title: 'level', data_type: 'String' },
@@ -19,9 +19,9 @@ const fieldsInput = {
 
 describe('isTimeColumn', () => {
   it('detects date-typed columns', () => {
-    expect(isTimeColumn({ name: 't', data_type: 'TimestampMillisecond' })).toBe(true)
-    expect(isTimeColumn({ name: 't', data_type: 'Date' })).toBe(true)
-    expect(isTimeColumn({ name: 't', data_type: 'String' })).toBe(false)
+    expect(isTimeColumn({ name: 't', title: 't', data_type: 'TimestampMillisecond' })).toBe(true)
+    expect(isTimeColumn({ name: 't', title: 't', data_type: 'Date' })).toBe(true)
+    expect(isTimeColumn({ name: 't', title: 't', data_type: 'String' })).toBe(false)
     expect(isTimeColumn(null)).toBe(false)
   })
 })

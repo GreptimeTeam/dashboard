@@ -24,6 +24,14 @@ describe('compactFormattedSql', () => {
     expect(compact).toContain('SELECT')
     expect(compact).toContain('FROM t')
   })
+
+  it('does not collapse lines after a -- line comment', () => {
+    const formatted = baseFormat('SELECT a -- keep me\nFROM t')
+    const compact = compactFormattedSql(formatted)
+    expect(compact).toContain('-- keep me')
+    expect(compact).toContain('FROM t')
+    expect(compact).toContain('\n')
+  })
 })
 
 describe('sqlFormatter', () => {

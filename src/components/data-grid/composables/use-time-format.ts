@@ -3,6 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { Tooltip } from '@arco-design/web-vue'
 import { useDashboardTimezone, useDateTimeFormat } from '@/hooks'
 import type { ColumnType, TSColumn } from '@/types/query'
+import { withColumnMetadata } from '../renderers'
 import getCellString from '../utils/cell-text'
 
 /**
@@ -49,7 +50,7 @@ export default function useTimeFormat() {
    * Header pill for time columns.
    * `toggle: false` keeps the semantic timestamp look without click/tooltip.
    */
-  function renderTsHeader(title: string, options?: { toggle?: boolean }) {
+  function renderTsHeader(title: string, options?: { toggle?: boolean; metadata?: ColumnType }) {
     const toggle = options?.toggle !== false
     const pill = h(
       'span',
@@ -63,7 +64,9 @@ export default function useTimeFormat() {
           : undefined,
       },
       [
-        h('svg', { class: 'icon-12' }, [h('use', { href: '#time-index' })]),
+        !options?.metadata || options.metadata.semantic_type === 'TIMESTAMP'
+          ? h('svg', { class: 'icon-12' }, [h('use', { href: '#time-index' })])
+          : null,
         h('span', { class: 'gpt-semantic-th-text' }, title),
         toggle && tsViewStr.value && showTimezoneLabel.value
           ? h('span', { class: 'gpt-semantic-th-tz' }, timezoneLabel.value)
@@ -71,21 +74,12 @@ export default function useTimeFormat() {
       ]
     )
 
-    if (!toggle) {
-      return pill
-    }
-
-    return h(
-      Tooltip,
-      { placement: 'top' },
-      {
-        content: () =>
-          tsViewStr.value
-            ? `${timezoneFullLabel.value} · ${t('dashboard.showTimestamp')}`
-            : t('dashboard.formatTimestamp'),
-        default: () => pill,
-      }
-    )
+    const hint = tsViewStr.value
+      ? `${timezoneFullLabel.value} · ${t('dashboard.showTimestamp')}`
+      : t('dashboard.formatTimestamp')
+    if (options?.metadata) return withColumnMetadata(options.metadata, pill, toggle ? hint : undefined)
+    if (!toggle) return pill
+    return h(Tooltip, { position: 'top', content: hint }, { default: () => pill })
   }
 
   return { tsViewStr, formatTsDisplay, changeTsView, renderTsHeader }

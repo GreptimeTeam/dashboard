@@ -3,17 +3,21 @@ import { formatPromqlQuery, type PromqlFormatResponse } from '@/api/formatter'
 import { Message } from '@arco-design/web-vue'
 import i18n from '@/locale'
 import compactFormattedSql from './sql-format-compact'
+import { maskSqlLiterals } from './sql-top-level'
+
+type SqlStatement = {
+  text: string
+  start: number
+  end: number
+  /** Inline comments after a semicolon belong to this cursor range only. */
+  commentEnd?: number
+}
 
 /** Store offsets for the trimmed statement content so they match the editor document. */
-const pushSqlStatement = (
-  statements: { text: string; start: number; end: number }[],
-  sql: string,
-  from: number,
-  toInclusive: number
-) => {
+const pushSqlStatement = (statements: SqlStatement[], sql: string, from: number, toInclusive: number) => {
   const raw = sql.substring(from, toInclusive + 1)
   const text = raw.trim()
-  if (!text || text === ';') return
+  if (!maskSqlLiterals(text, true).replace(/;$/, '').trim()) return
 
   const lead = raw.length - raw.trimStart().length
   const trail = raw.length - raw.trimEnd().length
@@ -23,56 +27,23 @@ const pushSqlStatement = (
   statements.push({ text, start, end })
 }
 
-export const parseSqlStatements = (sql: string): { text: string; start: number; end: number }[] => {
+export const parseSqlStatements = (sql: string): SqlStatement[] => {
   if (!sql) return []
 
-  const statements: { text: string; start: number; end: number }[] = []
+  const statements: SqlStatement[] = []
   let currentStart = 0
-  let inString = false
-  let stringChar = ''
-  let inSingleLineComment = false
-  let inMultiLineComment = false
-
-  for (let i = 0; i < sql.length; i += 1) {
-    const char = sql[i]
-    const nextChar = i < sql.length - 1 ? sql[i + 1] : ''
-
-    // Handle end of single-line comment at newline
-    if (inSingleLineComment && (char === '\n' || char === '\r')) {
-      inSingleLineComment = false
-    }
-
-    // Check for end of multi-line comment
-    if (inMultiLineComment && char === '*' && nextChar === '/') {
-      inMultiLineComment = false
-      i += 1 // Skip the closing '/'
-    }
-
-    // Check for start of comments
-    if (char === '-' && nextChar === '-') {
-      inSingleLineComment = true
-      i += 1 // Skip the next '-'
-    }
-
-    if (char === '/' && nextChar === '*') {
-      inMultiLineComment = true
-      i += 1 // Skip the '*'
-    }
-
-    // Handle string literals to avoid detecting semicolons inside strings
-    if ((char === "'" || char === '"') && (i === 0 || sql[i - 1] !== '\\')) {
-      if (!inString) {
-        inString = true
-        stringChar = char
-      } else if (char === stringChar) {
-        inString = false
-      }
-    }
-
-    // When we find a semicolon outside a string and outside comments, we've found a statement boundary
-    if (char === ';' && !inString && !inSingleLineComment && !inMultiLineComment) {
+  const trailingComment = /[ \t]*--[^\r\n]*/y
+  const masked = maskSqlLiterals(sql)
+  for (let i = 0; i < masked.length; i += 1) {
+    if (masked[i] === ';') {
       pushSqlStatement(statements, sql, currentStart, i)
       currentStart = i + 1
+      const statement = statements[statements.length - 1]
+      trailingComment.lastIndex = currentStart
+      if (statement?.end === i && trailingComment.test(sql)) {
+        currentStart = trailingComment.lastIndex
+        statement.commentEnd = currentStart
+      }
     }
   }
 
@@ -85,16 +56,14 @@ export const parseSqlStatements = (sql: string): { text: string; start: number; 
 }
 
 // Find which statement contains the cursor - pure function
-export const findStatementAtPosition = (
-  statements: { text: string; start: number; end: number }[],
-  position: number
-) => {
+export const findStatementAtPosition = (statements: SqlStatement[], position: number) => {
   if (statements.length === 0) return null
 
-  // Check if cursor is exactly after a semicolon
+  // Include the insertion point after the semicolon and up to the end of an inline comment.
   if (position > 0) {
     for (let i = 0; i < statements.length; i += 1) {
-      if (statements[i].end === position - 1) {
+      const { end, commentEnd } = statements[i]
+      if (position > end && position <= (commentEnd ?? end + 1)) {
         return { statement: statements[i], index: i }
       }
     }
@@ -106,7 +75,14 @@ export const findStatementAtPosition = (
     return { statement, index: statements.indexOf(statement) }
   }
 
-  // Cursor in trailing whitespace after a statement (e.g. on empty lines below `;`)
+  // Whitespace before a statement belongs to that upcoming statement
+  // (leading indentation/blank lines), not the previous one.
+  const nextStatement = statements.findIndex((stmt) => position < stmt.start)
+  if (nextStatement >= 0) {
+    return { statement: statements[nextStatement], index: nextStatement }
+  }
+
+  // Cursor in trailing whitespace after the last statement (e.g. below `;`)
   for (let i = statements.length - 1; i >= 0; i -= 1) {
     if (position > statements[i].start) {
       return { statement: statements[i], index: i }
@@ -114,6 +90,20 @@ export const findStatementAtPosition = (
   }
 
   return null
+}
+
+/** Statements intersecting a CodeMirror selection `[from, to)` (to exclusive). */
+export const findStatementsInSelection = (statements: SqlStatement[], from: number, to: number) => {
+  if (to <= from) return []
+  const lastSelected = to - 1
+  return statements
+    .map((statement, index) => ({ statement, index }))
+    .filter(({ statement }) => {
+      if (statement.end < from || statement.start > lastSelected) return false
+      // Mask the whole statement first: a selection may begin inside a comment.
+      const code = maskSqlLiterals(statement.text, true)
+      return /[^\s;]/.test(code.slice(Math.max(0, from - statement.start), to - statement.start))
+    })
 }
 
 export const sqlFormatter = (code: string) => {

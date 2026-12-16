@@ -49,6 +49,12 @@ export default {
   'dashboard.result': 'Result',
   'dashboard.results': 'Results: ',
   'dashboard.rowCount': 'Row count',
+  'dashboard.previewLimit':
+    'Automatic paging unavailable. Only the first {count} rows were returned. Narrow the query or set LIMIT.',
+  'dashboard.boundaryLimit':
+    'Too many rows share the same sort keys. Loading stopped at {count} rows. Add another sort column or narrow the query.',
+  'dashboard.matchingRows': 'rows',
+  'dashboard.loadedRows': '{count} rows loaded',
   'dashboard.runAll': 'Run All',
   'dashboard.runLine': 'Run Line',
   'dashboard.runLines': 'Run Lines',
@@ -93,7 +99,7 @@ export default {
   'dashboard.download': 'Download',
   'dashboard.raw': 'Raw',
   'dashboard.importExplain': 'Import Result JSON',
-  'dashboard.exportCSV': 'Export Result as CSV',
+  'dashboard.exportCSV': 'Export loaded rows as CSV',
   'dashboard.wrapLines': 'Wrap text',
   'dashboard.compactRows': 'Compact rows',
   'dashboard.hideSidebar': 'Hide sidebar',

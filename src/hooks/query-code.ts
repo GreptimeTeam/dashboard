@@ -1,4 +1,5 @@
 import { ResultType, PromForm } from '@/store/modules/code-run/types'
+import type { Log } from '@/types/log'
 import { TableTreeParent } from '@/store/modules/database/types'
 import { EditorSelection } from '@codemirror/state'
 import { sqlFormatter } from '@/utils/sql'
@@ -35,6 +36,47 @@ const codes = ref({
   sql: sqlCode,
   promql: promQLCode,
 } as stringType)
+
+type RefreshResponse = {
+  cancelled?: boolean
+  error?: string
+  log?: Log
+  updatedResult?: ResultType
+}
+
+/**
+ * Refresh is a new execution, but the result tab and its statement mapping stay
+ * the same. The new result/log must keep pointing at that tab and statement.
+ */
+const preserveRefreshMapping = <T extends RefreshResponse>(res: T, result: ResultType): T => {
+  if (res.cancelled) return res
+  if (res.updatedResult) {
+    res.updatedResult.query = result.query
+    if (result.statementIndex !== undefined) {
+      res.updatedResult.statementIndex = result.statementIndex
+    }
+    if (result.sourceRange) {
+      res.updatedResult.sourceRange = result.sourceRange
+    }
+  }
+  if (res.log) {
+    if (result.query) {
+      res.log.codeInfo = result.query
+      res.log.codeTooltip = result.query
+    }
+    res.log.resultKeys = [result.key]
+    if (res.log.statements?.length) {
+      res.log.statements = res.log.statements.map((statement) => ({
+        ...statement,
+        resultKey: result.key,
+        statementIndex: result.statementIndex ?? statement.statementIndex,
+        sourceRange: result.sourceRange ?? statement.sourceRange,
+        queryText: result.query || statement.queryText,
+      }))
+    }
+  }
+  return res
+}
 
 export default function useQueryCode() {
   const inputFromNewLineToQueryCode = (code: string, cursorBack: number) => {
@@ -85,7 +127,9 @@ export default function useQueryCode() {
     abortKey: RunCodeAbortKey = 'run-part',
     provenance: RunCodeProvenance | undefined = undefined
   ) => {
-    const res = await runCode(code, type, withoutSave, params, 'result', abortKey, provenance)
+    const res = await runCode(code, type, withoutSave, params, 'result', abortKey, provenance, {
+      scrollPaging: type === 'sql',
+    })
     if ((res as { cancelled?: boolean })?.cancelled) {
       return res
     }
@@ -148,9 +192,22 @@ export default function useQueryCode() {
     }
   }
 
-  const refreshResult = async (result: ResultType, params: PromForm = {} as PromForm) => {
+  const refreshResult = async (result: ResultType, params: PromForm = {} as PromForm): Promise<RefreshResponse> => {
+    if (result.type === 'sql' && result.query) {
+      const res = await runCode(result.query, result.type, true, params, 'result', `refresh-${result.key}`, undefined, {
+        scrollPaging: true,
+        database: result.database,
+        timezone: result.timezone,
+      })
+      if ('cancelled' in res || res.error) return res
+      const updated = res.lastResult
+      if (!updated?.records) return { log: res.log }
+      updated.key = result.key
+      updated.refreshCount = (result.refreshCount || 0) + 1
+      return preserveRefreshMapping({ log: res.log, updatedResult: updated }, result)
+    }
     const res = await refreshCodeRunResult(result.query, result.key, result.type, params)
-    return res
+    return preserveRefreshMapping(res, result)
   }
 
   return {

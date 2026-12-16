@@ -58,6 +58,7 @@ a-tabs.panel-tabs(
               svg.icon-16
                 use(href="#chart")
         .toolbar-spacer
+        span.result-row-count(:title="resultRowCountTitle(result)") {{ resultRowCountLabel(result) }}
         .toolbar-actions
           a-space(:size="0")
             a-tooltip(mini position="tr" :content="$t('dashboard.showInEditor')")
@@ -101,18 +102,26 @@ a-tabs.panel-tabs(
             a-checkbox(v-if="getResultView(result.key) === 'table'" v-model="wrapLines" size="small")
               | {{ $t('dashboard.wrapLines') }}
 
+      a-alert(v-if="result.limitNotice" type="warning") {{ $t(result.limitNotice === 'boundary' ? 'dashboard.boundaryLimit' : 'dashboard.previewLimit', { count: result.records.rows.length }) }}
       .result-content
         .table-panel(v-if="getResultView(result.key) === 'table'")
           QueryResultTable(
+            :key="result.refreshCount || 0"
             column-resizable
+            :show-column-metadata="result.type === 'sql'"
             :result-key="result.key"
             :data="tableModelMap[result.key]?.rows || []"
             :columns="tableModelMap[result.key]?.columns || []"
-            :displayed-columns="tableModelMap[result.key]?.displayedColumns ?? null"
+            :displayed-columns="displayedColumnsFor(result.key)"
             :ts-column="tableModelMap[result.key]?.tsColumn || null"
             :show-context-menu="false"
             :wrap-line="wrapLines"
             :size="tableSize"
+            :has-more="!!result.paging?.hasMore"
+            :loading-more="result.paging?.mode === 'time' && !!result.paging.loadingMore"
+            :load-more-failed="result.paging?.mode === 'time' && !!result.paging.failed"
+            @reach-end="onResultReachEnd(result)"
+            @column-order-change="(fields) => onResultColumnOrderChange(result.key, fields)"
           )
         DataChart(
           v-else-if="useDataChart(result).hasChart.value"
@@ -129,12 +138,13 @@ a-tabs.panel-tabs(
   import fileDownload from 'js-file-download'
   import { useAppStore } from '@/store'
   import useDataChart from '@/hooks/data-chart'
-  import type { PromForm, ResultType } from '@/store/modules/code-run/types'
-  import { normalizeRecordsToTableModel } from '@/utils/table-normalizer'
+  import type { ResultType } from '@/store/modules/code-run/types'
+  import { normalizeQueryResult } from '@/utils/table-normalizer'
   import type { NormalizedTableModel } from '@/utils/table-normalizer'
+  import recordsToCsv from '@/utils/records-to-csv'
   import { primaryTableNameFromSql } from '@/utils/sql'
   import ExplainTabs from '@/components/explain-tabs/index.vue'
-  import { runWithFormat } from '@/services/code-run'
+  import loadMoreTableQueryResult from '@/hooks/use-table-query-load-more'
   import { useQuerySession } from '@/views/dashboard/query/use-query-session'
 
   const { t } = useI18n()
@@ -159,6 +169,9 @@ a-tabs.panel-tabs(
   const { compactRows } = storeToRefs(useAppStore())
   const tableSize = computed(() => (compactRows.value ? 'mini' : 'medium'))
   const wrapLines = ref(false)
+  /** Session-only column order per result tab (not persisted). */
+  const columnOrderMap = ref<Record<string, string[]>>({})
+
   // Add a method to select specific tab
   const selectTab = (key: number | string) => {
     activeTabKey.value = key
@@ -187,6 +200,7 @@ a-tabs.panel-tabs(
       startKey.value = session.results.value[0].key as number
     }
     session.removeResult({ key, type: session.results.value[index].type })
+    delete columnOrderMap.value[String(key)]
     if (activeTabKey.value === key) {
       activeTabKey.value = session.results.value[index]?.key || session.results.value.slice(-1)[0].key
     }
@@ -214,16 +228,45 @@ a-tabs.panel-tabs(
     return `${name.slice(0, max - 1)}…`
   }
 
-  /** Prefer `table · #N`; fall back to result ordinal when table/statement unknown. */
+  /**
+   * Tab ids follow result order, not the source statement: running #2 twice
+   * creates two results and must get distinct tab numbers.
+   */
+  const resultTabNumber = (result: ResultType) => {
+    const index = session.results.value.findIndex((item) => item.key === result.key && item.type === result.type)
+    if (index >= 0) return index + 1
+    const key = Number(result.key)
+    return Number.isFinite(key) ? Math.max(1, key - startKey.value + 1) : 1
+  }
+
   const resultTabLabel = (result: ResultType) => {
     const table = result.query ? shortenTableLabel(primaryTableNameFromSql(result.query)) : ''
-    const stmt = typeof result.statementIndex === 'number' ? `#${result.statementIndex + 1}` : ''
-
-    if (table && stmt) return `${table} · ${stmt}`
-    if (table) return table
-    if (stmt) return stmt
-    return `${t('dashboard.result')} ${Number(result.key) - startKey.value + 1}`
+    const tabNumber = resultTabNumber(result)
+    return table ? `${table} · #${tabNumber}` : `${t('dashboard.result')} ${tabNumber}`
   }
+
+  const resultRowCountLabel = (result: ResultType) => {
+    const count = result.records?.rows?.length ?? 0
+    const unit = t('dashboard.matchingRows')
+    if (result.limitNotice === 'preview')
+      return t('dashboard.loadedRows', {
+        count: (result.paging?.mode === 'client' && result.paging.hasMore
+          ? result.paging.visibleRows
+          : count
+        ).toLocaleString(),
+      })
+    if (result.paging?.mode === 'time') {
+      const total = result.paging.totalRows
+      if (total === null) return t('dashboard.loadedRows', { count: count.toLocaleString() })
+      return `${count.toLocaleString()} / ${total?.toLocaleString() ?? '…'} ${unit}`
+    }
+    if (result.paging?.mode === 'client' && result.paging.hasMore) {
+      return `${result.paging.visibleRows.toLocaleString()}/${count.toLocaleString()} ${unit}`
+    }
+    return `${count.toLocaleString()} ${unit}`
+  }
+
+  const resultRowCountTitle = (result: ResultType) => resultRowCountLabel(result)
 
   const canRevealInEditor = (result: ResultType) =>
     result.type === 'sql' && (!!result.sourceRange || typeof result.statementIndex === 'number')
@@ -234,6 +277,7 @@ a-tabs.panel-tabs(
 
   const clearResults = () => {
     startKey.value = session.results.value[0]?.key as number
+    columnOrderMap.value = {}
     session.clearAll()
   }
 
@@ -249,13 +293,22 @@ a-tabs.panel-tabs(
     }
   }
 
-  const exportResultCsv = async (result: ResultType) => {
-    if (!result.query?.trim()) return
+  /** Export already-loaded rows only — never re-run SQL (scroll paging has no full LIMIT). */
+  const exportResultCsv = (result: ResultType) => {
+    const { records } = result
+    if (!records?.schema?.column_schemas?.length) {
+      Message.error(t('dashboard.exportCsvFailed'))
+      return
+    }
 
     exportingKeys.value.add(result.key)
     try {
-      const res = await runWithFormat(result.query, result.type, {} as PromForm, 'csvWithNames')
-      fileDownload(res as unknown as string, `export_${result.type}_${result.key}_greptimedb.csv`)
+      const csv = recordsToCsv(records)
+      if (!csv) {
+        Message.error(t('dashboard.exportCsvFailed'))
+        return
+      }
+      fileDownload(csv, `export_${result.type}_${result.key}_greptimedb.csv`)
       Message.success(t('dashboard.exportSuccess'))
     } catch (error) {
       console.error(error)
@@ -275,10 +328,38 @@ a-tabs.panel-tabs(
 
   const tableModelMap = computed<Record<string, NormalizedTableModel>>(() => {
     return session.results.value.reduce((acc, result) => {
-      acc[String(result.key)] = normalizeRecordsToTableModel(result?.records)
+      acc[String(result.key)] = normalizeQueryResult(result)
       return acc
     }, {} as Record<string, NormalizedTableModel>)
   })
+
+  /** Apply session drag order; keep timestamp first when present. */
+  const displayedColumnsFor = (resultKey: string | number): string[] | null => {
+    const model = tableModelMap.value[String(resultKey)]
+    if (!model) return null
+    const base = model.displayedColumns
+    const order = columnOrderMap.value[String(resultKey)]
+    if (!order?.length) return base
+
+    const available = new Set(base)
+    const ordered = order.filter((name) => available.has(name))
+    const rest = base.filter((name) => !ordered.includes(name))
+    const merged = [...ordered, ...rest]
+    const ts = model.tsColumn?.name
+    if (ts && merged.includes(ts)) {
+      return [ts, ...merged.filter((name) => name !== ts)]
+    }
+    return merged
+  }
+
+  const onResultColumnOrderChange = (resultKey: string | number, fields: string[]) => {
+    const ts = tableModelMap.value[String(resultKey)]?.tsColumn?.name
+    columnOrderMap.value[String(resultKey)] = ts ? fields.filter((name) => name !== ts) : [...fields]
+  }
+
+  const onResultReachEnd = (result: ResultType) => {
+    if (!refreshingKeys.value.has(result.key)) loadMoreTableQueryResult(result)
+  }
 
   watch(
     () => session.results.value.length,
@@ -333,6 +414,15 @@ a-tabs.panel-tabs(
     .toolbar-spacer {
       flex: 1;
       min-width: 0;
+    }
+
+    .result-row-count {
+      flex-shrink: 0;
+      margin-right: 8px;
+      font-size: var(--gpt-font-sm);
+      color: var(--gpt-text-secondary);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
 
     .toolbar-actions {

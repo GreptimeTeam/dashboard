@@ -51,6 +51,7 @@ export type CellTextOf = (value: unknown, column: ColumnType | TSColumn | null |
 export function buildDisplayRows(
   input: LogsTableFieldsInput & {
     data: TableData[]
+    startIndex?: number
     columnMode: LogsColumnMode
     textOf: CellTextOf
   }
@@ -66,7 +67,7 @@ export function buildDisplayRows(
   const metaByName = new Map(columns.map((c) => [c.name, c]))
 
   return data.map((record, index) => {
-    const rowIndex = typeof record.__rowIndex === 'number' ? record.__rowIndex : index
+    const rowIndex = typeof record.__rowIndex === 'number' ? record.__rowIndex : (input.startIndex ?? 0) + index
     const out: TableData = { __rowIndex: rowIndex }
 
     if (tsName) {
