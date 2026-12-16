@@ -931,4 +931,12 @@ a-modal(
       min-height: 400px;
     }
   }
+
+  // Global .gpt-light-editor .cm-activeLine uses a stronger selector than the
+  // statement baseTheme rule. Keep the active line inside a statement on the
+  // same background as the rest of that statement range.
+  .query-editor-surface .cm-activeLine.cm-stmt-current-line,
+  .query-editor-surface .ͼ1 .cm-activeLine.cm-stmt-current-line {
+    background-color: rgba(139, 123, 168, 0.12) !important;
+  }
 </style>
