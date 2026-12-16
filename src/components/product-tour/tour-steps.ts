@@ -14,6 +14,10 @@ export type TourStepAction = 'open-mcp-config'
  * which talks to GreptimeDB over the MySQL wire protocol. Backticked identifiers
  * and `INTERVAL n UNIT` run on both that path and the dashboard's HTTP API,
  * while double-quoted identifiers are string literals for MySQL.
+ *
+ * Trace v2 keeps resource attributes in a `resource_attributes` JSON2 column, so
+ * `service.namespace` is read through json_get_string() instead of a flattened
+ * `resource_attributes.service.namespace` column.
  */
 export const TOUR_SQL_QUERY = `SELECT
   service_name,
@@ -23,7 +27,7 @@ export const TOUR_SQL_QUERY = `SELECT
 FROM opentelemetry_traces
 WHERE \`timestamp\` > now() - INTERVAL 15 MINUTE
   AND span_kind = 'SPAN_KIND_SERVER'
-  AND \`resource_attributes.service.namespace\` = 'opentelemetry-demo'
+  AND json_get_string(\`resource_attributes\`, '$."service.namespace"') = 'opentelemetry-demo'
 GROUP BY service_name
 ORDER BY requests DESC;`
 
