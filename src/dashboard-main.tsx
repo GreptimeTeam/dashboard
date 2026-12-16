@@ -103,6 +103,14 @@ function buildTraceGanttFile(payload: TraceModalPayload): PersesDashboardFile {
 
 function StandaloneApp() {
   const [dashboardData, setDashboardData] = useState<any>(null)
+  // A document may only accept dashboard data addressed to the session it was loaded with.
+  const [frameIdentity] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return {
+      name: params.get('name') ?? '',
+      session: params.get('session') ?? '',
+    }
+  })
   const [traceModalPayload, setTraceModalPayload] = useState<TraceModalPayload | null>(null)
   const [traceModalFile, setTraceModalFile] = useState<PersesDashboardFile | null>(null)
   const isUnresolvedTemplateValue = (value?: string): boolean => {
@@ -114,7 +122,10 @@ function StandaloneApp() {
     const handleMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'update-dashboard') {
         try {
-          const pureData = JSON.parse(JSON.stringify(event.data.data))
+          if (event.source !== window.parent) return
+          const { data } = event.data
+          if (!data || data.name !== frameIdentity.name || data.session !== frameIdentity.session) return
+          const pureData = JSON.parse(JSON.stringify(data))
           setDashboardData(pureData)
         } catch (e) {
           console.error('[ReactDashboard] Failed to parse dashboard data:', e)
@@ -125,11 +136,18 @@ function StandaloneApp() {
     window.addEventListener('message', handleMessage)
 
     if (window.parent !== window) {
-      window.parent.postMessage({ type: 'dashboard-iframe-ready' }, '*')
+      window.parent.postMessage(
+        {
+          type: 'dashboard-iframe-ready',
+          name: frameIdentity.name,
+          session: frameIdentity.session,
+        },
+        '*'
+      )
     }
 
     return () => window.removeEventListener('message', handleMessage)
-  }, [])
+  }, [frameIdentity])
 
   useEffect(() => {
     const handleDocumentClick = (event: MouseEvent) => {
