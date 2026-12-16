@@ -174,9 +174,18 @@ const statementFields = StateField.define<StatementFields>({
   ],
 })
 
+const STATEMENT_BG = 'rgba(139, 123, 168, 0.12)'
+
 const statementDecorationTheme = EditorView.baseTheme({
   '.cm-stmt-current-line': {
-    backgroundColor: 'rgba(139, 123, 168, 0.12)',
+    backgroundColor: STATEMENT_BG,
+  },
+  // Keep the whole statement range one continuous block: the cursor line also
+  // keeps the statement background. Active-line feedback moves to the gutter
+  // (existing .cm-activeLineGutter) plus a slim left accent.
+  '.cm-stmt-current-line.cm-activeLine': {
+    backgroundColor: STATEMENT_BG,
+    boxShadow: 'inset 2px 0 0 var(--gpt-brand-700, #6b4f8a)',
   },
   '.cm-stmt-status-gutter': {
     width: '20px',
