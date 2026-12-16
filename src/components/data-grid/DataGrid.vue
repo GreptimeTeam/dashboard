@@ -80,7 +80,7 @@
     content-class="dg-cell-detail-popover"
     :click-to-close="false"
     :click-outside-to-close="false"
-    :popup-offset="4"
+    :popup-offset="0"
     :show-arrow="true"
   )
     .dg-cell-detail-anchor(aria-hidden="true" :style="cellDetailAnchorStyle")
