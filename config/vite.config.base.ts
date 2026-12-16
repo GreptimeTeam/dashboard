@@ -203,6 +203,13 @@ export default defineConfig({
       '@emotion/styled',
       '@perses-dev/components',
       '@perses-dev/core',
+      // Imported lazily by components. Discovering them mid-session makes Vite
+      // re-optimize and invalidate in-flight module requests (seen as blank
+      // panels / "Outdated Optimize Dep" until the page is refreshed).
+      '@codemirror/autocomplete',
+      'd3',
+      'd3-flextree',
+      'js-file-download',
     ],
     esbuildOptions: {
       target: 'esnext',

@@ -15,6 +15,20 @@ import '@/api/interceptor'
 
 const app: App = createApp(Apps)
 
+// Dev-only guard: component script/module updates are reloaded by the dev-recovery
+// client (config/plugin/dev-recovery.ts). If an update still reaches Vue directly,
+// never let Vue's in-place `reload` reuse an instance whose setup state is stale
+// (most visibly a `<KeepAlive>`-cached component).
+if (import.meta.env.DEV) {
+  const hmrRuntime = (globalThis as { __VUE_HMR_RUNTIME__?: { reload?: (id: string, component: unknown) => void } })
+    .__VUE_HMR_RUNTIME__
+  if (hmrRuntime?.reload) {
+    hmrRuntime.reload = () => {
+      window.location.reload()
+    }
+  }
+}
+
 // Required * after label text (Arco default: before label)
 FormItem.props.asteriskPosition.default = 'end'
 

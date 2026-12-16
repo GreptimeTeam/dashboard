@@ -20,8 +20,18 @@ import type { Plugin } from 'vite'
  *    missing setup bindings (e.g. `form` undefined → `form.is_admin` throws in
  *    the render function). The stack looks like a real bug; a soft reload
  *    clears it. `main.ts` reports these via `window.__viteDevRecovery`.
+ * 4. Vue's component HMR `reload` reuses the old component object and never
+ *    re-runs setup for a `<KeepAlive>`-cached instance that is currently
+ *    deactivated. A script edit that adds/removes bindings then renders that
+ *    cached component with a template that no longer matches its setup state.
+ *    `@vitejs/plugin-vue` 3.x also keeps a stale `prevDescriptor` and can
+ *    mistake a dependency-triggered update for a template-only update, so the
+ *    same mismatch happens for plain module edits.
  *
- * Reloads are throttled so a genuinely broken file cannot cause a reload loop.
+ * The client below therefore only lets template and style updates apply in
+ * place. Any other HMR update (SFC script, TS/TSX module, React component,
+ * helper module) reloads the page. Reloads triggered by errors are throttled
+ * so a genuinely broken file cannot cause a reload loop.
  */
 const RECOVERY_CLIENT = `
 ;(() => {
@@ -42,6 +52,11 @@ const RECOVERY_CLIENT = `
   ]
   const RENDER_DESYNC = /Cannot read propert(?:y|ies) of (?:undefined|null)/i
   const RENDER_INFO = /render function|component update|scheduler flush/i
+  // SFC template and style blocks are compiled into separate modules and only
+  // need rerender / CSS replacement. Everything else can invalidate setup
+  // bindings or module singletons, which cannot be patched in place.
+  const SAFE_UPDATE = /(?:[?&]vue&type=(?:template|style)(?:&|$))|\\.(?:css|less|scss|sass|styl|stylus)(?:[?#]|$)/i
+  const isSafeUpdate = (update) => SAFE_UPDATE.test(String((update && update.path) || ''))
 
   let moduleErrorSeen = false
   let lastReloadAt = 0
@@ -135,8 +150,17 @@ const RECOVERY_CLIENT = `
         if (!moduleErrorSeen || appMounted()) return
         reload('app did not mount after an update', true)
       }
-      hot.on('vite:beforeUpdate', () => {
+      hot.on('vite:beforeUpdate', (payload) => {
         markHmr()
+        const updates = payload && Array.isArray(payload.updates) ? payload.updates : []
+        if (updates.some((update) => !isSafeUpdate(update))) {
+          console.debug('[dev-recovery] component script/module change → full page reload')
+          // Drop the update so Vite does not touch the old module graph before
+          // the reload replaces it with one compiled from the current files.
+          payload.updates.length = 0
+          location.reload()
+          return
+        }
         check()
       })
       hot.on('vite:afterUpdate', () => {
