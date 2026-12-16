@@ -106,6 +106,31 @@ export const findStatementsInSelection = (statements: SqlStatement[], from: numb
     })
 }
 
+/**
+ * Locate the statements in the editor document that match a SQL run coming from
+ * outside the editor (e.g. a Query Guide/share URL). Returns the editor's full
+ * source statements plus the matching indices, so results keep a valid
+ * sourceRange and can reveal the exact statement in the editor.
+ */
+export function findExecutedSqlProvenance(doc: string, sql: string) {
+  const sourceStatements = parseSqlStatements(doc)
+  const executedStatements = parseSqlStatements(sql)
+  if (!sourceStatements.length || !executedStatements.length) return undefined
+
+  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim()
+  const targets = executedStatements.map((statement) => normalize(statement.text))
+  // Search from the end: appended/duplicate SQL should map to the latest copy.
+  for (let start = sourceStatements.length - targets.length; start >= 0; start -= 1) {
+    if (targets.every((text, offset) => normalize(sourceStatements[start + offset].text) === text)) {
+      return {
+        sourceStatements,
+        executedStatementIndexes: targets.map((_, offset) => start + offset),
+      }
+    }
+  }
+  return undefined
+}
+
 export const sqlFormatter = (code: string) => {
   try {
     const trimmed = code.trim()

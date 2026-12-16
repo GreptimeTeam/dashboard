@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { findStatementAtPosition, findStatementsInSelection, parseSqlStatements } from './sql'
+import {
+  findExecutedSqlProvenance,
+  findStatementAtPosition,
+  findStatementsInSelection,
+  parseSqlStatements,
+} from './sql'
 
 describe('parseSqlStatements offsets', () => {
   it('skips leading whitespace inside a statement span', () => {
@@ -88,4 +93,28 @@ it.each(['\n', '\r\n'])('keeps the cursor in a trailing comment on the preceding
 it('keeps standalone leading comments with the following query', () => {
   const sql = 'SELECT 1;\n-- 第二条查询\nSELECT 2;'
   expect(findStatementAtPosition(parseSqlStatements(sql), sql.indexOf('第二'))?.index).toBe(1)
+})
+
+describe('findExecutedSqlProvenance', () => {
+  it('maps URL SQL appended after existing editor text', () => {
+    const doc = 'SELECT 0;\nSELECT 1;'
+    const provenance = findExecutedSqlProvenance(doc, 'SELECT 1;')
+    expect(provenance?.executedStatementIndexes).toEqual([1])
+    expect(provenance?.sourceStatements[1].text).toBe('SELECT 1;')
+    expect(doc.slice(provenance!.sourceStatements[1].start, provenance!.sourceStatements[1].end + 1)).toBe('SELECT 1;')
+  })
+
+  it('prefers the latest duplicate statement', () => {
+    const doc = 'SELECT 1;\nSELECT 2;\nSELECT 1;'
+    expect(findExecutedSqlProvenance(doc, 'SELECT 1;')?.executedStatementIndexes).toEqual([2])
+  })
+
+  it('maps a multi-statement URL SQL block in order', () => {
+    const doc = 'SELECT 0;\nSELECT 1;\nSELECT 2;'
+    expect(findExecutedSqlProvenance(doc, 'SELECT 1;\nSELECT 2;')?.executedStatementIndexes).toEqual([1, 2])
+  })
+
+  it('returns undefined when the editor no longer contains the URL SQL', () => {
+    expect(findExecutedSqlProvenance('SELECT 1;', 'SELECT 2;')).toBeUndefined()
+  })
 })
