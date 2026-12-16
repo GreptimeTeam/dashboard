@@ -941,12 +941,17 @@
     const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
     const original = getOriginalRow(row)
     const field = column?.field
+    const isTimestampCell = Boolean(field && props.tsColumn?.name && field === props.tsColumn.name)
+    if (isTimestampCell && props.tsCellDetail) {
+      // Timestamp click selects the row detail, not a cell: keep the row
+      // highlight as the only active state (no focused-cell border on top).
+      clearFocusedCell()
+      closeCellDetail()
+      emit('tsCellClick', original, rowIndex)
+      return
+    }
     setFocusedCell(row, field)
-    if (field && props.tsColumn?.name && field === props.tsColumn.name) {
-      if (props.tsCellDetail) {
-        emit('tsCellClick', original, rowIndex)
-        return
-      }
+    if (isTimestampCell) {
       if (props.tsToggle) {
         changeTsView()
       }
@@ -1379,6 +1384,14 @@
 
       :deep(.vxe-body--column) {
         cursor: cell;
+      }
+
+      // Timestamp and link cells keep their action cursor; copy mode only
+      // applies to plain data cells.
+      :deep(.vxe-body--column.timestamp-cell--toggle),
+      :deep(.vxe-body--column.ts-cell-detail-link),
+      :deep(.vxe-body--column.dg-link-col) {
+        cursor: pointer;
       }
     }
 
