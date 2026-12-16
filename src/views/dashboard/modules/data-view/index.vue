@@ -223,6 +223,18 @@ a-tabs.panel-tabs(
     syncActiveResultKey(key, true)
   }
 
+  /** Select a result tab from outside (e.g. clicking its editor gutter status). */
+  const selectResultTab = (key: string | number) => {
+    if (!session.results.value.some((item) => item.key === key)) {
+      return false
+    }
+    activeTabKey.value = key
+    syncActiveResultKey(key, true)
+    return true
+  }
+
+  session.registerSelectResult(selectResultTab)
+
   const shortenTableLabel = (name: string, max = 28) => {
     if (name.length <= max) return name
     return `${name.slice(0, max - 1)}…`

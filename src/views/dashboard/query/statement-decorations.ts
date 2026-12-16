@@ -1,5 +1,6 @@
 import { Prec, StateEffect, StateField, type Extension, type Text } from '@codemirror/state'
 import { Decoration, EditorView, GutterMarker, gutter, type DecorationSet } from '@codemirror/view'
+import i18n from '@/locale'
 
 export type StatementRunStatus = 'success' | 'error'
 
@@ -66,19 +67,35 @@ const buildLineDecorations = (state: StatementDecorationState, doc: Text): Decor
 }
 
 class StatusGutterMarker extends GutterMarker {
-  constructor(readonly status: StatementRunStatus) {
+  constructor(readonly mark: StatementStatusMark) {
     super()
   }
 
   eq(other: StatusGutterMarker) {
-    return other.status === this.status
+    return (
+      other.mark.status === this.mark.status &&
+      other.mark.statementIndex === this.mark.statementIndex &&
+      other.mark.range.start === this.mark.range.start &&
+      other.mark.range.end === this.mark.range.end
+    )
   }
 
   toDOM() {
-    const el = document.createElement('span')
-    el.className = `cm-stmt-gutter-mark cm-stmt-gutter-mark--${this.status}`
-    el.setAttribute('aria-label', this.status)
-    el.title = this.status === 'error' ? 'error' : 'success'
+    const { mark } = this
+    const el = document.createElement('button')
+    el.type = 'button'
+    el.className = `cm-stmt-gutter-mark cm-stmt-gutter-mark--${mark.status}`
+    el.dataset.statementIndex = String(mark.statementIndex)
+    el.dataset.rangeStart = String(mark.range.start)
+    el.dataset.rangeEnd = String(mark.range.end)
+    el.dataset.status = mark.status
+    const label = i18n.global.t(
+      mark.status === 'error' ? 'dashboard.viewStatementError' : 'dashboard.viewStatementResult'
+    )
+    el.setAttribute('aria-label', label)
+    el.title = label
+    // Do not let the gutter mousedown move the editor selection before our click jump.
+    el.addEventListener('mousedown', (event) => event.preventDefault())
     // Same outline glyphs as log / execution-strip (Arco IconCheckCircle / IconCloseCircle).
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
     svg.setAttribute('viewBox', '0 0 48 48')
@@ -93,7 +110,7 @@ class StatusGutterMarker extends GutterMarker {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
     path.setAttribute(
       'd',
-      this.status === 'error'
+      mark.status === 'error'
         ? 'm17.643 17.643 6.364 6.364m0 0 6.364 6.364m-6.364-6.364 6.364-6.364m-6.364 6.364-6.364 6.364M42 24c0 9.941-8.059 18-18 18S6 33.941 6 24 14.059 6 24 6s18 8.059 18 18Z'
         : 'm15 22 7 7 11.5-11.5M42 24c0 9.941-8.059 18-18 18S6 33.941 6 24 14.059 6 24 6s18 8.059 18 18Z'
     )
@@ -103,14 +120,14 @@ class StatusGutterMarker extends GutterMarker {
   }
 }
 
-/** Map line.from → status for the statement that starts on that line. */
+/** Map line.from → statement mark for the statement that starts on that line. */
 const buildStatusByLineFrom = (statuses: StatementStatusMark[], doc: Text) => {
-  const map = new Map<number, StatementRunStatus>()
+  const map = new Map<number, StatementStatusMark>()
   statuses.forEach((item) => {
     const span = toExclusive(item.range, doc.length)
     if (!span) return
     const line = doc.lineAt(contentStart(doc, span.from, span.to))
-    map.set(line.from, item.status)
+    map.set(line.from, item)
   })
   return map
 }
@@ -118,7 +135,7 @@ const buildStatusByLineFrom = (statuses: StatementStatusMark[], doc: Text) => {
 type StatementFields = {
   state: StatementDecorationState
   lineDeco: DecorationSet
-  statusByLineFrom: Map<number, StatementRunStatus>
+  statusByLineFrom: Map<number, StatementStatusMark>
 }
 
 const statementFields = StateField.define<StatementFields>({
@@ -146,8 +163,8 @@ const statementFields = StateField.define<StatementFields>({
       gutter({
         class: 'cm-stmt-status-gutter',
         lineMarker: (view, line) => {
-          const status = view.state.field(field).statusByLineFrom.get(line.from)
-          return status ? new StatusGutterMarker(status) : null
+          const mark = view.state.field(field).statusByLineFrom.get(line.from)
+          return mark ? new StatusGutterMarker(mark) : null
         },
         lineMarkerChange: (update) =>
           update.docChanged ||
@@ -179,8 +196,20 @@ const statementDecorationTheme = EditorView.baseTheme({
     width: '14px',
     height: '14px',
     marginLeft: '2px',
+    padding: '0',
     flexShrink: '0',
+    border: '0',
+    borderRadius: '3px',
+    background: 'transparent',
+    cursor: 'pointer',
     userSelect: 'none',
+  },
+  '.cm-stmt-gutter-mark:hover': {
+    backgroundColor: 'var(--gpt-nav-active-bg, rgba(112, 47, 237, 0.1))',
+  },
+  '.cm-stmt-gutter-mark:focus-visible': {
+    outline: '2px solid var(--gpt-brand-700, #6b4f8a)',
+    outlineOffset: '1px',
   },
   '.cm-stmt-gutter-mark svg': {
     display: 'block',

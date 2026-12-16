@@ -105,6 +105,8 @@ export default {
   'dashboard.tables': '张表',
   'dashboard.rerunQuery': '重新执行查询',
   'dashboard.showInEditor': '在编辑器中定位',
+  'dashboard.viewStatementResult': '查看结果',
+  'dashboard.viewStatementError': '查看错误',
   'dashboard.showInEditorUnavailable': '无法在编辑器中定位该语句',
   'dashboard.clearResults': '清除结果？',
   'dashboard.queryResultsEmpty': '运行查询后，结果将显示在此处',

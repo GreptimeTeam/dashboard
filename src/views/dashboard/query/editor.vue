@@ -473,6 +473,55 @@ a-modal(
 
   session.registerRevealInEditor(revealResultInEditor)
 
+  const findStatementLogRef = (mark: StatementStatusMark) => {
+    for (let index = session.queryLogs.value.length - 1; index >= 0; index -= 1) {
+      const statement = session.queryLogs.value[index].statements?.find(
+        (item) =>
+          item.statementIndex === mark.statementIndex &&
+          item.sourceRange?.start === mark.range.start &&
+          item.sourceRange?.end === mark.range.end
+      )
+      if (statement) return statement
+    }
+    return undefined
+  }
+
+  /** Clicking a gutter status focuses its statement and opens its result or error context. */
+  const handleStatementStatusClick = (event: MouseEvent, view: EditorView) => {
+    const target = event.target
+    if (!(target instanceof Element)) return false
+    const marker = target.closest<HTMLElement>('.cm-stmt-gutter-mark')
+    if (!marker || !view.dom.contains(marker)) return false
+
+    const statementIndex = Number(marker.dataset.statementIndex)
+    const start = Number(marker.dataset.rangeStart)
+    const end = Number(marker.dataset.rangeEnd)
+    if (!Number.isFinite(statementIndex) || !Number.isFinite(start) || !Number.isFinite(end)) return false
+
+    event.preventDefault()
+    event.stopPropagation()
+    const mark: StatementStatusMark = {
+      statementIndex,
+      range: { start, end },
+      status: marker.dataset.status === 'error' ? 'error' : 'success',
+    }
+    const from = Math.max(0, Math.min(start, view.state.doc.length))
+    view.focus()
+    view.dispatch({
+      selection: { anchor: from },
+      effects: EditorView.scrollIntoView(from, { y: 'center' }),
+    })
+
+    const statement = findStatementLogRef(mark)
+    if (statement?.resultKey != null && session.selectResult(statement.resultKey)) {
+      nextTick(() => syncStatementDecorations())
+      return true
+    }
+    session.logFocus.value = 'cursor'
+    nextTick(() => syncStatementDecorations())
+    return true
+  }
+
   const codeUpdate = (type: string) => {
     const view = type === 'sql' ? sqlView.value : promqlView.value
     if (view && type === queryType.value) {
@@ -732,7 +781,14 @@ a-modal(
     },
   ])
 
-  const extensionsForSql = [myKeymap, createStatementDecorationExtension(), ...extensions.value.sql]
+  const extensionsForSql = [
+    myKeymap,
+    createStatementDecorationExtension(),
+    EditorView.domEventHandlers({
+      click: (event, view) => handleStatementStatusClick(event, view),
+    }),
+    ...extensions.value.sql,
+  ]
   const extensionsForPromql = [myKeymap, ...extensions.value.promql]
 
   watch(
