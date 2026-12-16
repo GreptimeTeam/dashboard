@@ -533,8 +533,17 @@ a-modal(
     }
   }
 
+  const boundGutterClickViews = new WeakSet<EditorView>()
   const handleReadySql = (payload: any) => {
-    sqlView.value = payload.view
+    const view = payload.view as EditorView
+    sqlView.value = view
+    if (!boundGutterClickViews.has(view)) {
+      boundGutterClickViews.add(view)
+      // domEventHandlers only listens on contentDOM; gutter clicks bubble to view.dom.
+      view.dom.addEventListener('click', (event) => {
+        handleStatementStatusClick(event, view)
+      })
+    }
     codeUpdate('sql')
   }
   const handleReadyPromql = (payload: any) => {
@@ -781,14 +790,7 @@ a-modal(
     },
   ])
 
-  const extensionsForSql = [
-    myKeymap,
-    createStatementDecorationExtension(),
-    EditorView.domEventHandlers({
-      click: (event, view) => handleStatementStatusClick(event, view),
-    }),
-    ...extensions.value.sql,
-  ]
+  const extensionsForSql = [myKeymap, createStatementDecorationExtension(), ...extensions.value.sql]
   const extensionsForPromql = [myKeymap, ...extensions.value.promql]
 
   watch(
