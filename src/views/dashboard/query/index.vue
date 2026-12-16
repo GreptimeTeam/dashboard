@@ -46,6 +46,7 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
   import useUiPref from '@/composables/use-ui-pref'
   import useUrlQueryRun from '@/hooks/use-url-query-run'
   import { decodeMaybeEncoded } from '@/utils/query-url'
+  import { findExecutedSqlProvenance } from '@/utils/sql'
   import { provideQuerySession } from './use-query-session'
   import ExecutionStrip from './execution-strip.vue'
 
@@ -96,9 +97,15 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
   useUrlQueryRun({
     canExecute: () => Boolean(routeSql.value),
     onExecute: async () => {
+      const sql = routeSql.value
       syncRouteSqlToEditor()
       await nextTick()
-      const res = await runQuery(routeSql.value, 'sql', false, undefined, 'url-sql')
+      // URL/Guide runs execute SQL that may have been appended to existing
+      // editor content; map it back to the editor statement range so the
+      // result can still reveal the source SQL.
+      const doc = sqlView.value?.state.doc.toString() ?? codes.value.sql
+      const provenance = findExecutedSqlProvenance(doc, sql)
+      const res = await runQuery(sql, 'sql', false, undefined, 'url-sql', provenance)
       if ((res as { cancelled?: boolean })?.cancelled) return
       if (res?.results?.length) session.appendResults(res.results)
       if (res?.log) session.appendLog(res.log)

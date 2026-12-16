@@ -81,7 +81,7 @@
     :click-to-close="false"
     :click-outside-to-close="false"
     :popup-offset="0"
-    :show-arrow="false"
+    :show-arrow="true"
   )
     .dg-cell-detail-anchor(aria-hidden="true" :style="cellDetailAnchorStyle")
     template(#content)
@@ -728,9 +728,11 @@
       ? h(
           'button',
           {
-            type: 'button',
-            class: 'dg-link',
-            onClick: (event: MouseEvent) => onLinkClick(field, text, event, row),
+            'type': 'button',
+            'class': 'dg-link',
+            'data-dg-field': field,
+            'data-dg-row': String(rowIndex),
+            'onClick': (event: MouseEvent) => onLinkClick(field, text, event, row),
           },
           text
         )
@@ -805,18 +807,26 @@
     const meta = resolveColumn(field) || ({ name: field, data_type: '', title: field } as ColumnType)
     const original = getOriginalRow(row)
     const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : 0
-    return h('div', { class: 'dg-cell-inner' }, [
-      slot({
-        record: original,
-        rowIndex,
-        column: meta,
-        renderedValue: formatCellText(row[field], meta, isHideJsonNulls(field)),
-        showContextMenu: showFilterMenu.value,
-        handleContextMenu: (record: TableData, columnName: string, event: Event) =>
-          contextMenu.openContextMenu(record, columnName, event),
-      }),
-      renderActionIcon(row, field),
-    ])
+    return h(
+      'div',
+      {
+        'class': 'dg-cell-inner',
+        'data-dg-field': field,
+        'data-dg-row': String(rowIndex),
+      },
+      [
+        slot({
+          record: original,
+          rowIndex,
+          column: meta,
+          renderedValue: formatCellText(row[field], meta, isHideJsonNulls(field)),
+          showContextMenu: showFilterMenu.value,
+          handleContextMenu: (record: TableData, columnName: string, event: Event) =>
+            contextMenu.openContextMenu(record, columnName, event),
+        }),
+        renderActionIcon(row, field),
+      ]
+    )
   }
 
   const vxeColumns = computed(() => {
@@ -865,7 +875,51 @@
     return getCellString(row[field])
   }
 
-  const { cellClassName, setFocusedCell, onGridKeydown } = useCellSelection({
+  function openFocusedCell() {
+    const focus = focusedCell.value
+    if (!focus) {
+      return
+    }
+    const row = props.data[focus.rowIndex]
+    if (!row) {
+      return
+    }
+    if (focus.field === props.tsColumn?.name) {
+      if (props.tsCellDetail) {
+        closeCellDetail()
+        emit('tsCellClick', getOriginalRow(row), focus.rowIndex)
+        return
+      }
+      if (props.tsToggle) {
+        changeTsView()
+        return
+      }
+    }
+    if (isTimeField(focus.field) && props.tsToggle) {
+      changeTsView()
+      return
+    }
+    const marked = Array.from(rootEl.value?.querySelectorAll<HTMLElement>('[data-dg-field]') ?? []).find(
+      (element) => element.dataset.dgField === focus.field && Number(element.dataset.dgRow) === focus.rowIndex
+    )
+    const cell = marked?.closest<HTMLElement>('.vxe-body--column')
+    if (!marked || !cell) {
+      return
+    }
+    const interactiveSelector = 'button, a, [role="button"], [role="link"]'
+    const target = marked.matches(interactiveSelector) ? marked : marked.querySelector<HTMLElement>(interactiveSelector)
+    if (target) {
+      // Enter/Space on a focused cell activates the same control as a click
+      // (trace links, row actions, custom link slots, ...).
+      target.click()
+      return
+    }
+    if (cell.classList.contains('dg-detail-cell')) {
+      cellDetailApi.openCellDetail(cell)
+    }
+  }
+
+  const { focusedCell, cellClassName, setFocusedCell, clearFocusedCell, onGridKeydown } = useCellSelection({
     enabled: () => props.enableCellCopy,
     rootEl,
     displayData,
@@ -873,18 +927,42 @@
     fields: () =>
       vxeColumns.value.map((col) => (col as { field?: string }).field).filter((field): field is string => !!field),
     scrollToRow: (row, field) => resolveGridApi()?.scrollToRow?.(row, field),
+    onNavigate: closeCellDetail,
+    onActivate: openFocusedCell,
   })
+
+  watch(
+    () =>
+      [
+        props.data,
+        props.columns,
+        props.displayedColumns,
+        props.columnMode,
+        props.tsColumn,
+        pagination.currentPage.value,
+      ] as const,
+    () => {
+      // Appends keep the focused cell; a new result set or page change cannot.
+      if (!displayDataAppended.value) {
+        clearFocusedCell()
+      }
+    }
+  )
 
   function onCellClick({ row, column }: { row: TableData; column: { field?: string }; $event?: MouseEvent }) {
     const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
     const original = getOriginalRow(row)
     const field = column?.field
+    const isTimestampCell = Boolean(field && props.tsColumn?.name && field === props.tsColumn.name)
     setFocusedCell(row, field)
-    if (field && props.tsColumn?.name && field === props.tsColumn.name) {
-      if (props.tsCellDetail) {
-        emit('tsCellClick', original, rowIndex)
-        return
-      }
+    if (isTimestampCell && props.tsCellDetail) {
+      // Timestamp click both selects the cell (copy / keyboard nav) and
+      // opens the row detail.
+      closeCellDetail()
+      emit('tsCellClick', original, rowIndex)
+      return
+    }
+    if (isTimestampCell) {
       if (props.tsToggle) {
         changeTsView()
       }
@@ -1088,7 +1166,9 @@
       background-color: var(--vxe-ui-table-row-current-background-color) !important;
     }
 
-    :deep(.dg-row-active > .vxe-body--column:first-child) {
+    // Keep the row indicator from doubling up with the focused-cell border
+    // when the first column itself is the focused timestamp cell.
+    :deep(.dg-row-active > .vxe-body--column:first-child:not(.dg-cell-focused)) {
       box-shadow: inset 3px 0 0 var(--gpt-nav-active-indicator, #702fed);
     }
 
@@ -1317,6 +1397,14 @@
 
       :deep(.vxe-body--column) {
         cursor: cell;
+      }
+
+      // Timestamp and link cells keep their action cursor; copy mode only
+      // applies to plain data cells.
+      :deep(.vxe-body--column.timestamp-cell--toggle),
+      :deep(.vxe-body--column.ts-cell-detail-link),
+      :deep(.vxe-body--column.dg-link-col) {
+        cursor: pointer;
       }
     }
 

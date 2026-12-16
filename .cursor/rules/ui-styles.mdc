@@ -18,7 +18,7 @@ alwaysApply: false
 
 | Modifier | Pages | Table mode |
 |----------|-------|------------|
-| `new-layout new-layout--workspace` | Table Query, Metrics, Perses | Panel: scroll inside table, pagination fixed at bottom |
+| `new-layout new-layout--workspace` | Table Query, Metrics, Perses | Panel: scroll inside table, with a bottom loading action for scroll-paged query results |
 | `query-layout query-layout--stack` | Logs Query, Traces | Last card `flex:1`; toolbar via `.toolbar` in `ui-regions.less` |
 | `query-layout query-layout--surface` | Flow | Page scroll; `gpt-table-page` + `DataGrid` `:fill-height="false"` |
 

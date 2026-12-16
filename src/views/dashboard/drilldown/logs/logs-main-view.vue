@@ -7,10 +7,10 @@
     .drilldown-toolbar__left
       span.results-header
         span {{ t('drilldown.logs.logsSectionTitle') }}
-        span.results-count(v-if="tableData.length")
+        span.results-count(v-if="tableData.length || totalRows !== null")
           |
           | (
-          | {{ tableData.length }}
+          | {{ tableData.length }}{{ totalRows !== null ? '/' + totalRows : '' }}
           | &nbsp; {{ t('logsQuery.rowsInCurrentRange') }}
           | )
       a-checkbox(v-model="mergeColumn" type="button" size="small")
@@ -133,11 +133,12 @@
     setColumnOrder,
   } = useLogsTablePrefs(() => ctx.semantics.logs.table.value || '')
 
-  const { loading, loadingMore, tableColumns, tableData, tsColumn, hasMore, loadMore } = useDrilldownLogsTable(ctx, {
-    extraWhere: computed(() => props.extraWhere),
-    onSchemaChange: () => Message.warning(t('drilldown.logs.schemaChanged')),
-    queryParams: () => ({ showVolume: props.showVolume }),
-  })
+  const { loading, loadingMore, tableColumns, tableData, tsColumn, hasMore, totalRows, loadMore } =
+    useDrilldownLogsTable(ctx, {
+      extraWhere: computed(() => props.extraWhere),
+      onSchemaChange: () => Message.warning(t('drilldown.logs.schemaChanged')),
+      queryParams: () => ({ showVolume: props.showVolume }),
+    })
 
   const logsTableName = computed(() => ctx.semantics.logs.table.value || '')
   // The logs table pins the timestamp column first; it is not a configurable column.

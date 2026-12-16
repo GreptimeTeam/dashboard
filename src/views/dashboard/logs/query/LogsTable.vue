@@ -21,6 +21,7 @@
     :link-column="traceIdColumn"
     :column-drag="columnDrag"
     :pinned-column-fields="pinnedColumnFields"
+    :enable-cell-copy="true"
     :class="dataTableClass"
     @reach-end="emit('reachEnd')"
     @ts-cell-click="handleTsClick"

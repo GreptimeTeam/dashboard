@@ -58,8 +58,10 @@ export default function useDrilldownLogsTable(
   const tableData = ref<Array<Record<string, unknown>>>([])
   const tsColumn = ref<TSColumn | null>(null)
   const hasMore = ref(false)
+  const totalRows = ref<string | null>(null)
   /** Absolute unix window from the last `load()` — shared by every loadMore page. */
   const frozenUnixRange = ref<FrozenUnixRange | null>(null)
+  let totalRequest: AbortController | undefined
 
   const displayedColumns = computed(() => tableColumns.value.map((column) => column.name))
 
@@ -123,6 +125,9 @@ export default function useDrilldownLogsTable(
   async function load() {
     queryVersion += 1
     loadingMore.value = false
+    totalRequest?.abort()
+    totalRequest = undefined
+    totalRows.value = null
     if (!ctx.semantics.logs.table.value) {
       tableColumns.value = []
       tableData.value = []
@@ -163,6 +168,25 @@ export default function useDrilldownLogsTable(
       tableData.value = rows.data
       tsColumn.value = rows.tsColumn
       hasMore.value = infinite && rows.hasMore
+      if (!hasMore.value) {
+        // A short page is the whole matching set; no COUNT(*) needed.
+        totalRows.value = String(rows.data.length)
+      } else if (rows.fetchTotal) {
+        const controller = new AbortController()
+        totalRequest = controller
+        const version = queryVersion
+        rows
+          .fetchTotal(controller.signal)
+          .then((total) => {
+            if (!controller.signal.aborted && version === queryVersion) totalRows.value = total ?? null
+          })
+          .catch(() => {
+            if (!controller.signal.aborted && version === queryVersion) totalRows.value = null
+          })
+          .finally(() => {
+            if (totalRequest === controller) totalRequest = undefined
+          })
+      }
     } catch (error) {
       console.error('Failed to load drilldown logs', error)
       tableColumns.value = []
@@ -253,6 +277,7 @@ export default function useDrilldownLogsTable(
     tableData,
     tsColumn,
     hasMore,
+    totalRows,
     displayedColumns,
     load,
     loadMore,

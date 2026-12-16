@@ -9,7 +9,10 @@ export interface BreakdownYAxisSync {
   report: (values: Array<number | null | undefined>, seenGeneration: number) => BreakdownYAxisRange | null
 }
 
-const breakdownYAxisKey: InjectionKey<BreakdownYAxisSync> = Symbol('breakdown-y-axis')
+// Symbol.for so the key survives HMR module re-evaluation (plain Symbol() breaks inject).
+const breakdownYAxisKey: InjectionKey<BreakdownYAxisSync> = Symbol.for(
+  'greptime.breakdown-y-axis'
+) as InjectionKey<BreakdownYAxisSync>
 
 /** Parent grid owns one shared extent. Cards report points as their own queries return. */
 export function provideBreakdownYAxisSync(): BreakdownYAxisSync {

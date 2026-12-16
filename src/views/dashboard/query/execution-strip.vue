@@ -249,8 +249,9 @@
   }
 
   .execution-strip__history {
-    max-height: 28vh;
+    max-height: clamp(120px, 20vh, 180px);
     overflow: auto;
+    overscroll-behavior: contain;
     border-top: 1px solid var(--gpt-border-default);
   }
 </style>

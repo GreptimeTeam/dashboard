@@ -1,0 +1,24 @@
+---
+description: Use when designing, changing, or reviewing pagination for dashboard tables and query results
+globs: "src/{components/data-grid,components/query-result-table,views/dashboard}/**/*.vue"
+alwaysApply: false
+---
+
+# Dashboard table pagination
+
+## Choose by browsing task
+
+- Use scroll pagination for large, time-ordered detail lists that users browse sequentially, such as logs, traces, spans, and raw time-series samples. Follow the existing Table Query, Logs Query, Trace Query, and Signals Explore list patterns.
+- Keep numbered pagination for management lists where users benefit from jumping between pages. Keep bounded ranking and aggregate views such as Top N bounded. If a ranked detail list needs continuation, use a cursor based on its actual ranking, such as duration and trace ID in Explore Traces.
+
+## Preserve query semantics
+
+- Honor SQL Editor `LIMIT` and `ORDER BY`. An explicit `LIMIT` caps the query result. A Builder limit can serve as a batch size where that Builder supports continuation.
+- Use the shared query paging logic for eligible SQL. Freeze supported relative time bounds on the initial run and preserve timestamp precision. Use a stable tie-breaker when the application owns the sort. For generated All Spans queries, use the matching Span's aggregate rank and Trace ID as the cursor.
+- When automatic paging is unavailable for an eligible query, follow the shared bounded-preview behavior and show its notice. Keep same-sort-key boundary fetches bounded. Use cursor paging for live time-series queries because ongoing writes can shift row offsets.
+
+## Keep one paging interaction
+
+- Use `DataGrid` for virtual scrolling, the bottom Load more action, wheel or touch loading, and retry. Keep numbered pagination disabled in this mode.
+- Keep the query, cursor, totals, and retry state in the caller. Append rows with stable column references so scroll position and column widths are retained. Reject stale continuations after a new run.
+- Show the loaded count and, when available, the matching total. Fetch the total without delaying the first page, using the same filters and time window as the displayed result. Keep the initial total during continuation.

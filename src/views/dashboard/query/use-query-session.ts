@@ -32,6 +32,9 @@ export interface QuerySessionState {
   /** Editor registers a handler; result panel calls this on demand (user click). */
   registerRevealInEditor: (handler: RevealResultInEditor) => void
   revealResultInEditor: (result: ResultType) => boolean
+  /** Result panel registers a handler; editor gutter/status clicks select its tab. */
+  registerSelectResult: (handler: (key: number | string) => boolean) => void
+  selectResult: (key: number | string) => boolean
 }
 
 // Symbol.for so the key survives HMR module re-evaluation (plain Symbol() breaks inject).
@@ -55,6 +58,7 @@ export function provideQuerySession(): QuerySessionState {
   const activeResultKey = ref<number | string | null>(null)
   const logFocus = ref<'result' | 'cursor'>('cursor')
   let revealInEditorHandler: RevealResultInEditor | null = null
+  let selectResultHandler: ((key: number | string) => boolean) | null = null
 
   // SSE explain streams need to be cancelled when their result tab is closed.
   const explainAbortControllers = new Map<number | string, AbortController>()
@@ -120,6 +124,17 @@ export function provideQuerySession(): QuerySessionState {
 
   const revealResultInEditor = (result: ResultType) => revealInEditorHandler?.(result) ?? false
 
+  const registerSelectResult = (handler: (key: number | string) => boolean) => {
+    selectResultHandler = handler
+    onScopeDispose(() => {
+      if (selectResultHandler === handler) {
+        selectResultHandler = null
+      }
+    })
+  }
+
+  const selectResult = (key: number | string) => selectResultHandler?.(key) ?? false
+
   const removeExplainResult = (payload: { key: number | string }) => {
     abortExplainStream(payload.key)
     explainResults.value = explainResults.value.filter((item) => item.key !== payload.key)
@@ -174,6 +189,8 @@ export function provideQuerySession(): QuerySessionState {
     releaseExplainAbort,
     registerRevealInEditor,
     revealResultInEditor,
+    registerSelectResult,
+    selectResult,
   }
 
   activeQuerySession = session

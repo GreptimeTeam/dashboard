@@ -22,7 +22,9 @@ export function getTimeColumnClassNames(
   }
   if (isPrimaryTs) {
     classes.push(tsCellDetail ? 'ts-cell-detail-link' : 'timestamp-cell--toggle')
-  } else if (!tsCellDetail) {
+  } else {
+    // Secondary time columns only toggle their format; tsCellDetail applies
+    // to the primary timestamp column's row-detail action.
     classes.push('timestamp-cell--toggle')
   }
   return classes.join(' ')

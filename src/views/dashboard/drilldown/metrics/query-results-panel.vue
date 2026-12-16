@@ -9,6 +9,7 @@
         :loading="loading"
         :show-context-menu="false"
         :show-header="true"
+        :enable-cell-copy="true"
       />
     </div>
   </div>

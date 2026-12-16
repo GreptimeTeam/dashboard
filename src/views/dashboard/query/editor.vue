@@ -473,6 +473,55 @@ a-modal(
 
   session.registerRevealInEditor(revealResultInEditor)
 
+  const findStatementLogRef = (mark: StatementStatusMark) => {
+    for (let index = session.queryLogs.value.length - 1; index >= 0; index -= 1) {
+      const statement = session.queryLogs.value[index].statements?.find(
+        (item) =>
+          item.statementIndex === mark.statementIndex &&
+          item.sourceRange?.start === mark.range.start &&
+          item.sourceRange?.end === mark.range.end
+      )
+      if (statement) return statement
+    }
+    return undefined
+  }
+
+  /** Clicking a gutter status focuses its statement and opens its result or error context. */
+  const handleStatementStatusClick = (event: MouseEvent, view: EditorView) => {
+    const target = event.target
+    if (!(target instanceof Element)) return false
+    const marker = target.closest<HTMLElement>('.cm-stmt-gutter-mark')
+    if (!marker || !view.dom.contains(marker)) return false
+
+    const statementIndex = Number(marker.dataset.statementIndex)
+    const start = Number(marker.dataset.rangeStart)
+    const end = Number(marker.dataset.rangeEnd)
+    if (!Number.isFinite(statementIndex) || !Number.isFinite(start) || !Number.isFinite(end)) return false
+
+    event.preventDefault()
+    event.stopPropagation()
+    const mark: StatementStatusMark = {
+      statementIndex,
+      range: { start, end },
+      status: marker.dataset.status === 'error' ? 'error' : 'success',
+    }
+    const from = Math.max(0, Math.min(start, view.state.doc.length))
+    view.focus()
+    view.dispatch({
+      selection: { anchor: from },
+      effects: EditorView.scrollIntoView(from, { y: 'center' }),
+    })
+
+    const statement = findStatementLogRef(mark)
+    if (statement?.resultKey != null && session.selectResult(statement.resultKey)) {
+      nextTick(() => syncStatementDecorations())
+      return true
+    }
+    session.logFocus.value = 'cursor'
+    nextTick(() => syncStatementDecorations())
+    return true
+  }
+
   const codeUpdate = (type: string) => {
     const view = type === 'sql' ? sqlView.value : promqlView.value
     if (view && type === queryType.value) {
@@ -484,8 +533,17 @@ a-modal(
     }
   }
 
+  const boundGutterClickViews = new WeakSet<EditorView>()
   const handleReadySql = (payload: any) => {
-    sqlView.value = payload.view
+    const view = payload.view as EditorView
+    sqlView.value = view
+    if (!boundGutterClickViews.has(view)) {
+      boundGutterClickViews.add(view)
+      // domEventHandlers only listens on contentDOM; gutter clicks bubble to view.dom.
+      view.dom.addEventListener('click', (event) => {
+        handleStatementStatusClick(event, view)
+      })
+    }
     codeUpdate('sql')
   }
   const handleReadyPromql = (payload: any) => {
@@ -872,5 +930,13 @@ a-modal(
       font-family: var(--font-mono);
       min-height: 400px;
     }
+  }
+
+  // Global .gpt-light-editor .cm-activeLine uses a stronger selector than the
+  // statement baseTheme rule. Keep the active line inside a statement on the
+  // same background as the rest of that statement range.
+  .query-editor-surface .cm-activeLine.cm-stmt-current-line,
+  .query-editor-surface .ͼ1 .cm-activeLine.cm-stmt-current-line {
+    background-color: rgba(139, 123, 168, 0.12) !important;
   }
 </style>

@@ -64,6 +64,7 @@ a-layout.new-layout.new-layout--workspace
               :loading="queryLoading"
               :show-context-menu="false"
               :show-header="false"
+              :enable-cell-copy="true"
             )
               template(#column-series="{ record }")
                 .series-cell
