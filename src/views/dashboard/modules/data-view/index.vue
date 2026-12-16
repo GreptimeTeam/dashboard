@@ -69,8 +69,7 @@ a-tabs.panel-tabs(
                 @click="revealInEditor(result)"
               )
                 template(#icon)
-                  svg.icon-12
-                    use(href="#code")
+                  icon-location(:size="12")
             a-tooltip(mini position="tr" :content="$t('dashboard.rerunQuery')")
               a-button(
                 v-if="result.type === 'sql'"
@@ -133,6 +132,7 @@ a-tabs.panel-tabs(
 
 <script lang="ts" name="DataView" setup>
   import { Message } from '@arco-design/web-vue'
+  import { IconLocation } from '@arco-design/web-vue/es/icon'
   import { useI18n } from 'vue-i18n'
   import { storeToRefs } from 'pinia'
   import fileDownload from 'js-file-download'
