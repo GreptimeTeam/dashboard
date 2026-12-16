@@ -9,7 +9,6 @@ import {
   invalidateDatabaseTableSchemas,
   invalidateTableSchema,
   loadTableSchema,
-  TABLE_SCHEMA_TTL_MS,
 } from './table-schema'
 
 vi.mock('@/api/editor', () => ({
@@ -135,14 +134,14 @@ describe('table schema service', () => {
     expect(getCachedTableSchema(other)).toBeDefined()
   })
 
-  it('expires cached schemas after the TTL', async () => {
+  it('reuses the cache until it is explicitly invalidated', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
     runSQL.mockResolvedValue(response())
     await loadTableSchema(identity)
-    vi.advanceTimersByTime(TABLE_SCHEMA_TTL_MS + 1)
-    expect(getCachedTableSchema(identity)).toBeUndefined()
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000)
+    expect(getCachedTableSchema(identity)).toBeDefined()
     await loadTableSchema(identity)
-    expect(runSQL).toHaveBeenCalledTimes(2)
+    expect(runSQL).toHaveBeenCalledTimes(1)
   })
 })

@@ -3,8 +3,6 @@ import type { TableIdentity, TableSchema } from '@/types/table-schema'
 import { createTableSchema, parseDescColumns } from '@/utils/table-schema'
 import { quoteTableIdentity } from '@/utils/sql'
 
-export const TABLE_SCHEMA_TTL_MS = 30_000
-
 export class StaleTableSchemaError extends Error {
   constructor() {
     super('The table schema request was superseded')
@@ -14,7 +12,6 @@ export class StaleTableSchemaError extends Error {
 
 type CacheEntry = {
   schema: TableSchema
-  expiresAt: number
   version: string
 }
 
@@ -42,13 +39,13 @@ function bumpKeyVersion(key: string) {
   pending.delete(key)
 }
 
-/** Cached schema for synchronous previews; expired entries are ignored. */
+/** Cached schema for synchronous previews. Updates require invalidate/refresh. */
 export function getCachedTableSchema(identity: TableIdentity): TableSchema | undefined {
   const key = keyOf(identity)
   const entry = cache.get(key)
   if (!entry) return undefined
-  if (entry.version !== versionOf(key) || entry.expiresAt <= Date.now()) {
-    if (entry.version === versionOf(key)) cache.delete(key)
+  if (entry.version !== versionOf(key)) {
+    cache.delete(key)
     return undefined
   }
   return entry.schema
@@ -70,7 +67,7 @@ export function loadTableSchema(identity: TableIdentity, options: LoadOptions = 
   const version = versionOf(key)
   if (!options.forceRefresh) {
     const cached = cache.get(key)
-    if (cached && cached.version === version && cached.expiresAt > Date.now()) {
+    if (cached && cached.version === version) {
       return Promise.resolve(cached.schema)
     }
     const active = pending.get(key)
@@ -85,7 +82,7 @@ export function loadTableSchema(identity: TableIdentity, options: LoadOptions = 
       if (!columns.length) throw new Error('The table schema is empty')
       const schema = createTableSchema(identity, columns)
       if (versionOf(key) !== version) throw new StaleTableSchemaError()
-      cache.set(key, { schema, expiresAt: Date.now() + TABLE_SCHEMA_TTL_MS, version })
+      cache.set(key, { schema, version })
       return schema
     } finally {
       const active = pending.get(key)
