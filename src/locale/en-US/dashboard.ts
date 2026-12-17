@@ -116,6 +116,8 @@ export default {
   'dashboard.executionStripEmpty': 'Run a query to see execution status here',
   'dashboard.expandLog': 'Log',
   'dashboard.collapseLog': 'Hide log',
+  'dashboard.showSql': 'Show SQL',
+  'dashboard.hideSql': 'Hide SQL',
   'dashboard.copySql': 'Copy SQL',
   'dashboard.copyFailed': 'Failed to copy',
   'dashboard.timeAssistance': 'Time Input Assistance',

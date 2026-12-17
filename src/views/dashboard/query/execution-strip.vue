@@ -12,7 +12,7 @@
         .execution-strip__sql-group(v-if="sqlDisplay")
           span.execution-strip__sql {{ sqlDisplay }}
           a-tooltip(mini :content="$t('dashboard.copySql')")
-            a-button.gpt-btn-toolbar.execution-strip__copy(type="text" size="small" @click="copySql")
+            a-button.gpt-btn-toolbar.execution-strip__copy(type="text" size="small" @click="copySql(sqlFull)")
               template(#icon)
                 icon-copy
       span.execution-strip__empty(v-else) {{ $t('dashboard.executionStripEmpty') }}
@@ -24,7 +24,12 @@
         @click="expanded = !expanded"
       ) {{ expanded ? $t('dashboard.collapseLog') : $t('dashboard.expandLog') }}
   .execution-strip__history(v-if="expanded && logs.length")
-    LogsNew(:logs="logs" :simple="false" :allow-code-popover="false")
+    LogsNew(
+      :logs="logs"
+      :simple="false"
+      :allow-code-popover="false"
+      @copy-sql="copySql"
+    )
 </template>
 
 <script lang="ts" setup>
@@ -131,8 +136,7 @@
     return `in ${log.networkTime} ms`
   })
 
-  const copySql = async () => {
-    const sql = sqlFull.value
+  const copySql = async (sql: string) => {
     if (!sql) return
     try {
       await navigator.clipboard.writeText(sql)

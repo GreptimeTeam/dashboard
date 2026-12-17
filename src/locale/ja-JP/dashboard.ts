@@ -118,6 +118,8 @@ export default {
   'dashboard.executionStripEmpty': 'クエリを実行すると実行ステータスがここに表示されます',
   'dashboard.expandLog': 'ログ',
   'dashboard.collapseLog': 'ログを隠す',
+  'dashboard.showSql': 'SQL を表示',
+  'dashboard.hideSql': 'SQL を隠す',
   'dashboard.copySql': 'SQL をコピー',
   'dashboard.copyFailed': 'コピーに失敗しました',
   'dashboard.timeAssistance': '時間入力アシスト',

@@ -113,6 +113,8 @@ export default {
   'dashboard.executionStripEmpty': '运行查询后，执行状态将显示在这里',
   'dashboard.expandLog': '日志',
   'dashboard.collapseLog': '收起日志',
+  'dashboard.showSql': '查看 SQL',
+  'dashboard.hideSql': '收起 SQL',
   'dashboard.copySql': '复制 SQL',
   'dashboard.copyFailed': '复制失败',
   'dashboard.timeAssistance': '时间输入助手',
