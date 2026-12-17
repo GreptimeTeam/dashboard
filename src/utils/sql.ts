@@ -2,6 +2,7 @@ import { format as sqlFormat } from 'sql-formatter'
 import { formatPromqlQuery, type PromqlFormatResponse } from '@/api/formatter'
 import { Message } from '@arco-design/web-vue'
 import i18n from '@/locale'
+import type { TableIdentity } from '@/types/table-schema'
 import compactFormattedSql from './sql-format-compact'
 import { maskSqlLiterals } from './sql-top-level'
 
@@ -234,6 +235,20 @@ export function replaceTimePlaceholders(sql: string, timeRanges: any[]): string 
 /** Quote a single SQL identifier (column or bare table/schema name). Not for `schema.table`. */
 export function quoteIdent(id: string): string {
   return `"${String(id).replace(/"/g, '""')}"`
+}
+
+/**
+ * Quote a table from raw catalog names. Unlike `getTableRefForSql`, a dot in
+ * `table` stays part of the table identifier instead of becoming a qualifier.
+ */
+export function quoteTableIdentity(identity: TableIdentity): string {
+  const table = quoteIdent(identity.table)
+  return identity.database ? `${quoteIdent(identity.database)}.${table}` : table
+}
+
+/** Quote a SQL string literal. Identifiers use `quoteIdent`; expressions stay raw. */
+export function sqlStringLiteral(value: string): string {
+  return `'${String(value).replace(/'/g, "''")}'`
 }
 
 function unquoteIdent(segment: string): string {

@@ -10,6 +10,9 @@ import {
   type RunCodeAbortKey,
   type RunCodeProvenance,
 } from '@/services/code-run'
+import type { GeneratedQuery, QuerySelection } from '@/utils/table-query-recipes'
+import { clearTableSchemaCache } from '@/services/table-schema'
+import { planSqlAppend } from '@/utils/sql-insertion'
 import { stringType } from './types'
 
 import useSiderTabs from './sider-tabs'
@@ -79,20 +82,31 @@ const preserveRefreshMapping = <T extends RefreshResponse>(res: T, result: Resul
 }
 
 export default function useQueryCode() {
-  const inputFromNewLineToQueryCode = (code: string, cursorBack: number) => {
+  /** Append SQL at the end; changes and selection share one undoable transaction. */
+  const appendSqlQuery = (code: string, selection?: QuerySelection) => {
     queryType.value = 'sql'
-    const { state } = sqlView.value
+    const view = sqlView.value
+    const { state } = view
     const docLen = state.doc.length
     // Prefer CM6 Text.sliceString — `doc.text` / `doc.children` shapes vary by tree size.
-    const needsLeadingNewline = docLen > 0 && state.doc.sliceString(docLen - 1, docLen) !== '\n'
-    const insert = `${needsLeadingNewline ? '\n' : ''}${code}`
-    const cursorPosition = docLen + insert.length - cursorBack
-    sqlView.value.focus()
-    sqlView.value.dispatch({
-      changes: { from: docLen, insert },
-      selection: EditorSelection.create([EditorSelection.cursor(cursorPosition)]),
+    const endsWithNewline = docLen > 0 && state.doc.sliceString(docLen - 1, docLen) === '\n'
+    const plan = planSqlAppend(docLen, endsWithNewline, code, selection)
+    const range = EditorSelection.range(plan.selection.from, plan.selection.to)
+    view.focus()
+    view.dispatch({
+      changes: { from: docLen, insert: plan.insert },
+      selection: EditorSelection.create([range]),
       scrollIntoView: true,
     })
+  }
+
+  const inputFromNewLineToQueryCode = (code: string, cursorBack: number) => {
+    const cursor = Math.max(0, code.length - cursorBack)
+    appendSqlQuery(code, { from: cursor, to: cursor })
+  }
+
+  const inputGeneratedQuery = (query: GeneratedQuery) => {
+    appendSqlQuery(query.sql, query.selection)
   }
 
   // Parse SQL command to extract operation details
@@ -138,6 +152,7 @@ export default function useQueryCode() {
       const command = parseSqlCommand(sql)
 
       if (command) {
+        clearTableSchemaCache()
         const { refreshTables, loadMoreColumns } = useSiderTabs()
         const { originTablesTree } = storeToRefs(useDataBaseStore())
         const { refreshDatabaseList } = useAppStore()
@@ -213,6 +228,7 @@ export default function useQueryCode() {
   return {
     runQuery,
     inputFromNewLineToQueryCode,
+    inputGeneratedQuery,
     replaceCode,
     refreshResult,
     sqlView,

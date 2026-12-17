@@ -24,3 +24,12 @@ export const dateTypes = [
 ]
 
 export const timestampTypes = ['TimestampSecond', 'TimestampMillisecond', 'TimestampMicrosecond', 'TimestampNanosecond']
+
+/** Semantic column roles, including the legacy names returned by old catalogs. */
+export const SEMANTIC_TYPE_MAP: { [key: string]: string } = {
+  'FIELD': 'FIELD',
+  'TAG': 'TAG',
+  'PRIMARY KEY': 'TAG',
+  'TIMESTAMP': 'TIMESTAMP',
+  'TIME INDEX': 'TIMESTAMP',
+}

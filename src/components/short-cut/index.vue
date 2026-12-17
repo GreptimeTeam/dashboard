@@ -1,12 +1,12 @@
 <template lang="pug">
-a-tooltip(position="right" :content="getCodeInfo().code")
+a-tooltip(position="right" :content="generated?.sql || ''")
   a-button.short-cut-btn(
     type="text"
     size="small"
     :class="{ 'arco-btn-only-icon': label === '' }"
     :loading="isLoading"
     @click="clickShortCut"
-    @mouseenter="hoverQuickSelect(node)"
+    @mouseenter="hoverQuickSelect"
   ) {{ label }}
     template(v-if="icon" #icon)
       svg.icon-14.icon-color
@@ -14,9 +14,12 @@ a-tooltip(position="right" :content="getCodeInfo().code")
 </template>
 
 <script lang="ts" setup name="ShortCut">
-  import useSiderTabs from '@/hooks/sider-tabs'
+  import { onScopeDispose } from 'vue'
   import type { TableTreeParent, TreeChild } from '@/store/modules/database/types'
-  import { getTableRefForSql, quoteIdent } from '@/utils/sql'
+  import type { TableIdentity, TableSchema } from '@/types/table-schema'
+  import { getCachedTableSchema, loadTableSchema } from '@/services/table-schema'
+  import type { GeneratedQuery } from '@/utils/table-query-recipes'
+  import { generateTableQueryRecipe } from '@/utils/table-query-recipes'
 
   const props = defineProps<{
     label: string
@@ -27,111 +30,63 @@ a-tooltip(position="right" :content="getCodeInfo().code")
     icon?: boolean
   }>()
 
-  const { inputFromNewLineToQueryCode } = useQueryCode()
-  const { loadMoreColumns } = useSiderTabs()
-
+  const { inputGeneratedQuery } = useQueryCode()
   const isLoading = ref(false)
+  const schema = ref<TableSchema>()
+  const generated = ref<GeneratedQuery | null>(null)
+  let disposed = false
+  onScopeDispose(() => {
+    disposed = true
+  })
 
-  const formatter = (code: string) => {
-    // No format for now.
-    return code
+  const identity = (): TableIdentity => ({ database: props.database, table: props.parent.title })
+  const identityKey = () => JSON.stringify([props.database, props.parent.title])
+
+  const refreshGenerated = () => {
+    generated.value = schema.value
+      ? generateTableQueryRecipe(
+          props.type,
+          schema.value,
+          props.type.startsWith('table.') ? undefined : props.node.title
+        )
+      : null
   }
 
-  const hoverQuickSelect = async (nodeData: TableTreeParent) => {
-    if (nodeData.isLeaf) {
-      return
-    }
-    if (nodeData.columns.length) {
-      return
-    }
-    isLoading.value = true
-    await loadMoreColumns(nodeData, false, props.database)
-    isLoading.value = false
+  const syncFromCache = () => {
+    schema.value = getCachedTableSchema(identity())
+    refreshGenerated()
   }
 
-  const getCodeAndCursorPos = (type: string, node: TreeChild, parent: TableTreeParent) => {
-    const timeIndexName = parent.timeIndexName && parent.timeIndexName !== '%TIMESTAMP%' ? parent.timeIndexName : ''
-    // With a time index: no hard LIMIT in the editor — Table Query scrollPaging injects page size.
-    // Without: keep LIMIT 100 so unbounded SELECT * cannot pull the whole table.
-    // Keep the generated query readable: equal-timestamp ties are handled by the
-    // paging boundary logic instead of listing every TAG column in ORDER BY.
-    const orderBySuffix = timeIndexName ? ` ORDER BY ${quoteIdent(timeIndexName)} DESC` : ''
-    const limitClause = timeIndexName ? '' : ' LIMIT 100'
-    const from = getTableRefForSql({ table: parent.title, database: props.database })
-    const column = quoteIdent(node.title)
-    switch (type) {
-      case 'select*100':
-        return {
-          code: formatter(`SELECT * FROM ${from}${orderBySuffix}${limitClause};`),
-          cursorPosition: 0,
-        }
-      case 'count':
-        return {
-          code: formatter(`SELECT count(*) FROM ${from} GROUP BY ${column};`),
-          cursorPosition: 0,
-        }
-      case 'where=': {
-        // Cursor sits before ORDER BY so the user can type the comparison value.
-        const tail = `${orderBySuffix};`
-        return {
-          code: formatter(`SELECT * FROM ${from} WHERE ${column} = ${tail}`),
-          cursorPosition: tail.length,
-        }
-      }
-      case 'select100':
-        return {
-          code: formatter(`SELECT ${column} FROM ${from}${orderBySuffix} LIMIT 100;`),
-          cursorPosition: 0,
-        }
-      case 'max':
-        return {
-          code: formatter(`SELECT max(${column}) FROM ${from};`),
-          cursorPosition: 0,
-        }
-      case 'min':
-        return {
-          code: formatter(`SELECT min(${column}) FROM ${from};`),
-          cursorPosition: 0,
-        }
-      case 'where<': {
-        const tail = `${orderBySuffix}${limitClause};`
-        return {
-          code: formatter(`SELECT * FROM ${from} WHERE ${quoteIdent(timeIndexName || node.title)} < ${tail}`),
-          cursorPosition: tail.length,
-        }
-      }
-      default:
-        return {
-          code: '',
-          cursorPosition: 0,
-        }
-    }
+  const loadSchema = async () => {
+    const wanted = identityKey()
+    const next = await loadTableSchema(identity())
+    if (disposed || identityKey() !== wanted) return false
+    schema.value = next
+    refreshGenerated()
+    return true
   }
 
-  /**
-   * Build the SQL at click time and make sure the table's time index is known.
-   * Tree nodes are stored in a shallowRef (no per-node reactivity), so a
-   * computed that captured `timeIndexName` before columns were loaded would
-   * stay stale and produce `ORDER BY ""`.
-   */
-  // Build lazily: tree nodes live in a shallowRef, so a computed would cache
-  // `timeIndexName` captured before columns were loaded.
-  const getCodeInfo = () => getCodeAndCursorPos(props.type, props.node, props.parent)
+  watch(() => [props.type, props.node.title, props.parent.title, props.database], syncFromCache)
+  syncFromCache()
+
+  // Tree nodes live in a shallowRef, so schema state is resolved through the
+  // shared service instead of reading the node's lazily-mutated fields.
+  const hoverQuickSelect = () => {
+    loadSchema().catch(() => undefined)
+  }
 
   const clickShortCut = async () => {
-    if (!props.parent) return
-    if (!props.parent.timeIndexName && !props.parent.columns?.length) {
-      isLoading.value = true
-      try {
-        await loadMoreColumns(props.parent, true, props.database)
-      } catch {
-        // fall back to no ORDER BY
-      } finally {
-        isLoading.value = false
-      }
+    if (isLoading.value) return
+    isLoading.value = true
+    try {
+      if (!(await loadSchema()) || !generated.value) return
+      inputGeneratedQuery(generated.value)
+    } catch {
+      // The schema service surfaces request failures; never insert a query
+      // generated from stale or partial metadata.
+    } finally {
+      isLoading.value = false
     }
-    const info = getCodeInfo()
-    inputFromNewLineToQueryCode(info.code, info.cursorPosition)
   }
 </script>
 

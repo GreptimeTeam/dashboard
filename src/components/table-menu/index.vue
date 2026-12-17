@@ -1,5 +1,5 @@
 <template lang="pug">
-a-dropdown.tables(trigger="click" position="right")
+a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopupVisibleChange")
   a-button.menu-button(type="text" @click="(event) => clickMenu(event, nodeData)")
     template(#icon)
       svg.icon-14.rotate-90
@@ -25,34 +25,34 @@ a-dropdown.tables(trigger="click" position="right")
           svg.icon-14.icon-color
             use(href="#details")
         | {{ $t('dashboard.details') }}
-    a-doption(v-if="!isColumn" click.stop)
-      a-space(v-for="item of SHORTCUT_MAP['TABLE']") 
+    template(v-if="!isColumn")
+      a-doption
+        a-dropdown.quick-select.tree-quick-select(trigger="hover" position="right")
+          a-space(:size="6")
+            svg.icon-14.icon-color
+              use(href="#query")
+            | {{ $t('dashboard.quickSelect') }}
+          template(#content)
+            a-doption(v-for="recipe of tableRecipes" :key="recipe.id")
+              ShortCut(
+                :type="recipe.id"
+                :node="nodeData"
+                :parent="tableNode"
+                :label="$t(recipe.labelKey)"
+                :database="database"
+              )
+    template(v-else)
+      a-doption(v-for="recipe of columnRecipes" :key="recipe.id" click.stop)
         ShortCut(
-          icon
-          :type="item.value"
+          :type="recipe.id"
           :node="nodeData"
-          :parent="nodeData.iconType ? expandedTablesTree[nodeData.parentKey] : nodeData"
-          :label="$t('tableMenu.queryTable')"
+          :parent="tableNode"
+          :label="$t(recipe.labelKey)"
           :database="database"
         )
-    a-doption(v-else)
-      a-dropdown.quick-select.tree-quick-select(trigger="hover" position="right")
-        a-space(:size="6")
-          svg.icon-14.icon-color
-            use(href="#query")
-          | {{ $t('dashboard.quickSelect') }}
-        template(#content)
-          a-doption(v-for="item of SHORTCUT_MAP[nodeData.iconType]")
-            ShortCut(
-              :type="item.value"
-              :node="nodeData"
-              :parent="nodeData.iconType ? expandedTablesTree[nodeData.parentKey] : nodeData"
-              :label="item.label"
-              :database="database"
-            )
     a-tooltip(position="right" :content="$t('common.copyToClipboard')")
       a-doption(@click="copy(nodeData.title)")
-        template(#icon)
+        template(v-if="!isColumn" #icon)
           svg.icon-14.icon-color(v-if="copied === false")
             use(href="#copy-new")
           svg.icon-14(v-else)
@@ -61,12 +61,12 @@ a-dropdown.tables(trigger="click" position="right")
 </template>
 
 <script lang="ts" setup name="TableMenu">
-  import type { TableTreeParent } from '@/store/modules/database/types'
-  import type { OptionsType } from '@/types/global'
+  import type { TableTreeChild, TableTreeParent } from '@/store/modules/database/types'
+  import type { TableIdentity, TableSchema } from '@/types/table-schema'
+  import type { QueryRecipe } from '@/utils/table-query-recipes'
+  import { getColumnQueryRecipes, getTableQueryRecipes } from '@/utils/table-query-recipes'
+  import { getCachedTableSchema, loadTableSchema } from '@/services/table-schema'
   import { useClipboard } from '@vueuse/core'
-  import { useI18n } from 'vue-i18n'
-
-  const { t } = useI18n()
 
   const props = defineProps<{
     nodeData: TableTreeParent
@@ -84,31 +84,46 @@ a-dropdown.tables(trigger="click" position="right")
     emits('expandChildren', event, nodeData, childrenType)
   }
 
-  const SHORTCUT_MAP = computed<{ [key: string]: OptionsType[] }>(() => ({
-    TABLE: [{ value: 'select*100', label: t('tableMenu.queryTable') }],
-    FIELD: [
-      { value: 'select100', label: t('tableMenu.queryColumn') },
-      {
-        value: 'max',
-        label: t('tableMenu.queryMax'),
-      },
-      {
-        value: 'min',
-        label: t('tableMenu.queryMin'),
-      },
-    ],
-    TAG: [
-      { value: 'count', label: t('tableMenu.countBy') },
-      { value: 'where=', label: t('tableMenu.filterBy') },
-    ],
-    TIMESTAMP: [
-      { value: 'select*100', label: t('tableMenu.queryTable') },
-      {
-        value: 'where<',
-        label: t('tableMenu.filterBy'),
-      },
-    ],
+  const tableNode = computed<TableTreeParent>(() => {
+    if (!props.isColumn) return props.nodeData
+    const { parentKey } = props.nodeData as unknown as TableTreeChild
+    return props.expandedTablesTree?.find((node) => node.key === parentKey) ?? props.nodeData
+  })
+
+  const tableIdentity = computed<TableIdentity>(() => ({
+    database: props.database,
+    table: tableNode.value.title,
   }))
+  const identityKey = computed(() => JSON.stringify([props.database, tableNode.value.title]))
+
+  const schema = shallowRef<TableSchema>()
+  const syncCachedSchema = () => {
+    schema.value = getCachedTableSchema(tableIdentity.value)
+  }
+
+  const ensureSchema = async () => {
+    const wanted = identityKey.value
+    const next = await loadTableSchema(tableIdentity.value)
+    if (wanted === identityKey.value) schema.value = next
+  }
+
+  const onPopupVisibleChange = (visible: boolean) => {
+    if (!visible) return
+    syncCachedSchema()
+    ensureSchema().catch(() => undefined)
+  }
+
+  const fallbackTableRecipe: QueryRecipe = { id: 'table.browse', labelKey: 'tableMenu.queryTable' }
+  const fallbackColumnRecipe: QueryRecipe = { id: 'column.query', labelKey: 'tableMenu.queryColumn' }
+
+  const tableRecipes = computed<QueryRecipe[]>(() =>
+    schema.value ? getTableQueryRecipes(schema.value) : [fallbackTableRecipe]
+  )
+  const columnRecipes = computed<QueryRecipe[]>(() => {
+    if (!schema.value) return [fallbackColumnRecipe]
+    const recipes = getColumnQueryRecipes(schema.value, props.nodeData.title)
+    return recipes.length ? recipes : [fallbackColumnRecipe]
+  })
 
   const clickMenu = (event: MouseEvent, nodeData: TableTreeParent) => {
     if (props.expandedKeys.includes(nodeData.key)) {

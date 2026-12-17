@@ -159,6 +159,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   import type { TableTreeParent, TreeData } from '@/store/modules/database/types'
   import type { OptionsType } from '@/types/global'
   import { useDateTimeFormat } from '@/hooks'
+  import { invalidateDatabaseTableSchemas } from '@/services/table-schema'
 
   const { t } = useI18n()
   const { formatDateTime } = useDateTimeFormat()
@@ -279,6 +280,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   }
 
   const refreshTablesTree = async () => {
+    if (activeDatabase.value) invalidateDatabaseTableSchemas(activeDatabase.value)
     if (activeDatabase.value && props.databaseList.includes(activeDatabase.value)) {
       if (isTableSearchActive.value) await runSearch()
       else await refreshTables(activeDatabase.value, 0)
