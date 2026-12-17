@@ -75,7 +75,10 @@
         @close="closeLogsForTraceDrawer"
       )
 
-    .drilldown-body.new-layout.new-layout--workspace.drilldown-body--traces(v-else-if="signal === 'traces'")
+    .drilldown-body.new-layout.new-layout--workspace.drilldown-body--traces(
+      v-else-if="signal === 'traces'"
+      ref="tracesBody"
+    )
       keep-alive
         TracesHome(v-if="!tracesHomeHidden")
       .drilldown-detail-shell(v-if="tracesHomeHidden")
@@ -101,7 +104,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue'
+  import { computed, nextTick, ref, watch } from 'vue'
   import { useI18n } from 'vue-i18n'
   import { useRoute, useRouter } from 'vue-router'
   import { useDrilldownContextProvider } from '@/observability/context'
@@ -165,6 +168,23 @@
   const logsFromTraceVisible = computed(() => Boolean(ctx.ui.logsTraceId.value))
   const tracesGanttVisible = computed(() => Boolean(ctx.ui.focusTraceId.value))
   const tracesHomeHidden = computed(() => tracesGanttVisible.value || logsFromTraceVisible.value)
+
+  // KeepAlive preserves the selected cell, but detaching TracesHome drops browser focus.
+  const tracesBody = ref<HTMLElement | null>(null)
+  let traceOpener: HTMLElement | null = null
+  watch(tracesHomeHidden, async (hidden) => {
+    if (hidden) {
+      const active = document.activeElement
+      traceOpener = active instanceof HTMLElement && tracesBody.value?.contains(active) ? active : null
+      return
+    }
+    const opener = traceOpener
+    traceOpener = null
+    if (!opener) return
+    await nextTick()
+    if (tracesBody.value?.contains(opener)) opener.focus({ preventScroll: true })
+  })
+
   // Service Map renders no detail drawer, so a stale trace id in the URL must not hide its tabs.
   const traceDetailOpen = computed(() => tracesHomeHidden.value && !serviceMapActive.value)
   const focusTraceIdLabel = computed(() => ctx.ui.focusTraceId.value || '')

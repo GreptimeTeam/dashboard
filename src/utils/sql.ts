@@ -238,12 +238,25 @@ export function quoteIdent(id: string): string {
 }
 
 /**
+ * The dashboard stores a database as `<catalog>-<schema>` (e.g. `greptime-public`).
+ * A hyphen means two SQL identifiers, not one quoted identifier; keep the
+ * catalog/schema split aligned with the app store's tableCatalog/tableSchema.
+ */
+function quoteDatabaseReference(database: string): string {
+  const separator = database.lastIndexOf('-')
+  if (separator > 0 && separator < database.length - 1) {
+    return `${quoteIdent(database.slice(0, separator))}.${quoteIdent(database.slice(separator + 1))}`
+  }
+  return quoteIdent(database)
+}
+
+/**
  * Quote a table from raw catalog names. Unlike `getTableRefForSql`, a dot in
  * `table` stays part of the table identifier instead of becoming a qualifier.
  */
 export function quoteTableIdentity(identity: TableIdentity): string {
   const table = quoteIdent(identity.table)
-  return identity.database ? `${quoteIdent(identity.database)}.${table}` : table
+  return identity.database ? `${quoteDatabaseReference(identity.database)}.${table}` : table
 }
 
 /** Quote a SQL string literal. Identifiers use `quoteIdent`; expressions stay raw. */
@@ -291,6 +304,10 @@ export function schemaFromTableRef(tableRef: string): string | undefined {
   const segments = trimmed.split('.')
   if (segments.length < 2) return undefined
   const first = unquoteIdent(segments[0] || '')
+  if (segments.length >= 3) {
+    const schema = unquoteIdent(segments[1] || '')
+    return first && schema ? `${first}-${schema}` : first || undefined
+  }
   return first || undefined
 }
 
@@ -298,7 +315,8 @@ export function schemaFromTableRef(tableRef: string): string | undefined {
  * Canonical table reference for SQL FROM / JOIN.
  *
  * Rules (do not reinvent elsewhere — no `"${db}"."${table}"` or quoteIdent(qualified)):
- * - Bare table + database → `"db"."table"` (builder / normalized code-mode state)
+ * - Bare table + database → `"db"."table"`, or `"catalog"."schema"."table"` for
+ *   the dashboard's `<catalog>-<schema>` database names
  * - Already quoted or `schema.table` → normalize without re-prefixing database
  *   (legacy code-mode state that still holds a full SQL ref)
  */
@@ -319,7 +337,7 @@ export function getTableRefForSql(state: { table: string; database?: string }): 
   }
 
   if (database) {
-    return `${quoteIdent(database)}.${quoteIdent(trimmed)}`
+    return `${quoteDatabaseReference(database)}.${quoteIdent(trimmed)}`
   }
 
   return quoteIdent(trimmed)

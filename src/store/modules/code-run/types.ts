@@ -33,19 +33,17 @@ export interface StatementSourceRange {
   end: number
 }
 
-export type ResultScrollPaging =
-  | { mode: 'client'; visibleRows: number; hasMore: boolean }
-  | {
-      mode: 'time'
-      plan: TimePagingPlan
-      indexes: number[]
-      hasMore: boolean
-      splitBoundary: boolean
-      /** Undefined while counting, null if the total could not be read. */
-      totalRows?: bigint | null
-      loadingMore?: boolean
-      failed?: boolean
-    }
+export interface ResultScrollPaging {
+  mode: 'time'
+  plan: TimePagingPlan
+  indexes: number[]
+  hasMore: boolean
+  splitBoundary: boolean
+  /** Undefined while counting, null if the total could not be read. */
+  totalRows?: bigint | null
+  loadingMore?: boolean
+  failed?: boolean
+}
 
 export interface ResultType {
   records: RecordsType

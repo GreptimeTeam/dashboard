@@ -69,6 +69,12 @@ describe('table schema service', () => {
     })
   })
 
+  it('splits catalog-schema database names into three-part references', async () => {
+    runSQL.mockResolvedValue(response())
+    await loadTableSchema({ database: 'greptime-public', table: 'cpu.usage' })
+    expect(runSQL).toHaveBeenCalledWith('DESC "greptime"."public"."cpu.usage"', 'greptime-public')
+  })
+
   it('deduplicates concurrent loads and reuses the cache', async () => {
     const request = deferred<any>()
     runSQL.mockReturnValue(request.promise)

@@ -1,3 +1,4 @@
+import { reactive, ref } from 'vue'
 import axios from 'axios'
 import Message from '@arco-design/web-vue/es/message'
 import i18n from '@/locale'
@@ -300,15 +301,16 @@ export const runCode = async (
   const timezone = options?.timezone ?? (appStore ? getEffectiveTimezone(appStore.userTimezone) : undefined)
   if (timezone) requestConfig.headers = { 'x-greptime-timezone': timezone }
 
+  let executedSql: string | undefined
   try {
     const firstPage = scrollPaging ? await prepareScrollQuery(codeInfo, database ?? '', abortController.signal) : null
     if (abortController.signal.aborted) return { cancelled: true }
-    const execCode = firstPage?.execSql ?? codeInfo
+    executedSql = firstPage?.execSql
     const createdResults: ResultType[] = []
     let oneResult = {} as ResultType
     const res: HttpResponse = scrollPaging
-      ? await editorAPI.runSQL(execCode, database, requestConfig)
-      : await API_MAP[type](execCode, params, requestConfig)
+      ? await editorAPI.runSQL(executedSql ?? codeInfo, database, requestConfig)
+      : await API_MAP[type](codeInfo, params, requestConfig)
     if (firstPage?.statements.length === 1 && res.output.length === 1 && res.output[0].records) {
       await attachColumnRoles(
         res.output[0].records.schema.column_schemas,
@@ -395,6 +397,7 @@ export const runCode = async (
       resultKeys,
       statements: statementRefs,
     })
+    log.executedSql = executedSql
     return { log, results: createdResults, lastResult: oneResult }
   } catch (error: any) {
     if (abortController.signal.aborted || isRequestCancelled(error)) {
@@ -402,8 +405,9 @@ export const runCode = async (
     }
     const log: Log = {
       type,
-      codeInfo,
       ...error,
+      codeInfo,
+      executedSql,
       // Keep after spread so failed runs always carry gutter status ranges.
       statements: buildErrorStatementRefs(codeInfo, type, provenance),
     }

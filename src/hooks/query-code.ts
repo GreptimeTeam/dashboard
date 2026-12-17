@@ -2,7 +2,7 @@ import { ResultType, PromForm } from '@/store/modules/code-run/types'
 import type { Log } from '@/types/log'
 import { TableTreeParent } from '@/store/modules/database/types'
 import { EditorSelection } from '@codemirror/state'
-import { sqlFormatter } from '@/utils/sql'
+import { parseSqlStatements, sqlFormatter } from '@/utils/sql'
 import {
   runCode,
   refreshResult as refreshCodeRunResult,
@@ -12,6 +12,7 @@ import {
 } from '@/services/code-run'
 import type { GeneratedQuery, QuerySelection } from '@/utils/table-query-recipes'
 import { clearTableSchemaCache } from '@/services/table-schema'
+import containsSchemaChange from '@/utils/sql-ddl'
 import { planSqlAppend } from '@/utils/sql-insertion'
 import { stringType } from './types'
 
@@ -111,12 +112,14 @@ export default function useQueryCode() {
 
   // Parse SQL command to extract operation details
   const parseSqlCommand = (sql: string) => {
+    const ddlStatement = parseSqlStatements(sql).find(({ text }) => containsSchemaChange(text))
+    if (!ddlStatement) return null
     const regex =
       /\bSHOW\s+CREATE\s+TABLE\b|(?:CREATE|DROP|ALTER)\s+(DATABASE|TABLE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?[`"]?([\w.-]+)[`"]?/gi
 
     // Reset regex state to ensure proper matching
     regex.lastIndex = 0
-    const match = regex.exec(sql)
+    const match = regex.exec(ddlStatement.text)
 
     // Return immediately after finding the first match
     if (match && match[1]) {
@@ -144,6 +147,9 @@ export default function useQueryCode() {
     const res = await runCode(code, type, withoutSave, params, 'result', abortKey, provenance, {
       scrollPaging: type === 'sql',
     })
+    // A batch can alter a table and then fail on a later statement. Clear the
+    // cache from the submitted statements, independently of the overall result.
+    if (type === 'sql' && containsSchemaChange(code)) clearTableSchemaCache()
     if ((res as { cancelled?: boolean })?.cancelled) {
       return res
     }
@@ -152,7 +158,6 @@ export default function useQueryCode() {
       const command = parseSqlCommand(sql)
 
       if (command) {
-        clearTableSchemaCache()
         const { refreshTables, loadMoreColumns } = useSiderTabs()
         const { originTablesTree } = storeToRefs(useDataBaseStore())
         const { refreshDatabaseList } = useAppStore()
@@ -171,12 +176,7 @@ export default function useQueryCode() {
           case 'ALTER_TABLE': {
             const tableNodeData = originTablesTree.value.find((item: TableTreeParent) => item.title === command.name)
             if (tableNodeData) {
-              await loadMoreColumns(tableNodeData, true)
-              // Update new children; the page may have changed while waiting.
-              const currentNode = originTablesTree.value[tableNodeData.key]
-              if (currentNode && currentNode.title === tableNodeData.title) {
-                currentNode.children = currentNode[currentNode.childrenType]
-              }
+              await loadMoreColumns(tableNodeData)
             }
             break
           }

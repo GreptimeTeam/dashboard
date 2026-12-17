@@ -1215,9 +1215,12 @@
     :deep(.col--drag-cell .vxe-header--column.is--drag-active),
     :deep(.col--drag-cell .vxe-header--column.is--drag-active:active),
     :deep(.col--drag-cell .vxe-header--column.is--drag-active .vxe-cell),
-    :deep(.col--drag-cell .vxe-header--column.is--drag-active .vxe-cell *),
     :deep(.col--drag-cell .vxe-header--column.is--drag-disabled) {
       color: var(--vxe-ui-table-header-font-color);
+      cursor: pointer !important;
+    }
+
+    :deep(.col--drag-cell .vxe-header--column.is--drag-active .vxe-cell *) {
       cursor: pointer !important;
     }
 
@@ -1367,7 +1370,7 @@
 
     :deep(.dg-tag-icon) {
       flex-shrink: 0;
-      color: var(--gpt-text-secondary);
+      color: var(--gpt-semantic-tag);
     }
 
     :deep(.vxe-header--column .dg-header-title) {

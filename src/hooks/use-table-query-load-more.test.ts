@@ -100,16 +100,12 @@ describe('Table Query matching total', () => {
 })
 
 describe('Table Query load more', () => {
-  it('reveals client rows from the original result without making another query', async () => {
-    const result = makeResult(
-      Array.from({ length: 1002 }, (_, index) => [index, 'row']),
-      'ASC'
-    )
-    result.paging = { mode: 'client', visibleRows: 1000, hasMore: true }
+  it('ignores scroll events for results without a server cursor', async () => {
+    const result = makeResult([[1, 'row']], 'ASC')
+    result.paging = undefined
     await loadMore(result)
     expect(runSQL).not.toHaveBeenCalled()
-    expect(result.paging.hasMore).toBe(false)
-    expect(result.records.rows).toHaveLength(1002)
+    expect(result.records.rows).toEqual([[1, 'row']])
   })
   it('uses the last ASC row and continues in the database and timezone of the run', async () => {
     const result = makeResult(

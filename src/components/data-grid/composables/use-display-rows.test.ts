@@ -32,21 +32,20 @@ it('reuses unchanged rows, including when a partial boundary is replaced on the 
   expect(displayData.value.map((row) => row.__rowIndex)).toEqual([0, 1, 2, 3])
   expect(formatTsDisplay).toHaveBeenCalledTimes(5)
 })
-it('converts only newly revealed rows and caches unchanged tabs', () => {
+it('maps all rows immediately and reuses them when another page arrives', () => {
   const convert = vi.fn((row: unknown[]) => ({ ts: row[0] }))
   const map = createResultRowsMapper(convert)
-  const paging = { mode: 'client' as const, visibleRows: 1, hasMore: true }
   const result: ResultType = {
     type: 'sql',
     key: 0,
     dimensionsAndXName: { dimensions: [], xAxis: '' },
-    paging,
     records: { schema: { column_schemas: [] }, rows: [[1], [2]] as unknown as RecordsType['rows'] },
   }
   const first = map(result)
   expect(map(result)).toBe(first)
-  paging.visibleRows = 2
+  expect(first).toEqual([{ ts: 1 }, { ts: 2 }])
+  result.records.rows = [...result.records.rows, [3]] as RecordsType['rows']
   const more = map(result)
   expect(more[0]).toBe(first[0])
-  expect(convert).toHaveBeenCalledTimes(2)
+  expect(convert).toHaveBeenCalledTimes(3)
 })

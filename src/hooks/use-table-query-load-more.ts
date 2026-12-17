@@ -1,7 +1,6 @@
 import editorAPI from '@/api/editor'
 import type { ResultType } from '@/store/modules/code-run/types'
 import { buildScrollPagingLoadMoreSql, MAX_BOUNDARY_ROWS, sameCursor } from '@/utils/table-query-paging'
-import { DEFAULT_SCROLL_PAGE_SIZE } from '@/utils/time-keyset'
 
 const pageRequests = new WeakMap<ResultType, AbortController>()
 const countRequests = new WeakMap<ResultType, AbortController>()
@@ -46,14 +45,7 @@ export async function fetchTableQueryTotal(result: ResultType): Promise<void> {
 
 export default async function loadMoreTableQueryResult(result: ResultType): Promise<void> {
   const { paging, records } = result
-  if (!paging?.hasMore) return
-
-  if (paging.mode === 'client') {
-    paging.visibleRows += DEFAULT_SCROLL_PAGE_SIZE
-    paging.hasMore = paging.visibleRows < records.rows.length
-    return
-  }
-  if (paging.loadingMore) return
+  if (!paging?.hasMore || paging.loadingMore) return
 
   const cursor = records.rows[records.rows.length - 1]
   const { plan, indexes } = paging

@@ -21,8 +21,11 @@
         type="text"
         size="small"
         :disabled="!logs.length"
+        :aria-expanded="expanded && !!logs.length"
         @click="expanded = !expanded"
-      ) {{ expanded ? $t('dashboard.collapseLog') : $t('dashboard.expandLog') }}
+      )
+        | {{ $t('dashboard.expandLog') }}
+        icon-down.execution-strip__chevron(aria-hidden="true")
   .execution-strip__history(v-if="expanded && logs.length")
     LogsNew(
       :logs="logs"
@@ -125,7 +128,12 @@
     return log.message || ''
   })
 
-  const sqlFull = computed(() => activeStmt.value?.queryText || displayLog.value?.codeInfo || '')
+  const sqlFull = computed(() => {
+    const log = displayLog.value
+    if (!log) return ''
+    if (log.statements?.length === 1 && log.executedSql) return log.executedSql
+    return activeStmt.value?.queryText || log.codeInfo || ''
+  })
 
   /** Full SQL on one line; CSS ellipsis only if the strip runs out of width. */
   const sqlDisplay = computed(() => sqlFull.value.replace(/\s+/g, ' ').trim())
@@ -182,6 +190,14 @@
     align-items: center;
     gap: 0;
     height: 20px;
+
+    .execution-strip__chevron {
+      margin-left: 4px;
+    }
+
+    [aria-expanded='true'] .execution-strip__chevron {
+      transform: rotate(180deg);
+    }
 
     :deep(.arco-btn) {
       height: 20px;

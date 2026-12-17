@@ -1,4 +1,5 @@
 import { ref, reactive, computed, watch, shallowRef, shallowReactive, onScopeDispose } from 'vue'
+import { DEFAULT_SCROLL_PAGE_SIZE } from '@/utils/time-keyset'
 import { replaceTimePlaceholders } from '@/utils/sql'
 import { freezeUnixTimeRange } from '@/utils/log-keyset-window'
 import { getEffectiveTimezone } from '@/utils/timezone'
@@ -132,17 +133,19 @@ const useQueryExecution = (builder, textEditor, timeRange, scrollPaging = false)
     try {
       const { default: editorAPI } = await import('@/api/editor')
       // Only the builder owns its trailing LIMIT. Text SQL always keeps its own bound.
-      let pageSize: number | undefined
+      let pageSize = DEFAULT_SCROLL_PAGE_SIZE
       if (scrollPaging && queryState.editorType === 'builder') {
         const match = / LIMIT (\d+)$/i.exec(currentSql)
         const size = Number(match?.[1])
         const base = currentSql.slice(0, match?.index)
-        if (match && size >= 1 && size <= 1000 && parseTimePagingSelect(base)) {
+        if (match && size >= 1 && size <= DEFAULT_SCROLL_PAGE_SIZE && parseTimePagingSelect(base)) {
           currentSql = base
           pageSize = size
         }
       }
-      const query = scrollPaging ? await prepareScrollQuery(currentSql, database, signal, pageSize) : undefined
+      const query = scrollPaging
+        ? await prepareScrollQuery(currentSql, database, signal, { pageSize, previewLimit: pageSize })
+        : undefined
       if (signal.aborted) return []
       const response = await editorAPI.runSQL(query?.execSql ?? currentSql, database, {
         signal,

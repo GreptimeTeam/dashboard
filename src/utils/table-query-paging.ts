@@ -1,7 +1,8 @@
 import { cursorLiteral, DEFAULT_SCROLL_PAGE_SIZE, type KeysetOrderDir } from './time-keyset'
 import { maskSqlLiterals, topLevelSql } from './sql-top-level'
 
-export const MAX_PREVIEW_ROWS = 10_000
+// Separate from the preview limit. If a page splits rows with identical cursor
+// values, fetch the tied group with one extra row to detect an incomplete group.
 export const MAX_BOUNDARY_ROWS = 10_000
 
 const IDENT = '(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|[A-Za-z_][\\w$]*)'
@@ -69,9 +70,27 @@ export function directTableSource(statement: string) {
   return { table, parts }
 }
 
+/**
+ * Find the insertion point for an automatic LIMIT on the outer SELECT.
+ * An inner LIMIT only bounds its subquery. An outer LIMIT (including 0 or ALL)
+ * or FETCH leaves the statement untouched. OFFSET alone does not cap row count.
+ * Masking preserves source offsets across comments, literals and subqueries.
+ */
+export function selectLimitOffset(statement: string): number | null {
+  const flat = topLevelSql(statement)
+  if (!/^\s*(?:SELECT|WITH)\b/i.test(flat)) return null
+  // WITH can introduce a write. Ignore the CTE bodies and check the outer operation.
+  const operation = /\b(?:SELECT|INSERT|UPDATE|DELETE|MERGE|REPLACE|VALUES)\b/i.exec(flat)
+  if (operation?.[0].toUpperCase() !== 'SELECT' || /\b(?:INTO|LIMIT|FETCH)\b/i.test(flat)) return null
+
+  // LIMIT precedes OFFSET and locking clauses. A semicolon inside a trailing
+  // line comment is masked, so a new line can safely terminate that comment.
+  const tail = /\b(?:OFFSET|FOR\s+(?:NO\s+KEY\s+UPDATE|KEY\s+SHARE|UPDATE|SHARE))\b|;/i.exec(flat)
+  return tail?.index ?? statement.length
+}
+
 export function isUnboundedSelect(sql: string): boolean {
-  const flat = topLevelSql(sql).trimStart()
-  return /^(?:SELECT|WITH)\b/i.test(flat) && !/\b(?:LIMIT|FETCH)\b/i.test(flat)
+  return selectLimitOffset(sql) !== null
 }
 
 /** Recognize only simple projections and direct column ordering before rewriting SQL. */
