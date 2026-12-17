@@ -49,12 +49,19 @@ describe('table query recipes', () => {
     expect(pagingOf(browse.sql)).toHaveLength(1)
   })
 
-  it('bounds table queries without a time index', () => {
+  it('qualifies catalog-schema database names consistently', () => {
+    const composite = { ...schema, database: 'greptime-public' }
+    expect(generate('table.browse', composite).sql).toBe(
+      'SELECT * FROM "greptime"."public"."cpu.metrics" ORDER BY "ts" DESC;'
+    )
+  })
+
+  it('defers limits to the executor for tables without a time index', () => {
     const noTime: TableSchema = { ...schema, timeIndex: undefined }
     expect(getTableQueryRecipes(noTime).map(({ id }) => id)).toEqual(['table.browse', 'table.count'])
     const browse = generate('table.browse', noTime)
-    expect(browse.sql).toBe('SELECT * FROM "public"."cpu.metrics" LIMIT 100;')
-    expect(browse.paging).toBe('bounded')
+    expect(browse.sql).toBe('SELECT * FROM "public"."cpu.metrics";')
+    expect(browse.paging).toBe('preview')
     expect(generate('table.count', noTime).paging).toBe('scalar')
   })
 
@@ -66,16 +73,20 @@ describe('table query recipes', () => {
     expect(pagingOf(recent.sql)).toHaveLength(1)
 
     const count = generate('table.count15m')
-    expect(count.sql).toBe('SELECT COUNT(*) FROM "public"."cpu.metrics" WHERE "ts" >= NOW() - INTERVAL \'15 minutes\';')
+    expect(count.sql).toBe(
+      'SELECT COUNT(*) FROM "public"."cpu.metrics" WHERE "ts" >= NOW() - INTERVAL \'15 minutes\' AND "ts" <= NOW();'
+    )
     expect(count.paging).toBe('scalar')
   })
 
   it('generates timestamp presets and selects the editable interval', () => {
-    const range = generate('timestamp.range', schema, 'ts')
+    const now = Date.parse('2026-12-17T10:00:00Z')
+    const range = generateTableQueryRecipe('timestamp.range', schema, 'ts', now)
+    if (!range) throw new Error('Missing custom time range')
     expect(range.sql).toBe(
-      'SELECT * FROM "public"."cpu.metrics" WHERE "ts" >= NOW() - INTERVAL \'1 hour\' AND "ts" <= NOW() ORDER BY "ts" DESC;'
+      `SELECT * FROM "public"."cpu.metrics" WHERE "ts" >= '2026-12-17T09:00:00.000Z' AND "ts" <= '2026-12-17T10:00:00.000Z' ORDER BY "ts" DESC;`
     )
-    expect(selected(range)).toBe('1 hour')
+    expect(selected(range)).toBe('2026-12-17T09:00:00.000Z')
     expect(range.paging).toBe('time')
     expect(pagingOf(range.sql)).toHaveLength(1)
 
@@ -97,7 +108,7 @@ describe('table query recipes', () => {
   it('projects and orders grouped TAG counts with a default window', () => {
     const result = generate('tag.group15m', schema, 'host')
     expect(result.sql).toBe(
-      'SELECT "host", COUNT(*) AS "count" FROM "public"."cpu.metrics" WHERE "ts" >= NOW() - INTERVAL \'15 minutes\' GROUP BY "host" ORDER BY "count" DESC LIMIT 100;'
+      'SELECT "host", COUNT(*) AS "count" FROM "public"."cpu.metrics" WHERE "ts" >= NOW() - INTERVAL \'15 minutes\' AND "ts" <= NOW() GROUP BY "host" ORDER BY "count" DESC LIMIT 100;'
     )
     expect(result.paging).toBe('bounded')
     expect(result.sql).toContain('"host", COUNT(*) AS "count"')
@@ -117,8 +128,8 @@ describe('table query recipes', () => {
     expect(group.paging).toBe('bounded')
 
     const filter = generate('tag.filter', noTime, 'host')
-    expect(filter.sql).toBe('SELECT * FROM "public"."cpu.metrics" WHERE "host" = \'\' LIMIT 100;')
-    expect(filter.paging).toBe('bounded')
+    expect(filter.sql).toBe('SELECT * FROM "public"."cpu.metrics" WHERE "host" = \'\';')
+    expect(filter.paging).toBe('preview')
   })
 
   it('offers numeric, string and boolean column recipes by type', () => {
@@ -152,8 +163,10 @@ describe('table query recipes', () => {
     expect(numeric.paging).toBe('time')
 
     const like = generate('string.like', schema, 'msg')
-    expect(like.sql).toContain("LIKE '%'")
-    expect(selected(like)).toBe('%')
+    expect(like.sql).toContain("LIKE '%%'")
+    const { from, to } = selectionOf(like)
+    expect(from).toBe(to)
+    expect(`${like.sql.slice(0, from)}error${like.sql.slice(to)}`).toContain("LIKE '%error%'")
 
     const truthy = generate('boolean.true', schema, 'ok')
     expect(truthy.sql).toContain('= TRUE')
@@ -192,10 +205,67 @@ describe('table query recipes', () => {
     expect(globalAvg.sql).toBe('SELECT AVG("cpu") FROM "public"."cpu.metrics";')
   })
 
-  it('bounds a selected column query even when it omits the time column', () => {
+  it('explicitly selects the time index once for server-side paging', () => {
     const result = generate('column.query', schema, 'cpu')
-    expect(result.sql).toBe('SELECT "cpu" FROM "public"."cpu.metrics" ORDER BY "ts" DESC LIMIT 100;')
-    expect(result.paging).toBe('bounded')
+    expect(result.sql).toBe('SELECT "cpu", "ts" FROM "public"."cpu.metrics" ORDER BY "ts" DESC;')
+    expect(result.paging).toBe('time')
+    expect(pagingOf(result.sql)).toHaveLength(1)
+    const time = generate('column.query', schema, 'ts')
+    expect(time.sql).toBe('SELECT "ts" FROM "public"."cpu.metrics" ORDER BY "ts" DESC;')
+    expect(pagingOf(time.sql)).toHaveLength(1)
+    const noTime = generate('column.query', { ...schema, timeIndex: undefined }, 'cpu')
+    expect(noTime.sql).toBe('SELECT "cpu" FROM "public"."cpu.metrics";')
+  })
+
+  it('bounds every relative time window at the current time', () => {
+    const table = getTableQueryRecipes(schema).map(({ id }) => generate(id))
+    const columns = schema.columns.flatMap(({ name }) =>
+      getColumnQueryRecipes(schema, name).map(({ id }) => generate(id, schema, name))
+    )
+    ;[...table, ...columns].forEach(({ sql }) => {
+      if (sql.includes('INTERVAL')) expect(sql).toContain('AND "ts" <= NOW()')
+    })
+    expect(parseTimePagingSelect(generate('table.recent15m').sql)?.clockRanges).toHaveLength(2)
+  })
+
+  it.each(['UInt32', 'Boolean', 'String'])('uses typed equality on a %s TAG', (dataType) => {
+    const value = { ...schema, columns: [{ ...schema.columns[1], dataType }] }
+    const result = generate('tag.filter', value, 'host')
+    const expected = { UInt32: '0', Boolean: 'TRUE', String: '' }[dataType]
+    expect(selected(result)).toBe(expected)
+    expect(result.sql).toContain(`"host" = ${expected || "''"} ORDER BY`)
+  })
+
+  it.each(['Json', 'Binary', 'Vector(3)', 'Interval', 'List<Int64>', 'Unknown'])(
+    'only projects %s columns',
+    (dataType) => {
+      const value = { ...schema, columns: [{ ...schema.columns[3], dataType }] }
+      expect(getColumnQueryRecipes(value, 'msg').map(({ id }) => id)).toEqual(['column.query'])
+      expect(generateTableQueryRecipe('string.like', value, 'msg')).toBeNull()
+    }
+  )
+
+  it('uses distinct output names for a TAG named count', () => {
+    const value = { ...schema, columns: [{ ...schema.columns[1], name: 'count' }] }
+    const result = generate('tag.group15m', value, 'count')
+    expect(result.sql).toContain('"count", COUNT(*) AS "row_count"')
+    expect(result.sql).toContain('ORDER BY "row_count" DESC LIMIT 100')
+  })
+
+  it.each([undefined, 'ts'])('allows paging on non-index timestamp filters with time index %s', (timeIndex) => {
+    const value = {
+      ...schema,
+      timeIndex,
+      columns: [...schema.columns, { name: 'created', dataType: 'TimestampSecond', nullable: true }],
+    }
+    const ids = getColumnQueryRecipes(value, 'created').map(({ id }) => id)
+    expect(ids).toEqual(['timestamp.recent15m', 'timestamp.recent1h', 'timestamp.range', 'column.query'])
+    ids.slice(0, -1).forEach((id) => {
+      const result = generate(id, value, 'created')
+      expect(result.sql).toContain('WHERE "created" >=')
+      expect(result.sql).toContain('ORDER BY "created" DESC;')
+      expect(result.paging).toBe('time')
+    })
   })
 
   it('returns no query for an unknown recipe', () => {

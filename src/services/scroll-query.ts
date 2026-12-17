@@ -3,11 +3,10 @@ import { parseSqlStatements } from '@/utils/sql'
 import type { RecordsType, ResultType } from '@/store/modules/code-run/types'
 import {
   cursorIndexes,
-  MAX_PREVIEW_ROWS,
   type TimePagingPlan,
   type PagingSchemaColumn,
-  isUnboundedSelect,
   parseTimePagingSelect,
+  selectLimitOffset,
   sameCursor,
   shapeScrollPagingSql,
 } from '@/utils/table-query-paging'
@@ -19,7 +18,7 @@ type ScrollQuery = {
   statements: ReturnType<typeof parseSqlStatements>
   schema?: PagingSchemaColumn[]
   plan?: TimePagingPlan
-  capped: Set<number>
+  previewLimits: Map<number, number>
 }
 
 async function prepareTimePage(
@@ -48,27 +47,43 @@ async function prepareTimePage(
   }
 }
 
+/**
+ * Table Query applies automatic limits only to execSql (the request shown in Log).
+ * Keep the original statements for the editor, history and reruns.
+ *
+ * - An explicit outer LIMIT or FETCH wins, even when it exceeds the preview limit.
+ * - A single SELECT with a validated time cursor fetches 1,000 rows per page by
+ *   default. Scrolling requests the next page using the last visible cursor.
+ * - Other eligible SELECTs get a one-shot preview of up to 10,000 rows each,
+ *   including Run All statements and queries whose schema lookup failed.
+ *   Logs and Traces pass their own preview limit.
+ *
+ * Both paths request one extra row. It signals another page or a truncated
+ * preview, so an exact match at the limit never triggers a false positive.
+ */
 export async function prepareScrollQuery(
   sql: string,
   database: string,
   signal: AbortSignal,
-  pageSize = DEFAULT_SCROLL_PAGE_SIZE
+  { pageSize = DEFAULT_SCROLL_PAGE_SIZE, previewLimit = 10_000 }: { pageSize?: number; previewLimit?: number } = {}
 ): Promise<ScrollQuery> {
   const statements = parseSqlStatements(sql)
-  const query: ScrollQuery = { execSql: sql, statements, capped: new Set() }
-  const selects = statements.map((statement) => parseTimePagingSelect(statement.text))
+  const query: ScrollQuery = { execSql: sql, statements, previewLimits: new Map() }
   // Batches may create tables or switch databases. Never probe them in advance.
-  if (selects.length === 1 && selects[0]) {
-    const page = await prepareTimePage(query, selects[0], database, signal, pageSize)
+  const select = statements.length === 1 && parseTimePagingSelect(statements[0].text)
+  if (select) {
+    const page = await prepareTimePage(query, select, database, signal, pageSize)
     if (page) return { ...query, ...page }
   }
   // Work backwards to preserve source offsets, separators and comments.
   for (let index = statements.length - 1; index >= 0; index -= 1) {
     const statement = statements[index]
-    if (selects[index]) {
-      const at = statement.end + (statement.text.endsWith(';') ? 0 : 1)
-      query.execSql = `${query.execSql.slice(0, at)}\nLIMIT ${MAX_PREVIEW_ROWS + 1}${query.execSql.slice(at)}`
-      query.capped.add(index)
+    const offset = selectLimitOffset(statement.text)
+    if (offset !== null) {
+      const at = statement.start + offset
+      const space = offset < statement.text.length && statement.text[offset] !== ';' ? ' ' : ''
+      query.execSql = `${query.execSql.slice(0, at)}\nLIMIT ${previewLimit + 1}${space}${query.execSql.slice(at)}`
+      query.previewLimits.set(index, previewLimit)
     }
   }
   return query
@@ -102,16 +117,9 @@ export function readFirstPage(
       },
     }
   }
-  if (!isUnboundedSelect(query.statements[index]?.text ?? '')) return { records }
-  const truncated = query.capped.has(index) && rows.length > MAX_PREVIEW_ROWS
-  const clientRecords = truncated ? { ...records, rows: rows.slice(0, MAX_PREVIEW_ROWS) } : records
-  return {
-    records: clientRecords,
-    limitNotice: truncated ? 'preview' : undefined,
-    paging: {
-      mode: 'client',
-      visibleRows: DEFAULT_SCROLL_PAGE_SIZE,
-      hasMore: clientRecords.rows.length > DEFAULT_SCROLL_PAGE_SIZE,
-    },
-  }
+  // Give the virtual table the whole preview without a load-more cursor.
+  // Only trim the lookahead row for statements we limited ourselves.
+  const limit = query.previewLimits.get(index)
+  if (limit === undefined || rows.length <= limit) return { records }
+  return { records: { ...records, rows: rows.slice(0, limit) }, limitNotice: 'preview' }
 }

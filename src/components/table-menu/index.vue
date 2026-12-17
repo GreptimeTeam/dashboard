@@ -1,63 +1,28 @@
 <template lang="pug">
 a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopupVisibleChange")
-  a-button.menu-button(type="text" @click="(event) => clickMenu(event, nodeData)")
+  a-button.menu-button(type="text" @click.stop="rememberAnchor")
     template(#icon)
       svg.icon-14.rotate-90
         use(href="#extra")
   template(#content)
-    a-doption(
-      v-if="!isColumn"
-      click.stop
-      :class="nodeData.childrenType === 'columns' && expandedKeys?.includes(nodeData.key) ? 'selected' : ''"
-      @click="(event) => expandChildren(event, nodeData, 'columns')"
-    )
-      template(#icon)
-        svg.icon-14.icon-color
-          use(href="#columns")
-      | {{ $t('dashboard.columns') }}
-    a-tooltip(position="right" :content="$t('dashboard.hints.details')")
-      a-doption(
-        v-if="!isColumn"
-        :class="nodeData.childrenType === 'details' && expandedKeys?.includes(nodeData.key) ? 'selected' : ''"
-        @click="(event) => expandChildren(event, nodeData, 'details')"
-      )
+    template(v-if="!isColumn")
+      a-doption(@click="showDetails")
         template(#icon)
           svg.icon-14.icon-color
             use(href="#details")
         | {{ $t('dashboard.details') }}
-    template(v-if="!isColumn")
+      a-divider(:margin="4")
+    template(v-for="recipe of (isColumn ? columnRecipes : tableRecipes)" :key="recipe.id")
+      a-divider(v-if="recipe.dividerBefore" :margin="4")
       a-doption
-        a-dropdown.quick-select.tree-quick-select(trigger="hover" position="right")
-          a-space(:size="6")
-            svg.icon-14.icon-color
-              use(href="#query")
-            | {{ $t('dashboard.quickSelect') }}
-          template(#content)
-            a-doption(v-for="recipe of tableRecipes" :key="recipe.id")
-              ShortCut(
-                :type="recipe.id"
-                :node="nodeData"
-                :parent="tableNode"
-                :label="$t(recipe.labelKey)"
-                :database="database"
-              )
-    template(v-else)
-      a-doption(v-for="recipe of columnRecipes" :key="recipe.id" click.stop)
         ShortCut(
           :type="recipe.id"
           :node="nodeData"
           :parent="tableNode"
           :label="$t(recipe.labelKey)"
           :database="database"
+          :opened-at="openedAt"
         )
-    a-tooltip(position="right" :content="$t('common.copyToClipboard')")
-      a-doption(@click="copy(nodeData.title)")
-        template(v-if="!isColumn" #icon)
-          svg.icon-14.icon-color(v-if="copied === false")
-            use(href="#copy-new")
-          svg.icon-14(v-else)
-            icon-check.success-color
-        | {{ $t('common.copyName') }}
 </template>
 
 <script lang="ts" setup name="TableMenu">
@@ -66,22 +31,20 @@ a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopu
   import type { QueryRecipe } from '@/utils/table-query-recipes'
   import { getColumnQueryRecipes, getTableQueryRecipes } from '@/utils/table-query-recipes'
   import { getCachedTableSchema, loadTableSchema } from '@/services/table-schema'
-  import { useClipboard } from '@vueuse/core'
 
   const props = defineProps<{
     nodeData: TableTreeParent
-    expandedKeys?: number[]
     expandedTablesTree?: TableTreeParent[]
     database: string
     isColumn?: boolean
   }>()
-  const emits = defineEmits(['expandChildren'])
-  const source = ref('')
-  const { copy, copied } = useClipboard({ source })
-
-  const expandChildren = (event: MouseEvent, nodeData: TableTreeParent, childrenType: string) => {
-    event.stopPropagation()
-    emits('expandChildren', event, nodeData, childrenType)
+  const emit = defineEmits<{ (event: 'details', anchor: HTMLElement): void }>()
+  let anchor: HTMLElement | null = null
+  const rememberAnchor = (event: MouseEvent) => {
+    anchor = (event.currentTarget as HTMLElement).closest('.tree-data')
+  }
+  const showDetails = () => {
+    if (anchor?.isConnected && anchor.dataset.table === props.nodeData.title) emit('details', anchor)
   }
 
   const tableNode = computed<TableTreeParent>(() => {
@@ -107,8 +70,11 @@ a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopu
     if (wanted === identityKey.value) schema.value = next
   }
 
+  // Freeze absolute range defaults for both preview and insertion.
+  const openedAt = ref(0)
   const onPopupVisibleChange = (visible: boolean) => {
     if (!visible) return
+    openedAt.value = Date.now()
     syncCachedSchema()
     ensureSchema().catch(() => undefined)
   }
@@ -124,12 +90,6 @@ a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopu
     const recipes = getColumnQueryRecipes(schema.value, props.nodeData.title)
     return recipes.length ? recipes : [fallbackColumnRecipe]
   })
-
-  const clickMenu = (event: MouseEvent, nodeData: TableTreeParent) => {
-    if (props.expandedKeys.includes(nodeData.key)) {
-      event.stopPropagation()
-    }
-  }
 </script>
 
 <style lang="less" scoped>
@@ -175,12 +135,6 @@ a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopu
           &:hover {
             background: transparent;
           }
-        }
-      }
-      .arco-dropdown-option.selected {
-        color: var(--brand-color);
-        svg {
-          color: var(--brand-font-color);
         }
       }
     }

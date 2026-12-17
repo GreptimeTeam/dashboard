@@ -12,7 +12,7 @@
         .execution-strip__sql-group(v-if="sqlDisplay")
           span.execution-strip__sql {{ sqlDisplay }}
           a-tooltip(mini :content="$t('dashboard.copySql')")
-            a-button.gpt-btn-toolbar.execution-strip__copy(type="text" size="small" @click="copySql")
+            a-button.gpt-btn-toolbar.execution-strip__copy(type="text" size="small" @click="copySql(sqlFull)")
               template(#icon)
                 icon-copy
       span.execution-strip__empty(v-else) {{ $t('dashboard.executionStripEmpty') }}
@@ -21,10 +21,18 @@
         type="text"
         size="small"
         :disabled="!logs.length"
+        :aria-expanded="expanded && !!logs.length"
         @click="expanded = !expanded"
-      ) {{ expanded ? $t('dashboard.collapseLog') : $t('dashboard.expandLog') }}
+      )
+        | {{ $t('dashboard.expandLog') }}
+        icon-down.execution-strip__chevron(aria-hidden="true")
   .execution-strip__history(v-if="expanded && logs.length")
-    LogsNew(:logs="logs" :simple="false" :allow-code-popover="false")
+    LogsNew(
+      :logs="logs"
+      :simple="false"
+      :allow-code-popover="false"
+      @copy-sql="copySql"
+    )
 </template>
 
 <script lang="ts" setup>
@@ -120,7 +128,12 @@
     return log.message || ''
   })
 
-  const sqlFull = computed(() => activeStmt.value?.queryText || displayLog.value?.codeInfo || '')
+  const sqlFull = computed(() => {
+    const log = displayLog.value
+    if (!log) return ''
+    if (log.statements?.length === 1 && log.executedSql) return log.executedSql
+    return activeStmt.value?.queryText || log.codeInfo || ''
+  })
 
   /** Full SQL on one line; CSS ellipsis only if the strip runs out of width. */
   const sqlDisplay = computed(() => sqlFull.value.replace(/\s+/g, ' ').trim())
@@ -131,8 +144,7 @@
     return `in ${log.networkTime} ms`
   })
 
-  const copySql = async () => {
-    const sql = sqlFull.value
+  const copySql = async (sql: string) => {
     if (!sql) return
     try {
       await navigator.clipboard.writeText(sql)
@@ -178,6 +190,14 @@
     align-items: center;
     gap: 0;
     height: 20px;
+
+    .execution-strip__chevron {
+      margin-left: 4px;
+    }
+
+    [aria-expanded='true'] .execution-strip__chevron {
+      transform: rotate(180deg);
+    }
 
     :deep(.arco-btn) {
       height: 20px;

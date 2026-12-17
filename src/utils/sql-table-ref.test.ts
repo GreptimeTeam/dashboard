@@ -36,6 +36,11 @@ describe('getTableRefForSql', () => {
     )
   })
 
+  it('splits catalog-schema database names into SQL identifiers', () => {
+    expect(getTableRefForSql({ table: 'logs', database: 'greptime-public' })).toBe('"greptime"."public"."logs"')
+    expect(getTableRefForSql({ table: 'logs', database: 'my-catalog-public' })).toBe('"my-catalog"."public"."logs"')
+  })
+
   it('quotes a bare table when only table is provided', () => {
     expect(getTableRefForSql({ table: 'logs' })).toBe('"logs"')
   })
@@ -49,6 +54,12 @@ describe('quoteTableIdentity', () => {
   it('keeps dots and keywords inside raw table names', () => {
     expect(quoteTableIdentity({ database: 'public', table: 'cpu.usage' })).toBe('"public"."cpu.usage"')
     expect(quoteTableIdentity({ database: 'my db', table: 'select' })).toBe('"my db"."select"')
+  })
+
+  it('expands a catalog-schema database in raw-table references', () => {
+    expect(quoteTableIdentity({ database: 'greptime-public', table: 'cpu.usage' })).toBe(
+      '"greptime"."public"."cpu.usage"'
+    )
   })
 
   it('escapes embedded double quotes per identifier', () => {
@@ -83,6 +94,10 @@ describe('bareTableName / schemaFromTableRef', () => {
     expect(schemaFromTableRef('"public"."genai_conversations"')).toBe('public')
   })
 
+  it('derives the composite database name from a three-part reference', () => {
+    expect(schemaFromTableRef('"greptime"."public"."logs"')).toBe('greptime-public')
+  })
+
   it('handles unquoted schema.table', () => {
     expect(bareTableName('public.genai_conversations')).toBe('genai_conversations')
     expect(schemaFromTableRef('public.genai_conversations')).toBe('public')
@@ -101,6 +116,12 @@ describe('parseTable family (code-mode state vs SQL FROM)', () => {
 
   it('parseTable returns bare name for queryState', () => {
     expect(parseTable(sql)).toBe('opentelemetry_traces')
+  })
+
+  it('maps a three-part FROM reference to its composite database', () => {
+    const threePartSql = 'SELECT * FROM "greptime"."public"."logs"'
+    expect(parseTableSchema(threePartSql)).toBe('greptime-public')
+    expect(parseTable(threePartSql)).toBe('logs')
   })
 
   it('parseTableSchema returns schema for queryState.database', () => {

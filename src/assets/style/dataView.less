@@ -184,7 +184,7 @@
   }
 }
 
-// Semantic column header pill — fixed height so FIELD / TAG / TIMESTAMP align
+// Semantic column header — fixed height so FIELD / TAG / TIMESTAMP align
 .gpt-semantic-th {
   display: inline-flex;
   align-items: center;
@@ -221,24 +221,8 @@
     opacity: 0.75;
   }
 
-  &.field {
-    background-color: var(--gpt-semantic-field-bg);
-    color: var(--gpt-semantic-field);
-  }
-
-  &.tag {
-    background-color: var(--gpt-semantic-tag-bg);
-    color: var(--gpt-semantic-tag);
-  }
-
-  &.timestamp {
-    background-color: var(--gpt-semantic-timestamp-bg);
-    // Text matches other header cells; only the time icon uses the accent.
-    color: inherit;
-
-    .icon-12 {
-      color: var(--gpt-semantic-timestamp);
-    }
+  &.timestamp .icon-12 {
+    color: var(--gpt-semantic-timestamp);
   }
 }
 

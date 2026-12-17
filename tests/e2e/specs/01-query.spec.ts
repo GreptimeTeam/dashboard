@@ -3,6 +3,49 @@ import { EXPECT } from '../data/dataset'
 import { queryUrl, runTableSql, sqlRecords, visit, waitSql } from '../helpers'
 
 test.describe('table query', () => {
+  test('table details keep columns expanded and load statistics automatically', async ({ app }) => {
+    await visit(app, queryUrl())
+    const row = app.locator('.table-tree [data-table="opentelemetry_logs"]')
+    const column = app.locator('.table-tree .data-title.columns').filter({ hasText: 'severity_text' })
+    const panel = app.locator('.table-details-popover')
+    const openDetails = async () => {
+      await row.hover()
+      await row.locator('.menu-button').click()
+      const menu = app.locator('.arco-dropdown:visible').filter({ has: app.locator('.short-cut-btn') })
+      await expect(menu.locator('.short-cut-btn').first()).toBeVisible()
+      const first = menu.locator('.arco-dropdown-option').first()
+      await expect(first).toHaveText(/Table details|表详情|テーブルの詳細/)
+      await expect(menu.getByText(/Copy name|复制名称|名前をコピー/)).toHaveCount(0)
+      await first.click()
+    }
+
+    await row.click()
+    await expect(column).toBeVisible()
+    const statsQuery = /COUNT\(\*\), MIN\("timestamp"\), MAX\("timestamp"\).*opentelemetry_logs/i
+    const response = waitSql(app, statsQuery)
+    await openDetails()
+    await expect(panel.locator('.cm-content')).toContainText('opentelemetry_logs')
+    await expect(column).toBeVisible()
+    expect((await sqlRecords(await response)).rows[0][0]).toBe(EXPECT.logs.total)
+    await expect(panel.getByText(String(EXPECT.logs.total), { exact: true })).toBeVisible()
+    const reopened = waitSql(app, statsQuery)
+    await openDetails()
+    await expect(panel).toBeVisible()
+    await reopened
+    const refresh = waitSql(app, statsQuery)
+    await panel.locator('.load-stats').click()
+    await refresh
+    await app.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    await expect(column).toBeVisible()
+    await column.hover()
+    await column.locator('..').locator('.menu-button').click()
+    const columnMenu = app.locator('.arco-dropdown:visible').filter({ has: app.locator('.short-cut-btn') })
+    await expect(columnMenu.locator('.short-cut-btn').first()).toBeVisible()
+    await expect(columnMenu.getByText(/Copy name|复制名称|名前をコピー/)).toHaveCount(0)
+    await row.click()
+  })
+
   test('aggregates by severity with exact counts', { tag: '@smoke' }, async ({ app }) => {
     const sql =
       'SELECT severity_text, count(*) AS c FROM opentelemetry_logs GROUP BY severity_text ORDER BY severity_text'
@@ -49,10 +92,10 @@ test.describe('table query', () => {
     await app.keyboard.press('ArrowLeft')
     const run = app.getByRole('button', { name: /Run Query|运行语句|クエリを実行/i }).first()
     await expect(run).toContainText('#1')
-    const request = waitSql(app, /SELECT [12];/)
+    const request = waitSql(app, /SELECT [12]\b/)
     await run.click()
     const sent = new URLSearchParams((await request).request().postData() ?? '').get('sql')
-    expect(sent).toBe('SELECT 1;')
+    expect(sent).toBe('SELECT 1\nLIMIT 10001;')
   })
 
   test('scrolls through a limited result without a numbered pager', async ({ app }) => {
@@ -194,9 +237,11 @@ test.describe('table query', () => {
     try {
       await runTableSql(app, select)
       const result = app.locator('.result-container:visible').last()
-      await expect(result.locator('.arco-alert')).toContainText('10000')
+      await expect(result.locator('.arco-alert')).toHaveCount(0)
       expect(sent).toMatch(/LIMIT 10001$/)
-      await expect(result.locator('.result-row-count')).not.toContainText('10001')
+      const counter = result.locator('.result-row-count')
+      await expect(counter).toHaveText('First 10,000 rows')
+      await expect(counter).toHaveAttribute('title', /set LIMIT/)
     } finally {
       await app.unroute(pattern)
     }

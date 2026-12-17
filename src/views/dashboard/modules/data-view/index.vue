@@ -102,7 +102,7 @@ a-tabs.panel-tabs(
             a-checkbox(v-if="getResultView(result.key) === 'table'" v-model="wrapLines" size="small")
               | {{ $t('dashboard.wrapLines') }}
 
-      a-alert(v-if="result.limitNotice" type="warning") {{ $t(result.limitNotice === 'boundary' ? 'dashboard.boundaryLimit' : 'dashboard.previewLimit', { count: result.records.rows.length }) }}
+      a-alert(v-if="result.limitNotice === 'boundary'" type="warning") {{ $t('dashboard.boundaryLimit', { count: result.records.rows.length }) }}
       .result-content
         .table-panel(v-if="getResultView(result.key) === 'table'")
           QueryResultTable(
@@ -260,25 +260,19 @@ a-tabs.panel-tabs(
   const resultRowCountLabel = (result: ResultType) => {
     const count = result.records?.rows?.length ?? 0
     const unit = t('dashboard.matchingRows')
-    if (result.limitNotice === 'preview')
-      return t('dashboard.loadedRows', {
-        count: (result.paging?.mode === 'client' && result.paging.hasMore
-          ? result.paging.visibleRows
-          : count
-        ).toLocaleString(),
-      })
+    if (result.limitNotice === 'preview') return t('dashboard.firstRows', { count: count.toLocaleString() })
     if (result.paging?.mode === 'time') {
       const total = result.paging.totalRows
       if (total === null) return t('dashboard.loadedRows', { count: count.toLocaleString() })
       return `${count.toLocaleString()} / ${total?.toLocaleString() ?? '…'} ${unit}`
     }
-    if (result.paging?.mode === 'client' && result.paging.hasMore) {
-      return `${result.paging.visibleRows.toLocaleString()}/${count.toLocaleString()} ${unit}`
-    }
     return `${count.toLocaleString()} ${unit}`
   }
 
-  const resultRowCountTitle = (result: ResultType) => resultRowCountLabel(result)
+  const resultRowCountTitle = (result: ResultType) =>
+    result.limitNotice === 'preview'
+      ? t('dashboard.previewLimit', { count: result.records.rows.length.toLocaleString() })
+      : resultRowCountLabel(result)
 
   const canRevealInEditor = (result: ResultType) =>
     result.type === 'sql' && (!!result.sourceRange || typeof result.statementIndex === 'number')

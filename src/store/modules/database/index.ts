@@ -12,7 +12,7 @@ import { PostgreSQL, sql } from '@codemirror/lang-sql'
 import { PromQLExtension } from '@prometheus-io/codemirror-promql'
 import createLazySqlCompletionExtension from '@/utils/sql-lazy-completion'
 import useAppStore from '../app'
-import { ScriptTreeData, TableDetail, TableTreeChild, TableTreeParent } from './types'
+import { ScriptTreeData, TableTreeChild, TableTreeParent } from './types'
 import buildTableNodes from './table-nodes'
 import { RecordsType, SchemaType } from '../code-run/types'
 
@@ -131,10 +131,8 @@ const useDataBaseStore = defineStore('database', () => {
 
   const addChildren = (
     key: number,
-    children: TableTreeChild[] | TableDetail[],
+    children: TableTreeChild[],
     timeIndexName: string,
-    type: string,
-    isSilent?: boolean,
     specifiedDB?: string,
     expectedTitle?: string
   ) => {
@@ -145,15 +143,9 @@ const useDataBaseStore = defineStore('database', () => {
     // Keys are page-local indexes: drop responses that arrive after the user
     // paged away, otherwise they would be applied to a different table.
     if (expectedTitle && node.title !== expectedTitle) return
-    if (!isSilent) {
-      node.children = children
-    }
+    node.children = children
     node.timeIndexName = timeIndexName
-    if (type === 'details') {
-      node.details = children as TableDetail[]
-    } else {
-      node.columns = children as TableTreeChild[]
-    }
+    node.columns = children
     // shallowRef: new array identity so a-tree and computeds re-render.
     setTree(db, nodes.slice())
   }

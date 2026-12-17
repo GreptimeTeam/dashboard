@@ -21,21 +21,11 @@ export interface TableTreeChild extends TreeChild {
   parentKey: number
 }
 
-export interface TableDetail extends TreeChild {
-  key: string
-  parentKey: number
-  tableName: string
-  info: any
-  class: string
-}
-
 export interface TableTreeParent extends TreeData {
   key: number
-  childrenType: 'columns' | 'details'
   timeIndexName: string
-  children: TableTreeChild[] | TableDetail[]
+  children: TableTreeChild[]
   columns: TableTreeChild[]
-  details: TableDetail[]
   tableType?: string
   engine?: string
   isLogicalTable?: boolean

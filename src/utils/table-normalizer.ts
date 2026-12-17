@@ -81,9 +81,9 @@ export function normalizeRecordsToTableModel(records?: RecordsType): NormalizedT
 export function createResultRowsMapper(mapRow: typeof normalizeRow) {
   const cache = new WeakMap<ResultType, { source: RecordsType['rows']; rows: Record<string, unknown>[] }>()
   return (result: ResultType) => {
-    const { records, paging } = result
+    const { records } = result
     const source = records.rows
-    const count = paging?.mode === 'client' ? Math.min(paging.visibleRows, source.length) : source.length
+    const count = source.length
     const previous = cache.get(result)
     if (previous?.source === source && previous.rows.length === count) return previous.rows
     let from = 0

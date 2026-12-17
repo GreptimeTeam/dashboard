@@ -20,7 +20,10 @@ export interface Log {
   name?: string
   type: string
   promInfo?: object
+  /** Original input for editor actions and history. */
   codeInfo: string
+  /** Initial SQL request after paging and preview limits, including Run All batches. */
+  executedSql?: string
   codeTooltip?: string
   message: string
   startTime?: string

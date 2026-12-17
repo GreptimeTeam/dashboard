@@ -8,47 +8,81 @@ a-card.log(:bordered="false")
   )
     TransitionGroup(:name="!simple ? 'list' : ''")
       a-list-item(v-for="log of logs" :key="log" :log="log")
-        .info
-          .start-time
-            | {{ log.startTime }}
-          .tag
-            .danger-color(v-if="log.error") [error]
-            .accent-color(v-else) [info]
-          a-popover(
-            v-if="log.error && allowCodePopover"
-            position="tl"
-            content-class="ingest-log-tooltip"
-            :content="log.error"
-          )
-            .log-error-text {{ log.error }}
-          .log-error-text(v-else-if="log.error") {{ log.error }}
-          .log-summary(v-if="log.message")
-            span.log-message {{ log.message }}
-            .total-time(v-if="!log.error")
-              | {{ `in ${log.networkTime} ms` }}
-          a-popover(v-if="!simple && log.codeTooltip && allowCodePopover" position="tl" content-class="code-tooltip")
-            template(#content)
-              div(v-if="log.type !== 'promql'") {{ log.codeTooltip }}
-              a-list(
-                v-else
-                size="small"
-                :split="false"
-                :bordered="false"
+        .info(:class="{ 'info--grid': !simple }")
+          .log-meta
+            span.start-time {{ log.startTime }}
+            span.danger-color(v-if="log.error") [error]
+            span.accent-color(v-else) [info]
+          template(v-if="!simple && log.type === 'sql' && log.error")
+            .log-actions
+              template(v-if="displaySql(log)")
+                a-button.sql-toggle(
+                  type="text"
+                  size="mini"
+                  :aria-expanded="expandedLogs.has(log)"
+                  @click="toggleSql(log)"
+                )
+                  | {{ $t(expandedLogs.has(log) ? 'dashboard.hideSql' : 'dashboard.showSql') }}
+                  icon-up(v-if="expandedLogs.has(log)")
+                  icon-down(v-else)
+                a-button.gpt-btn-toolbar(
+                  v-if="expandedLogs.has(log)"
+                  type="text"
+                  size="mini"
+                  :aria-label="$t('dashboard.copySql')"
+                  :title="$t('dashboard.copySql')"
+                  @click="emit('copySql', displaySql(log))"
+                )
+                  template(#icon)
+                    icon-copy
+            .log-details
+              .log-error-text {{ log.error }}
+              .code-info(v-if="expandedLogs.has(log)") {{ displaySql(log) }}
+          template(v-else)
+            .log-summary
+              a-popover(
+                v-if="log.error && allowCodePopover"
+                position="tl"
+                content-class="ingest-log-tooltip"
+                :content="log.error"
               )
-                a-list-item(v-for="(value, name) in log.promInfo")
-                  span.width-35 {{ name }}
-                  a-typography-text.ml-4(code) {{ value }}
-            .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
-            .file-info(v-else) {{ log.codeInfo }}
-          template(v-else-if="!simple && log.codeInfo")
-            .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.codeInfo }}
-            .file-info(v-else) {{ log.codeInfo }}
+                .log-error-text {{ log.error }}
+              .log-error-text(v-else-if="log.error") {{ log.error }}
+              span.log-message(v-if="log.message") {{ log.message }}
+              span.total-time(v-if="!log.error && log.networkTime != null")
+                | {{ `in ${log.networkTime} ms` }}
+            a-popover(v-if="!simple && log.codeTooltip && allowCodePopover" position="tl" content-class="code-tooltip")
+              template(#content)
+                div(v-if="log.type !== 'promql'") {{ log.executedSql ?? log.codeTooltip }}
+                a-list(
+                  v-else
+                  size="small"
+                  :split="false"
+                  :bordered="false"
+                )
+                  a-list-item(v-for="(value, name) in log.promInfo")
+                    span.width-35 {{ name }}
+                    a-typography-text.ml-4(code) {{ value }}
+              .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.executedSql ?? log.codeInfo }}
+              .file-info(v-else) {{ log.codeInfo }}
+            template(v-else-if="!simple && log.codeInfo")
+              .code-info(v-if="log.type === 'sql' || log.type === 'promql'") {{ log.executedSql ?? log.codeInfo }}
+              .file-info(v-else) {{ log.codeInfo }}
 </template>
 
 <script lang="ts" name="Log" setup>
   import type { Log } from '@/types/log'
 
-  const props = defineProps({
+  const emit = defineEmits<{ (event: 'copySql', sql: string): void }>()
+  const expandedLogs = reactive(new WeakSet<Log>())
+  const displaySql = (log: Log) => log.executedSql || log.codeInfo || ''
+
+  const toggleSql = (log: Log) => {
+    if (expandedLogs.has(log)) expandedLogs.delete(log)
+    else expandedLogs.add(log)
+  }
+
+  defineProps({
     logs: {
       type: Array as PropType<Log[]>,
     },
@@ -74,7 +108,7 @@ a-card.log(:bordered="false")
     flex: 1 1 auto;
     min-width: 0;
     font-family: var(--font-mono);
-    white-space: pre-wrap;
+    white-space: normal;
     overflow-wrap: anywhere;
   }
 
@@ -96,18 +130,29 @@ a-card.log(:bordered="false")
     text-align: left;
   }
 
-  .start-time {
-    flex: 0 0 auto;
+  .info--grid {
+    display: grid;
+    grid-template-columns: 108px 176px minmax(0, 1fr);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .log-meta,
+  .log-summary {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 6px;
+  }
+
+  .log-meta {
     font-size: var(--gpt-font-sm);
+    column-gap: 4px;
+  }
+
+  .start-time {
     white-space: nowrap;
   }
 
-  .tag {
-    flex: 0 0 auto;
-    width: 37px;
-  }
-
-  .log-error-text,
   .log-summary {
     flex: 1 1 auto;
     min-width: 0;
@@ -116,13 +161,28 @@ a-card.log(:bordered="false")
     word-break: break-word;
   }
 
-  .log-error-text {
-    color: var(--danger-color);
+  .log-actions {
+    display: flex;
+    align-items: center;
   }
 
-  .log-message {
+  .sql-toggle {
+    padding: 0;
+    gap: 4px;
+  }
+
+  .log-details {
+    min-width: 0;
+
+    .code-info {
+      margin-top: 4px;
+    }
+  }
+
+  .log-error-text {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+    color: var(--danger-color);
   }
 
   .arco-card.log {
@@ -131,6 +191,7 @@ a-card.log(:bordered="false")
   }
 
   :deep(.arco-list-item-main) {
+    min-width: 0;
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
@@ -156,14 +217,16 @@ a-card.log(:bordered="false")
     color: var(--main-font-color);
   }
 
+  :deep(.arco-list:not(.simple)) {
+    min-width: 480px;
+  }
+
   .total-time {
     display: inline-block;
-    margin-left: 3px;
     background: var(--th-bg-color);
     border-radius: var(--gpt-radius-sm);
     padding: 0 4px;
-    min-width: max-content;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .list-move,

@@ -26,11 +26,9 @@ describe('buildTableNodes', () => {
     expect(nodes[0]).toMatchObject({
       tableType: 'BASE TABLE',
       engine: 'mito',
-      childrenType: 'columns',
       isLeaf: false,
       children: [],
       columns: [],
-      details: [],
     })
   })
 

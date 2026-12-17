@@ -81,15 +81,14 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
             svg.icon(:class="getTableIconClass(node.node)")
               use(:href="getNodeIcon(node.node)")
         template(#title="nodeData")
-          .tree-data(v-if="!nodeData.isLeaf")
+          .tree-data(v-if="!nodeData.isLeaf" :data-table="nodeData.title")
             .data-title(:title="nodeData.title")
               | {{ nodeData.title }}
             TableMenu(
               :nodeData="nodeData"
               :database="activeDatabase"
-              :expandedKeys="expandedKeys"
               :expandedTablesTree="expandedTablesTree"
-              @expandChildren="expandChildren"
+              @details="showDetails(nodeData, $event)"
             )
           .tree-data(v-else-if="nodeData.dataType")
             .data-title.columns
@@ -101,54 +100,19 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
                 isColumn
                 :nodeData="nodeData"
                 :database="activeDatabase"
-                :expandedKeys="expandedKeys"
                 :expandedTablesTree="expandedTablesTree"
-                @expandChildren="expandChildren"
               )
-          .detail-row(v-else)
-            .count-and-time(v-if="nodeData.title === 'rowAndTime'")
-              a-space(:size="4")
-                span {{ $t('dashboard.rowCount') }}
-                span {{ nodeData.info.rowCount }}
-              a-space
-                a-space(:size="4")
-                  span {{ `TTL` }}
-                  span {{ nodeData.info.ttl }}
-                a-button.refresh-details.row-middle(
-                  type="text"
-                  size="small"
-                  :loading="isRefreshingDetails[nodeData.parentKey]"
-                  @click="loadMore(expandedTablesTree[nodeData.parentKey])"
-                )
-                  template(#icon)
-                    svg.icon-11.icon-color
-                      use(href="#refresh")
-              a-space(:size="4")
-                span.time {{ $t('dashboard.minTime') }}
-                a-tooltip(v-if="nodeData.info.min !== '-'" :content="`${nodeData.info.min}`")
-                  span {{ dateFormatter(nodeData.info.timestampType, nodeData.info.min) }}
-                span(v-else) {{ nodeData.info.min }}
-              a-space(:size="4")
-                span.time {{ $t('dashboard.maxTime') }}
-                a-tooltip(v-if="nodeData.info.max !== '-'" :content="`${nodeData.info.max}`")
-                  span {{ dateFormatter(nodeData.info.timestampType, nodeData.info.max) }}
-                span(v-else) {{ nodeData.info.max }}
-            a-space(v-else)
-              a-space(align="start" :class="{ 'create-table': nodeData.info.sql !== '-' }" :size="4")
-                .left
-                  | {{ $t('dashboard.createTable') }}
-                  TextCopyable.title-copy.code(
-                    :data="nodeData.info.sql"
-                    :showData="false"
-                    :copyTooltip="$t('dashboard.copyToClipboard')"
-                  )
-                span.empty-sql(v-if="nodeData.info.sql === '-'") {{ nodeData.info.sql }}
-                .right(v-else)
-                  a-typography-text.code-space {{ nodeData.info.sql }}
         template(#switcher-icon="nodeData")
           svg.icon-11.icon-color(v-if="!nodeData.isLeaf") 
             use(href="#down")
     EmptyStatus.empty(v-if="!tablesTreeForDatabase[activeDatabase]?.length")
+  TableDetailsPopover(
+    v-if="details && treeContainerRef"
+    :key="JSON.stringify([details.database, details.table])"
+    :target="details"
+    :container="treeContainerRef"
+    @close="details = undefined"
+  )
 </template>
 
 <script lang="ts" setup name="TableManager">
@@ -156,15 +120,12 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   import { useDebounceFn, useElementSize } from '@vueuse/core'
   import { useI18n } from 'vue-i18n'
   import useSiderTabs from '@/hooks/sider-tabs'
-  import type { TableTreeParent, TreeData } from '@/store/modules/database/types'
-  import type { OptionsType } from '@/types/global'
-  import { useDateTimeFormat } from '@/hooks'
+  import type { TableTreeParent } from '@/store/modules/database/types'
+  import type { TableIdentity } from '@/types/table-schema'
   import { invalidateDatabaseTableSchemas } from '@/services/table-schema'
+  import TableDetailsPopover from './table-details-popover.vue'
 
   const { t } = useI18n()
-  const { formatDateTime } = useDateTimeFormat()
-  const dateFormatter = (dataType: string, value: number | null) => formatDateTime(value, dataType)
-
   const props = defineProps<{
     databaseList: string[]
   }>()
@@ -172,8 +133,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   const appStore = useAppStore()
   const { database } = storeToRefs(appStore)
 
-  const { tablesSearchKey, tablesTreeRef, refreshTables, loadMore, loadMoreColumns, isRefreshingDetails } =
-    useSiderTabs()
+  const { tablesSearchKey, tablesTreeRef, refreshTables, loadMore } = useSiderTabs()
   const dataBaseStore = useDataBaseStore()
   const { searchTables, MAX_TABLES_PER_PAGE } = dataBaseStore
   const {
@@ -363,19 +323,16 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   const { height: treeContainerHeight } = useElementSize(treeContainerRef)
   const virtualListHeight = computed(() => Math.max(1, Math.floor(treeContainerHeight.value)))
 
-  const expandChildren = (event: Event, nodeData: TableTreeParent, type: 'details' | 'columns') => {
-    expandedKeys.value.push(nodeData.key)
-    nodeData.children = nodeData[type]
-    nodeData.childrenType = type
-    loadMore(nodeData)
+  const details = shallowRef<TableIdentity & { anchor: HTMLElement; tableType?: string }>()
+  const showDetails = (node: TableTreeParent, anchor: HTMLElement) => {
+    details.value = { database: activeDatabase.value, table: node.title, tableType: node.tableType, anchor }
   }
-
-  const clickMenu = (event: Event, nodeData: TableTreeParent, db: string) => {
-    event.stopPropagation()
-    if (!nodeData.columns.length) {
-      loadMoreColumns(nodeData, false, db)
-    }
-  }
+  watch([activeDatabase, tablesSearchKey, currentPage, tablesLoading], () => {
+    details.value = undefined
+  })
+  onDeactivated(() => {
+    details.value = undefined
+  })
 
   const ICON_MAP: { [key: string]: string } = {
     FIELD: '#value',
@@ -409,29 +366,6 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   .arco-card.table-manager {
     border-radius: 0;
     padding: 0;
-
-    .count-and-time {
-      width: 100%;
-
-      .row-end {
-        display: none;
-      }
-
-      > .arco-space {
-        min-height: 24px;
-
-        &:nth-of-type(1) {
-          width: 50%;
-        }
-        &:nth-of-type(2) {
-          width: 50%;
-        }
-
-        &:nth-of-type(2) {
-          justify-content: space-between;
-        }
-      }
-    }
   }
 
   .slide-fade-enter-active {
@@ -446,15 +380,6 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   .slide-fade-leave-to {
     transform: translateX(20px);
     opacity: 0;
-  }
-
-  .arco-typography {
-    display: inline-flex;
-    white-space: pre-wrap;
-    color: var(--small-font-color);
-    background-color: transparent;
-    border: 0;
-    border-radius: var(--gpt-radius-sm);
   }
 
   .table-tree-container {
@@ -492,93 +417,8 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
       color: var(--gpt-text-secondary);
     }
 
-    :deep(.arco-tree-node.arco-tree-node-is-leaf.details) {
-      cursor: default;
-
-      .arco-tree-node-title {
-        border: none;
-      }
-
-      .detail-row {
-        font-size: var(--gpt-font-sm);
-        line-height: 18px;
-        display: flex;
-        justify-content: space-between;
-
-        > .count-and-time {
-          > .arco-space {
-            .arco-space-item:first-of-type {
-              color: var(--third-font-color);
-            }
-
-            .arco-space-item:nth-of-type(2) {
-              color: var(--main-font-color);
-            }
-          }
-        }
-      }
-    }
-
-    :deep(.arco-tree-node.arco-tree-node-is-leaf.details:hover) {
-      background: transparent;
-    }
-
     :deep(.arco-tree-node.arco-tree-node-is-leaf.arco-tree-node-is-tail) {
       margin-bottom: 8px;
-    }
-  }
-
-  .create-table {
-    flex-direction: column;
-  }
-
-  .left {
-    color: var(--third-font-color);
-    line-height: 24px;
-    display: flex;
-  }
-
-  .empty-sql {
-    color: var(--small-font-color);
-    line-height: 24px;
-  }
-
-  .right {
-    background: var(--th-bg-color);
-    border-radius: var(--gpt-radius-md);
-    border: 1px solid var(--border-color);
-    padding: 0 0 4px 10px;
-    font-family: var(--font-mono);
-
-    .code-space {
-      padding-top: 6px;
-      font-size: var(--gpt-font-sm);
-    }
-
-    .icon {
-      width: 11px;
-      height: 11px;
-    }
-  }
-
-  .title-copy {
-    &.columns {
-      margin-left: 6px;
-    }
-
-    :deep(.arco-typography-operation-copy),
-    :deep(.arco-typography-operation-copied) {
-      margin-left: 0;
-      padding: 0;
-    }
-
-    &.code {
-      :deep(.arco-btn-text.arco-btn-only-icon) {
-        .icon {
-          width: 14px;
-          height: 14px;
-        }
-      }
     }
   }
 

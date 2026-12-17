@@ -15,7 +15,7 @@ a-tooltip(position="right" :content="generated?.sql || ''")
 
 <script lang="ts" setup name="ShortCut">
   import { onScopeDispose } from 'vue'
-  import type { TableTreeParent, TreeChild } from '@/store/modules/database/types'
+  import type { TableTreeChild, TableTreeParent, TreeChild } from '@/store/modules/database/types'
   import type { TableIdentity, TableSchema } from '@/types/table-schema'
   import { getCachedTableSchema, loadTableSchema } from '@/services/table-schema'
   import type { GeneratedQuery } from '@/utils/table-query-recipes'
@@ -27,6 +27,7 @@ a-tooltip(position="right" :content="generated?.sql || ''")
     node: TreeChild
     parent: TableTreeParent
     database: string
+    openedAt: number
     icon?: boolean
   }>()
 
@@ -42,14 +43,30 @@ a-tooltip(position="right" :content="generated?.sql || ''")
   const identity = (): TableIdentity => ({ database: props.database, table: props.parent.title })
   const identityKey = () => JSON.stringify([props.database, props.parent.title])
 
+  const fallbackSchema = (): TableSchema => {
+    const { timeIndexName } = props.parent
+    const column = props.type === 'column.query' ? (props.node as TableTreeChild) : undefined
+    return {
+      database: props.database,
+      table: props.parent.title,
+      columns: column ? [{ name: column.title, dataType: column.dataType || '', nullable: true }] : [],
+      timeIndex: timeIndexName && timeIndexName !== '%TIMESTAMP%' ? timeIndexName : undefined,
+    }
+  }
+
+  const canUseFallback = () => props.type === 'table.browse' || props.type === 'column.query'
+
+  const generateFrom = (currentSchema: TableSchema) =>
+    generateTableQueryRecipe(
+      props.type,
+      currentSchema,
+      props.type.startsWith('table.') ? undefined : props.node.title,
+      props.openedAt
+    )
+
   const refreshGenerated = () => {
-    generated.value = schema.value
-      ? generateTableQueryRecipe(
-          props.type,
-          schema.value,
-          props.type.startsWith('table.') ? undefined : props.node.title
-        )
-      : null
+    const fromSchema = schema.value ? generateFrom(schema.value) : null
+    generated.value = fromSchema ?? (canUseFallback() ? generateFrom(fallbackSchema()) : null)
   }
 
   const syncFromCache = () => {
@@ -66,24 +83,30 @@ a-tooltip(position="right" :content="generated?.sql || ''")
     return true
   }
 
-  watch(() => [props.type, props.node.title, props.parent.title, props.database], syncFromCache)
+  watch(() => [props.openedAt, props.type, props.node.title, props.parent.title, props.database], syncFromCache)
   syncFromCache()
 
   // Tree nodes live in a shallowRef, so schema state is resolved through the
-  // shared service instead of reading the node's lazily-mutated fields.
+  // shared service. The two menu fallbacks above can still use the node's
+  // last-known names/time index if that request fails.
   const hoverQuickSelect = () => {
     loadSchema().catch(() => undefined)
   }
 
   const clickShortCut = async () => {
     if (isLoading.value) return
+    const wanted = identityKey()
     isLoading.value = true
     try {
-      if (!(await loadSchema()) || !generated.value) return
-      inputGeneratedQuery(generated.value)
-    } catch {
-      // The schema service surfaces request failures; never insert a query
-      // generated from stale or partial metadata.
+      let loaded = false
+      try {
+        loaded = await loadSchema()
+      } catch {
+        loaded = false
+      }
+      if (disposed || identityKey() !== wanted) return
+      if (!loaded) refreshGenerated()
+      if (generated.value) inputGeneratedQuery(generated.value)
     } finally {
       isLoading.value = false
     }
