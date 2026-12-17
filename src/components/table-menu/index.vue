@@ -52,7 +52,7 @@ a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopu
         )
     a-tooltip(position="right" :content="$t('common.copyToClipboard')")
       a-doption(@click="copy(nodeData.title)")
-        template(#icon)
+        template(v-if="!isColumn" #icon)
           svg.icon-14.icon-color(v-if="copied === false")
             use(href="#copy-new")
           svg.icon-14(v-else)
