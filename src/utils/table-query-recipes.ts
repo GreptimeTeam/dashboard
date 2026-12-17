@@ -138,22 +138,23 @@ export function getColumnQueryRecipes(schema: TableSchema, columnName: string): 
   const kind = classifyColumn(column)
   const hasTime = Boolean(schema.timeIndex)
   const ids: string[] = []
-  if (kind === 'timestamp') ids.push('timestamp.recent15m', 'timestamp.recent1h', 'timestamp.range')
+  if (kind === 'timestamp') ids.push('timestamp.recent15m', 'timestamp.recent1h', 'timestamp.range', 'column.query')
   else if (kind === 'tag') {
-    ids.push('tag.filter')
     ids.push(hasTime ? 'tag.group15m' : 'tag.group')
     ids.push(hasTime ? 'tag.distinct15m' : 'tag.distinct')
+    ids.push('column.query')
+    ids.push('tag.filter')
   } else if (kind === 'number') {
-    ids.push('number.filter')
     ids.push(hasTime ? 'number.avg15m' : 'number.avg')
     ids.push(hasTime ? 'number.max15m' : 'number.max')
     ids.push(hasTime ? 'number.min15m' : 'number.min')
+    ids.push('column.query')
+    ids.push('number.filter')
   } else if (kind === 'boolean') {
-    ids.push('boolean.true', 'boolean.false')
+    ids.push('boolean.true', 'boolean.false', 'column.query')
   } else {
-    ids.push('string.filter', 'string.like')
+    ids.push('column.query', 'string.like', 'string.filter')
   }
-  ids.push('column.query')
   return ids.map((id) => RECIPES[id])
 }
 

@@ -106,10 +106,10 @@ describe('table query recipes', () => {
   it('drops the time window for tables without a time index', () => {
     const noTime: TableSchema = { ...schema, timeIndex: undefined }
     expect(getColumnQueryRecipes(noTime, 'host').map(({ id }) => id)).toEqual([
-      'tag.filter',
       'tag.group',
       'tag.distinct',
       'column.query',
+      'tag.filter',
     ])
     const group = generate('tag.group', noTime, 'host')
     expect(group.sql).toContain('FROM "public"."cpu.metrics" GROUP BY "host"')
@@ -122,11 +122,23 @@ describe('table query recipes', () => {
   })
 
   it('offers numeric, string and boolean column recipes by type', () => {
-    expect(getColumnQueryRecipes(schema, 'cpu').map(({ id }) => id)).toContain('number.avg15m')
-    expect(getColumnQueryRecipes(schema, 'msg').map(({ id }) => id)).toEqual([
-      'string.filter',
-      'string.like',
+    expect(getColumnQueryRecipes(schema, 'host').map(({ id }) => id)).toEqual([
+      'tag.group15m',
+      'tag.distinct15m',
       'column.query',
+      'tag.filter',
+    ])
+    expect(getColumnQueryRecipes(schema, 'cpu').map(({ id }) => id)).toEqual([
+      'number.avg15m',
+      'number.max15m',
+      'number.min15m',
+      'column.query',
+      'number.filter',
+    ])
+    expect(getColumnQueryRecipes(schema, 'msg').map(({ id }) => id)).toEqual([
+      'column.query',
+      'string.like',
+      'string.filter',
     ])
     expect(getColumnQueryRecipes(schema, 'ok').map(({ id }) => id)).toEqual([
       'boolean.true',
