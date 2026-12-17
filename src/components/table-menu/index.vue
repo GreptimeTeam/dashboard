@@ -25,21 +25,31 @@ a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopu
           svg.icon-14.icon-color
             use(href="#details")
         | {{ $t('dashboard.details') }}
-    a-doption
-      a-dropdown.quick-select.tree-quick-select(trigger="hover" position="right")
-        a-space(:size="6")
-          svg.icon-14.icon-color
-            use(href="#query")
-          | {{ $t('dashboard.quickSelect') }}
-        template(#content)
-          a-doption(v-for="recipe of (isColumn ? columnRecipes : tableRecipes)" :key="recipe.id")
-            ShortCut(
-              :type="recipe.id"
-              :node="nodeData"
-              :parent="tableNode"
-              :label="$t(recipe.labelKey)"
-              :database="database"
-            )
+    template(v-if="!isColumn")
+      a-doption
+        a-dropdown.quick-select.tree-quick-select(trigger="hover" position="right")
+          a-space(:size="6")
+            svg.icon-14.icon-color
+              use(href="#query")
+            | {{ $t('dashboard.quickSelect') }}
+          template(#content)
+            a-doption(v-for="recipe of tableRecipes" :key="recipe.id")
+              ShortCut(
+                :type="recipe.id"
+                :node="nodeData"
+                :parent="tableNode"
+                :label="$t(recipe.labelKey)"
+                :database="database"
+              )
+    template(v-else)
+      a-doption(v-for="recipe of columnRecipes" :key="recipe.id" click.stop)
+        ShortCut(
+          :type="recipe.id"
+          :node="nodeData"
+          :parent="tableNode"
+          :label="$t(recipe.labelKey)"
+          :database="database"
+        )
     a-tooltip(position="right" :content="$t('common.copyToClipboard')")
       a-doption(@click="copy(nodeData.title)")
         template(#icon)
