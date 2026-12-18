@@ -6,7 +6,12 @@ import formatTimeAxisLabel, {
   calculateYAxisSplitNumber,
   mapTimeTicksToCategoryIndexes,
 } from '@/utils/chart-time-axis'
-import { getGridRect, type RawChartCategoryTimeTicks } from '../raw-chart/time-interaction'
+import {
+  categoryPanAxis,
+  getGridRect,
+  type ChartTimeRangeMs,
+  type RawChartCategoryTimeTicks,
+} from '../raw-chart/time-interaction'
 
 const labelStyle = { fontSize: 10, color: 'rgba(71,52,96,0.55)', hideOverlap: true, alignMinLabel: 'left' as const }
 const splitLine = { show: true, lineStyle: { color: 'rgba(71,52,96,0.06)' } }
@@ -69,7 +74,8 @@ export function fitTimeSeriesLayout(
   chart: ECharts,
   options: EChartsOption,
   previous?: { phaseMs: number; spanMs: number; startMs: number },
-  barWidthMs?: number
+  barWidthMs?: number,
+  released?: ChartTimeRangeMs
 ) {
   const rect = getGridRect(chart)
   if (!rect) return undefined
@@ -81,20 +87,27 @@ export function fitTimeSeriesLayout(
     rawChartTimeTicks?: RawChartCategoryTimeTicks
   }
   const meta = axis?.rawChartTimeTicks
-  const start = meta ? meta.startMs ?? meta.phaseMs : axis?.min
-  const end = meta ? start + meta.spanMs : axis?.max
+  const start = released?.fromMs ?? (meta ? meta.startMs ?? meta.phaseMs : axis?.min)
+  const end = released?.toMs ?? (meta ? start + meta.spanMs : axis?.max)
   if (start == null || end == null || !(end > start)) return undefined
   const spanMs = end - start
   // A pan moves the viewport, not the absolute times of its grid lines.
-  const phaseMs = previous?.spanMs === spanMs && previous.startMs === start ? previous.phaseMs : start
-  const xAxis =
-    meta && axis.data
-      ? categoryTimeAxis(axis.data, start, end, rect.width, phaseMs)
-      : timeAxis(start, end, rect.width, phaseMs)
+  // A queued resize can run on unlock before timeRangeChange updates previous.startMs.
+  const phaseMs = previous?.spanMs === spanMs && (released || previous.startMs === start) ? previous.phaseMs : start
+  const layout: EChartsOption = {}
+  if (meta && axis.data) {
+    if (released) {
+      const { intervalMs } = calculateTimeAxisTicks(start, end, rect.width, phaseMs)
+      layout.xAxis = categoryPanAxis(axis.data, { ...meta, intervalMs, phaseMs }, released)
+    } else {
+      layout.xAxis = categoryTimeAxis(axis.data, start, end, rect.width, phaseMs)
+    }
+  } else {
+    layout.xAxis = timeAxis(start, end, rect.width, phaseMs)
+    layout.yAxis = { splitNumber: calculateYAxisSplitNumber(rect.height) }
+  }
   // Percentage widths on a time axis follow the smallest sample gap. A partial
   // first bucket or missing samples must not change the width of every bar.
-  const layout: EChartsOption = { xAxis }
-  if (!meta) layout.yAxis = { splitNumber: calculateYAxisSplitNumber(rect.height) }
   if (barWidthMs && barWidthMs > 0) {
     layout.series = [{ type: 'bar', barWidth: Math.max(1, (rect.width * barWidthMs) / spanMs) }]
   }

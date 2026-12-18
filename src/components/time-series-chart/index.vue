@@ -12,6 +12,7 @@
 <script setup lang="ts">
   import { ref } from 'vue'
   import type { ECharts, EChartsOption } from 'echarts'
+  import type { ChartTimeRangeMs } from '../raw-chart/time-interaction'
   import RawChart from '../raw-chart/index.vue'
   import { fitTimeSeriesLayout } from './option'
   import './bar-clip'
@@ -27,8 +28,8 @@
     if (previous) previous.startMs = range[0] * 1000
     emit('timeRangeChange', range)
   }
-  function layout(instance: ECharts, options: EChartsOption) {
-    previous = fitTimeSeriesLayout(instance, options, previous, props.barWidthMs)
+  function layout(instance: ECharts, options: EChartsOption, released?: ChartTimeRangeMs) {
+    previous = fitTimeSeriesLayout(instance, options, previous, props.barWidthMs, released)
   }
   defineExpose({ getInstance: () => chart.value?.getInstance() })
 </script>

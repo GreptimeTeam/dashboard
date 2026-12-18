@@ -5,6 +5,7 @@ import {
   attachTimeInteraction,
   buildPanPreviewCategoryLabels,
   computePanRange,
+  getGridRect,
   readAxisWindowMs,
   resolveZoomRangeMs,
 } from '../raw-chart/time-interaction'
@@ -150,6 +151,103 @@ describe('released pan', () => {
     } finally {
       events.destroy()
       vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('pan and zoom boundaries', () => {
+  it('restores a zero-ms pan before the first frame and measures zoom travel outside the plot', () => {
+    const dom = Object.assign(new EventTarget(), { getBoundingClientRect: () => ({ left: 0, top: 0 }) })
+    const doc = new EventTarget()
+    vi.stubGlobal('document', doc)
+    vi.stubGlobal('window', new EventTarget())
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const rect = { x: 40, y: 0, width: 800, height: 120 }
+    const axis = timeAxis(start, start + 200)
+    const chart = {
+      getDom: () => dom,
+      getModel: () => ({ getComponent: () => ({ coordinateSystem: { getRect: () => rect } }) }),
+      getOption: () => ({ xAxis: [axis] }),
+      setOption: vi.fn(),
+      dispatchAction: vi.fn(),
+    } as unknown as echarts.ECharts
+    const handlers = { commitPan: vi.fn(), restoreOptions: vi.fn(), onTimeRangeMs: vi.fn() }
+    const events = attachTimeInteraction(chart, handlers)
+    const pointer = (type: string, x: number) =>
+      Object.assign(new Event(type), { clientX: x, clientY: 50, button: 0, pointerId: 1 }) as PointerEvent
+    try {
+      events.onAxisPointerDown(pointer('pointerdown', 200))
+      doc.dispatchEvent(pointer('pointermove', 201))
+      doc.dispatchEvent(pointer('pointerup', 201))
+      expect(chart.setOption).toHaveBeenCalledWith(
+        expect.objectContaining({ grid: expect.objectContaining({ containLabel: false }) })
+      )
+      expect(handlers.restoreOptions).toHaveBeenCalledOnce()
+      expect(handlers.commitPan).not.toHaveBeenCalled()
+      const zoom = (from: number, to: number) => {
+        dom.dispatchEvent(pointer('pointerdown', from))
+        doc.dispatchEvent(pointer('pointerup', to))
+      }
+      axis.max = start + 80000
+      zoom(42, 38)
+      zoom(840, 1000)
+      expect(handlers.onTimeRangeMs).not.toHaveBeenCalled()
+      zoom(42, -158)
+      zoom(838, 1038)
+      expect(handlers.onTimeRangeMs.mock.calls).toEqual([
+        [{ fromMs: start, toMs: start + 200 }],
+        [{ fromMs: start + 79800, toMs: start + 80000 }],
+      ])
+    } finally {
+      events.destroy()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['bar', 'heatmap'])('refits a released %s window before new options arrive', (kind) => {
+    const chart = echarts.init(null, null, { ssr: true, renderer: 'svg', width: 900, height: 320 })
+    const bands = Array.from({ length: 21 }, (_, i) => start + i * 30000)
+    const base = { fromMs: start, toMs: start + 600000 }
+    const range = { fromMs: start - 73200, toMs: start + 526800 }
+    const options: echarts.EChartsOption = {
+      animation: false,
+      grid: { left: 30, right: 12, top: 10, bottom: 10, containLabel: true },
+      xAxis: kind === 'bar' ? timeAxis(base.fromMs, base.toMs) : categoryTimeAxis(bands, base.fromMs, base.toMs),
+      yAxis: { type: 'value' },
+      series: kind === 'bar' ? [{ type: 'bar', data: bands.map((t) => [t, 5]) }] : [],
+    }
+    const barWidth = kind === 'bar' ? 15000 : undefined
+    try {
+      chart.setOption(options)
+      const before = fitTimeSeriesLayout(chart, options, undefined, barWidth)
+      const old = chart.getOption()
+      chart.resize({ width: 400, height: 150 })
+      chart.setOption(options, { notMerge: true })
+      const after = fitTimeSeriesLayout(chart, options, before, barWidth, range)
+      const resized = chart.getOption()
+      expect(after).toEqual({ startMs: range.fromMs, spanMs: 600000, phaseMs: start })
+      expect(readAxisWindowMs(chart)).toEqual(range)
+      const rect = getGridRect(chart)
+      const expected = timeAxis(range.fromMs, range.toMs, rect.width, start)
+      if (kind === 'bar') {
+        expect(resized.xAxis[0]).toMatchObject({
+          interval: expected.interval,
+          axisLabel: { customValues: expected.axisLabel.customValues },
+        })
+        expect(resized.xAxis[0].interval).toBeGreaterThan(old.xAxis[0].interval)
+        expect(resized.series[0].barWidth).toBeCloseTo(rect.width / 40)
+        expect(resized.yAxis[0].splitNumber).toBeLessThan(old.yAxis[0].splitNumber)
+      } else {
+        expect(resized.xAxis[0]).toMatchObject({
+          min: -2,
+          max: 18,
+          rawChartTimeTicks: { startMs: start, intervalMs: expected.interval, phaseMs: start },
+        })
+        expect(resized.xAxis[0].rawChartTimeTicks.intervalMs).toBeGreaterThan(old.xAxis[0].rawChartTimeTicks.intervalMs)
+      }
+    } finally {
+      chart.dispose()
     }
   })
 })

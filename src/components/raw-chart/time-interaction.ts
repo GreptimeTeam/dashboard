@@ -1,4 +1,4 @@
-import type { ECharts, EChartsOption } from 'echarts'
+import type { ECharts } from 'echarts'
 import formatTimeAxisLabel, {
   generateAlignedTimeAxisTicks,
   timeGridTicks,
@@ -7,7 +7,7 @@ import formatTimeAxisLabel, {
   SPARKLINE_AXIS_PLOT_WIDTH_PX,
 } from '../../utils/chart-time-axis'
 
-/** Grafana ZoomPlugin `MIN_ZOOM_DIST` — ignore thinner selections. */
+/** Grafana ZoomPlugin `MIN_ZOOM_DIST` — ignore shorter pointer movements. */
 export const GRAFANA_MIN_ZOOM_DIST_PX = 5
 
 /** One CSS pixel distinguishes a pan from a stationary click. */
@@ -292,6 +292,20 @@ export function buildPanPreviewCategoryLabels(
   }
 }
 
+// Keep category ranks relative to the original data even after multiple
+// pans and resizes while the replacement data is still loading.
+export function categoryPanAxis(bands: number[], meta: RawChartCategoryTimeTicks, range: ChartTimeRangeMs) {
+  const step = bands[1] - bands[0] || meta.spanMs
+  const extent = computeCategoryPanExtent(bands.length, range.fromMs - (meta.startMs ?? meta.phaseMs), step)
+  const labels = buildPanPreviewCategoryLabels(bands, extent, meta, range.fromMs)
+  return {
+    ...extent,
+    displayedWindow: range,
+    rawChartTimeTicks: meta,
+    ...(labels ? { axisLabel: labels, splitLine: { interval: labels.interval } } : {}),
+  }
+}
+
 // Capture the plot bounds and tick metadata once, before applying transient options.
 function createPanPreview(
   chart: ECharts,
@@ -305,16 +319,8 @@ function createPanPreview(
   return (dx: number) => {
     const next = computePanRange(origin.fromMs, origin.toMs, dx, rect.width) ?? origin
     if (meta) {
-      const step = bands[1] - bands[0] || meta.spanMs
-      const extent = computeCategoryPanExtent(bands.length, next.fromMs - (meta.startMs ?? meta.phaseMs), step)
-      const labels = buildPanPreviewCategoryLabels(bands, extent, meta, next.fromMs)
-      const xAxis = {
-        ...extent,
-        displayedWindow: next,
-        ...(labels ? { axisLabel: labels, splitLine: { interval: labels.interval } } : {}),
-      }
-      chart.setOption({ grid, xAxis })
-      return { range: next, xAxis }
+      chart.setOption({ grid, xAxis: categoryPanAxis(bands, meta, next) })
+      return next
     }
     const {
       ticks: _ticks,
@@ -327,7 +333,7 @@ function createPanPreview(
       intervalMs: axis.interval,
     })
     chart.setOption({ grid, xAxis })
-    return { range: next, xAxis }
+    return next
   }
 }
 
@@ -353,7 +359,7 @@ function hideTip(chart: ECharts) {
 
 export interface TimeInteractionHandlers {
   restoreOptions: () => void
-  commitPan: (axis: EChartsOption['xAxis']) => void
+  commitPan: (range: ChartTimeRangeMs) => void
   /** Called on pan/zoom commit. */
   onTimeRangeMs: (range: ChartTimeRangeMs) => void
   /** While true, host should not push option updates that reset the axis. */
@@ -413,7 +419,7 @@ export function attachTimeInteraction(
     const { x, y, width, height } = rect
     const clamp = (px: number) => Math.max(x, Math.min(x + width, px))
     let frame: number | undefined
-    let previewed = false
+    let zoomDrawn = false
     let latestX = startX
     const threshold = nextMode === 'zoom' ? GRAFANA_MIN_ZOOM_DIST_PX : MIN_PAN_DIST_PX
     const preview = createPanPreview(chart, axis, origin, rect)
@@ -422,10 +428,10 @@ export function attachTimeInteraction(
     const render = () => {
       frame = undefined
       const dx = latestX - startX
-      if (!previewed && Math.abs(dx) < threshold) return
-      previewed = true
+      if (!zoomDrawn && !lastPan && Math.abs(dx) < threshold) return
       hideTip(chart)
       if (nextMode === 'zoom') {
+        zoomDrawn = true
         drawZoomGraphic(chart, y, height, startX, clamp(latestX))
       } else {
         lastPan = preview(dx)
@@ -442,10 +448,11 @@ export function attachTimeInteraction(
       if (frame !== undefined) cancelAnimationFrame(frame)
       listeners.abort()
       cancelDrag = null
-      if (previewed && nextMode === 'zoom') clearZoomGraphic(chart)
-      if (nextMode === 'pan') {
-        if (range && lastPan) handlers.commitPan(lastPan.xAxis)
-        else if (previewed) handlers.restoreOptions()
+      if (zoomDrawn) clearZoomGraphic(chart)
+      // Pointerup may have applied the only preview, including a zero-ms pan.
+      if (lastPan) {
+        if (range) handlers.commitPan(range)
+        else handlers.restoreOptions()
       }
       handlers.onInteractionLock?.(false)
       if (range) handlers.onTimeRangeMs(range)
@@ -456,7 +463,7 @@ export function attachTimeInteraction(
     function onUp(event: PointerEvent) {
       if (event.pointerId !== e.pointerId) return
       const endX = localXFromClient(event.clientX)
-      const dx = (nextMode === 'zoom' ? clamp(endX) : endX) - startX
+      const dx = endX - startX
       if (Math.abs(dx) < threshold) {
         finish(null)
         return
@@ -464,7 +471,7 @@ export function attachTimeInteraction(
       if (nextMode === 'pan') {
         // Pointerup can precede the queued animation frame.
         if (!lastPan || renderedX !== endX) lastPan = preview(dx)
-        finish(lastPan.range.fromMs === origin.fromMs ? null : lastPan.range)
+        finish(lastPan.fromMs === origin.fromMs ? null : lastPan)
       } else finish(resolveZoomRangeMs(startX, endX, x, width, origin))
     }
     cancelDrag = onCancel

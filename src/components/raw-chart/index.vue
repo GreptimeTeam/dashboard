@@ -17,7 +17,7 @@
   import { useResizeObserver } from '@vueuse/core'
   import * as echarts from 'echarts'
   import type { EChartsOption } from 'echarts'
-  import { attachTimeInteraction, getGridRect, toUnixTimeRangeSeconds } from './time-interaction'
+  import { attachTimeInteraction, getGridRect, toUnixTimeRangeSeconds, type ChartTimeRangeMs } from './time-interaction'
 
   interface Props {
     options: EChartsOption
@@ -35,7 +35,7 @@
   })
 
   const emit = defineEmits<{
-    (e: 'layout', chart: echarts.ECharts, options: EChartsOption): void
+    (e: 'layout', chart: echarts.ECharts, options: EChartsOption, released?: ChartTimeRangeMs): void
     (e: 'timeRangeChange', value: [number, number]): void
   }>()
 
@@ -49,7 +49,8 @@
   let interactionLocked = false
   // Hold the released axis until the new query supplies an option. Never replay
   // pending data from the old window over a successful pan.
-  let releasedAxis: EChartsOption['xAxis'] | undefined
+  let releasedWindow: ChartTimeRangeMs | undefined
+  let displayedOptions = props.options
   let pendingOptions: EChartsOption | null = null
 
   let isUnmounting = false
@@ -88,6 +89,15 @@
     }
   }
 
+  // A pan preview pins the grid in pixels. Restore its responsive constraints
+  // before measuring, then fit the committed window over the original data.
+  const restoreLayout = () => {
+    if (!chartInstance || isUnmounting) return
+    chartInstance.setOption(displayedOptions, { notMerge: true })
+    emit('layout', chartInstance, displayedOptions, releasedWindow)
+    syncAxisPanOverlay()
+  }
+
   let resizePending = false
   const resizeChart = () => {
     if (interactionLocked) {
@@ -98,11 +108,11 @@
     if (chartInstance && chartContainer.value && !isUnmounting) {
       try {
         chartInstance.resize()
-        if (releasedAxis) {
-          chartInstance.setOption(props.options, { notMerge: true })
-          chartInstance.setOption({ xAxis: releasedAxis })
-        } else emit('layout', chartInstance, props.options)
-        syncAxisPanOverlay()
+        if (releasedWindow) restoreLayout()
+        else {
+          emit('layout', chartInstance, displayedOptions)
+          syncAxisPanOverlay()
+        }
       } catch (error) {
         console.warn('Failed to resize chart:', error)
       }
@@ -113,10 +123,9 @@
 
   const renderOptions = (options: EChartsOption) => {
     if (!chartInstance || isUnmounting) return
-    releasedAxis = undefined
-    chartInstance.setOption(options, { notMerge: true })
-    emit('layout', chartInstance, options)
-    nextTick(syncAxisPanOverlay)
+    releasedWindow = undefined
+    displayedOptions = options
+    restoreLayout()
   }
 
   const applyOptions = (options: EChartsOption) => {
@@ -145,13 +154,12 @@
 
     const bound = attachTimeInteraction(chartInstance, {
       isEnabled: () => props.timeInteraction && !isUnmounting,
-      commitPan: (axis) => {
-        releasedAxis = axis
+      commitPan: (range) => {
+        releasedWindow = range
         pendingOptions = null
       },
       restoreOptions: () => {
-        if (releasedAxis) chartInstance?.setOption({ xAxis: releasedAxis })
-        else pendingOptions = props.options
+        if (!pendingOptions && !(releasedWindow && resizePending)) restoreLayout()
       },
       onInteractionLock: (locked) => {
         interactionLocked = locked
