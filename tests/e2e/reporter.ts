@@ -31,6 +31,19 @@ const LABEL: Record<string, string> = { passed: 'PASS', skipped: 'SKIP', failed:
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
 const stripAnsi = (text: string) => text.replace(ANSI, '')
 
+/**
+ * GitHub Actions artifacts are downloaded from the run page, not from the runner's filesystem.
+ * Print that HTTPS URL instead of a `file://` path that nobody outside the runner can open.
+ */
+function reportLocation(outputFile: string): string {
+  if (process.env.E2E_REPORT_URL) return process.env.E2E_REPORT_URL
+  const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env
+  if (GITHUB_SERVER_URL && GITHUB_REPOSITORY && GITHUB_RUN_ID) {
+    return `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`
+  }
+  return `file://${outputFile}`
+}
+
 const CSS = `
 :root{color-scheme:light dark;--bg:#f5f6f8;--card:#fff;--fg:#1c2330;--muted:#6b7587;--line:#e2e6ee;--ok:#168a4a;--bad:#d4332b;--skip:#b7791f}
 @media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--fg:#e6e9ef;--muted:#8d97a8;--line:#2b3340}}
@@ -208,7 +221,11 @@ ${skipNote}
     fs.mkdirSync(path.dirname(this.outputFile), { recursive: true })
     fs.writeFileSync(this.outputFile, html)
     // eslint-disable-next-line no-console
-    console.log(`\n  Report: file://${this.outputFile}`)
+    console.log(
+      process.env.GITHUB_RUN_ID
+        ? `\n  Report: ${reportLocation(this.outputFile)} (HTML report is linked in the job summary)`
+        : `\n  Report: ${reportLocation(this.outputFile)}`
+    )
     if (failOnSkip) {
       // eslint-disable-next-line no-console
       console.error('[e2e] Skipped tests are not allowed in this run.')

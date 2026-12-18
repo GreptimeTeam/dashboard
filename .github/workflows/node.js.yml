@@ -47,14 +47,28 @@ jobs:
       - name: Collect database logs
         if: failure()
         run: docker logs dashboard-ci || true
-      - name: Upload failure report and traces
-        if: failure()
+
+      - name: Upload core E2E report and failure traces
+        id: upload_report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: core-e2e-failure
+          name: core-e2e-report-${{ github.run_attempt }}
           path: |
             artifacts/e2e/report.html
             test-results/**/trace.zip
             test-results/**/error-context.md
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Link the core E2E report
+        if: steps.upload_report.outputs['artifact-url'] != ''
+        env:
+          REPORT_URL: ${{ steps.upload_report.outputs['artifact-url'] }}
+        run: |
+          echo "Report: $REPORT_URL"
+          {
+            echo "### Core E2E report"
+            echo
+            echo "[Open the HTML report]($REPORT_URL)"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -8,13 +8,19 @@ server.
 
 ```bash
 pnpm test         # Vitest, no browser or database required
-pnpm e2e:p0       # 8 cross-view regressions, one isolated GreptimeDB instance
-pnpm e2e:core     # Table Query, Metrics, Logs and Traces on seeded data
-pnpm e2e          # build check -> seed -> run everything -> write artifacts/e2e/report.html
-pnpm e2e:smoke    # the six @smoke cases only
+pnpm e2e:core     # PR gate: common user paths + 8 P0 cases on seeded data
+pnpm e2e:p0       # only the 8 P0 cases (for focused debugging)
+pnpm e2e          # full suite, including cases that need external OTel fixtures
+pnpm e2e:release  # core suite against a published release artifact (--full for everything)
 pnpm e2e:seed     # just build/verify the test database (idempotent, ~150ms)
 pnpm e2e:report   # open the report
 ```
+
+`e2e:core` is the default browser gate and the same suite CI runs. It includes the global
+menu/settings checks, Dashboard viewer, Table Query, Metrics, Logs, Traces and the P0
+regressions. `e2e` is for nightly/release investigation: its OTel-dependent cases skip when
+the external data is missing, so it is not a PR gate. There is no separate smoke subset;
+the core suite is short enough to use directly.
 
 Browser tests require an isolated GreptimeDB on
 `http://127.0.0.1:4000` and a current `dist/` (`pnpm e2e` tells you to run `pnpm build` if it is
@@ -34,7 +40,10 @@ temporary schema. A missing or unreadable dataset version stops the run.
 
 [Node.js CI](../../.github/workflows/node.js.yml) runs Vitest, builds once, then runs the
 core suite against a fresh GreptimeDB v1.3.0 container with Chromium. Focused tests and
-skips fail the core run. Failure reports and Playwright traces are retained for seven days.
+skips fail the core run. The HTML report is uploaded as the `core-e2e-report-<run attempt>`
+artifact on every run and linked from the job summary; failure traces are in the same artifact.
+Reports and traces are retained for seven days. In GitHub Actions the reporter prints the
+run URL instead of a runner-local file URL (opening an artifact requires a GitHub sign-in).
 An intentional retry error can appear under `expected-failure.txt` in the report.
 Unrelated or repeated warnings remain under `warnings.txt`.
 
@@ -90,22 +99,20 @@ Skips are printed in the summary and the report header, so a run where the trace
 ## Testing a published release
 
 ```bash
-pnpm e2e:release            # latest release, full suite — the same cases as `pnpm e2e`
+pnpm e2e:release            # latest release, the same cases as `pnpm e2e:core`
 pnpm e2e:release v0.14.7    # a specific tag
-pnpm e2e:release:smoke      # the six @smoke cases only
+pnpm e2e:release v0.14.7 --full  # the complete suite, same cases as `pnpm e2e`
 ```
 
 One command, no build and no token: the tag comes from the `releases/latest` redirect, the
 release's `build.tar.gz` (the HTML bundle the workflow publishes) is downloaded, its `sha256.txt`
 verified and extracted under `artifacts/release-verify/<tag>/`, and the suite then runs against
 that directory as `dist/`. Cached — delete the directory to download again. Reports land next to
-it (`report.html` for the full run, `report-smoke.html` for smoke).
+it (`report.html`).
 
 Expect failures when the tag predates features on this branch: the suite describes the current UI,
-so a build cut before a feature existed cannot satisfy its cases. Measured on v0.14.7 (latest at
-the time of writing): full suite **39 passed / 5 failed**, the five being trace features added
-after that tag (timeline attributes, trace → logs, all-spans toggle); `pnpm e2e:release:smoke`
-**6/6 in ~20s**. A release that contains the current branch should be green on both.
+so a build cut before a feature existed cannot satisfy its cases. The default core suite is the
+post-release acceptance gate. Use `--full` only to investigate a failure.
 
 ## Known limitation: self-hosting the trace fixtures
 

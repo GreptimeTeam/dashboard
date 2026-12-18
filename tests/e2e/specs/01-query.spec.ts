@@ -47,7 +47,7 @@ test.describe('table query', () => {
     await row.click()
   })
 
-  test('aggregates by severity with exact counts', { tag: '@smoke' }, async ({ app }) => {
+  test('aggregates by severity with exact counts', async ({ app }) => {
     const sql =
       'SELECT severity_text, count(*) AS c FROM opentelemetry_logs GROUP BY severity_text ORDER BY severity_text'
     const response = waitSql(app, 'GROUP BY severity_text')

@@ -20,7 +20,7 @@ async function openLogs(app: Parameters<typeof visit>[0], url: string) {
 }
 
 test.describe('logs query', () => {
-  test('lists every row in the grid', { tag: '@smoke' }, async ({ app }) => {
+  test('lists every row in the grid', async ({ app }) => {
     await openLogs(app, logsUrl())
     await expectPageTotal(app, await dbTotal())
     await expect(app.locator('.vxe-body--row').first()).toContainText('e2e-log-')

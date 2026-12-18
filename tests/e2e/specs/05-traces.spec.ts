@@ -12,7 +12,7 @@ async function openTraces(app: Parameters<typeof waitSql>[0], url: string) {
 }
 
 test.describe('traces query', () => {
-  test('lists root spans by default', { tag: '@smoke' }, async ({ app }) => {
+  test('lists root spans by default', async ({ app }) => {
     await openTraces(app, tracesUrl())
     // The grid renders ~13 rows per screen; the seed has 10, so the count is exact here.
     await expect(app.locator('.vxe-body--row')).toHaveCount(EXPECT.traces.roots)

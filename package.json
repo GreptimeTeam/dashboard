@@ -21,12 +21,10 @@
     "prepare": "husky install",
     "update:lock": "pnpm i --lockfile-only",
     "test": "vitest run",
-    "e2e:core": "playwright test -c playwright.e2e.config.ts 01-query 02-metrics 03-logs 05-traces p0-",
+    "e2e:core": "playwright test -c playwright.e2e.config.ts 00-global 01-query 02-metrics 03-logs 05-traces 11-visualization p0-",
     "e2e:p0": "playwright test -c playwright.e2e.config.ts --grep p0-",
     "e2e:seed": "esbuild tests/e2e/data/cli.ts --bundle --platform=node --format=esm --outfile=artifacts/e2e/seed-cli.mjs --log-level=warning && node artifacts/e2e/seed-cli.mjs",
-    "e2e:smoke": "playwright test -c playwright.e2e.config.ts --grep @smoke",
     "e2e:release": "node scripts/test-release.mjs",
-    "e2e:release:smoke": "node scripts/test-release.mjs --smoke",
     "e2e": "playwright test -c playwright.e2e.config.ts",
     "e2e:report": "open artifacts/e2e/report.html"
   },

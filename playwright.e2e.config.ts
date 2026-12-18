@@ -6,8 +6,8 @@ import { BASE_URL, HOST, PORT } from './tests/e2e/env'
  * Single-session e2e: every worker boots the app once and navigates by deep link.
  *
  *   pnpm e2e:seed     build / verify the fixed test database
- *   pnpm e2e:smoke    @smoke only (seconds)
- *   pnpm e2e          everything (minutes)
+ *   pnpm e2e:core     the PR gate: common user paths + P0 on seeded data
+ *   pnpm e2e          everything (includes cases that need the external OTel fixtures)
  *   pnpm e2e:report   open artifacts/e2e/report.html (self-contained, per-test screenshots, no server)
  *
  * Needs a built app in `dist/` (or E2E_DIST_DIR) and GreptimeDB at http://127.0.0.1:4000 (E2E_DB_HTTP

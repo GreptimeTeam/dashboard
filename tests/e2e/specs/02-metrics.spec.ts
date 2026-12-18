@@ -5,7 +5,7 @@ import { metricsUrl, promSeries, visit, waitProm } from '../helpers'
 import { expectChartDrawn } from '../oracle'
 
 test.describe('metrics query', () => {
-  test('range query returns one series per host with the seeded values', { tag: '@smoke' }, async ({ app }) => {
+  test('range query returns one series per host with the seeded values', async ({ app }) => {
     const response = waitProm(app, 'e2e_cpu_usage')
     await visit(app, metricsUrl('e2e_cpu_usage'))
     const series = await promSeries(await response)
