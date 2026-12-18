@@ -13,6 +13,7 @@ export default {
   'dashboard.absolute': '绝对时间',
   'dashboard.affect': '影响了 {rowCount} 行',
   'dashboard.chart': '图表',
+  'dashboard.noChartPoints': '暂无有效数据点，请选择时间列和数值列。',
   'dashboard.chartLoadingTip': '你的图表有太多（{count} 个）来自 "Group By" 的series',
   'dashboard.chartType': '图表类型',
   'dashboard.clear': '清除',

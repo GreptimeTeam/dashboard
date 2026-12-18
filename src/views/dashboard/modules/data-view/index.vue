@@ -42,7 +42,7 @@ a-tabs.panel-tabs(
               size="small"
               type="outline"
               :title="$t('dashboard.table')"
-              :class="{ active: getResultView(result.key) === 'table' }"
+              :class="{ active: getResultView(result) === 'table' }"
               @click="setResultView(result.key, 'table')"
             )
               svg.icon-16
@@ -51,8 +51,8 @@ a-tabs.panel-tabs(
               size="small"
               type="outline"
               :title="$t('dashboard.chart')"
-              :disabled="!useDataChart(result).hasChart.value"
-              :class="{ active: getResultView(result.key) === 'chart' }"
+              :disabled="!canChartResult(result)"
+              :class="{ active: getResultView(result) === 'chart' }"
               @click="setResultView(result.key, 'chart')"
             )
               svg.icon-16
@@ -93,18 +93,18 @@ a-tabs.panel-tabs(
                   svg.icon-12
                     use(href="#derive14")
             a-checkbox(
-              v-if="getResultView(result.key) === 'table'"
+              v-if="getResultView(result) === 'table'"
               v-model="compactRows"
               type="button"
               size="small"
             )
               | {{ $t('dashboard.compactRows') }}
-            a-checkbox(v-if="getResultView(result.key) === 'table'" v-model="wrapLines" size="small")
+            a-checkbox(v-if="getResultView(result) === 'table'" v-model="wrapLines" size="small")
               | {{ $t('dashboard.wrapLines') }}
 
       a-alert(v-if="result.limitNotice === 'boundary'" type="warning") {{ $t('dashboard.boundaryLimit', { count: result.records.rows.length }) }}
       .result-content
-        .table-panel(v-if="getResultView(result.key) === 'table'")
+        .table-panel(v-if="getResultView(result) === 'table'")
           QueryResultTable(
             :key="result.refreshCount || 0"
             column-resizable
@@ -124,7 +124,7 @@ a-tabs.panel-tabs(
             @column-order-change="(fields) => onResultColumnOrderChange(result.key, fields)"
           )
         DataChart(
-          v-else-if="useDataChart(result).hasChart.value"
+          v-else
           :key="`chart-${result.key}-${result.refreshCount || 0}`"
           :data="result"
           :has-header="false"
@@ -137,7 +137,7 @@ a-tabs.panel-tabs(
   import { storeToRefs } from 'pinia'
   import fileDownload from 'js-file-download'
   import { useAppStore } from '@/store'
-  import useDataChart from '@/hooks/data-chart'
+  import { canChartResult } from '@/hooks/data-chart'
   import type { ResultType } from '@/store/modules/code-run/types'
   import { normalizeQueryResult } from '@/utils/table-normalizer'
   import type { NormalizedTableModel } from '@/utils/table-normalizer'
@@ -324,8 +324,8 @@ a-tabs.panel-tabs(
     }
   }
 
-  const getResultView = (resultKey: string | number) => {
-    return resultViewMap.value[resultKey] || 'table'
+  const getResultView = (result: ResultType) => {
+    return resultViewMap.value[result.key] === 'chart' && canChartResult(result) ? 'chart' : 'table'
   }
 
   const setResultView = (resultKey: string | number, view: 'table' | 'chart') => {
@@ -443,6 +443,11 @@ a-tabs.panel-tabs(
     flex: 1;
     min-height: 0;
     overflow: hidden;
+
+    > .arco-card {
+      height: 100%;
+      overflow: auto;
+    }
 
     .table-panel {
       height: 100%;

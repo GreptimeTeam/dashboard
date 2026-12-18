@@ -13,6 +13,7 @@ export default {
   'dashboard.absolute': '絶対時間',
   'dashboard.affect': '{rowCount} 行が影響を受けました',
   'dashboard.chart': 'チャート',
+  'dashboard.noChartPoints': '有効なデータ点がありません。時刻列と数値列を選択してください。',
   'dashboard.chartLoadingTip': '選択された「Group By」列から生成された系列数が多すぎます({count})。',
   'dashboard.chartType': 'チャートタイプ',
   'dashboard.clear': 'クリア',

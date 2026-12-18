@@ -1,48 +1,44 @@
-import { ChartFormType, ResultType, SchemaType } from '../store/modules/code-run/types'
+import { computed, reactive, watch } from 'vue'
+import type { ChartFormType, ResultType, SchemaType } from '@/store/modules/code-run/types'
 import { dateTypes, numberTypes } from '@/constants/column-types'
 
-export default function useDataChart(data: ResultType) {
-  const chartForm: ChartFormType = reactive({
+export function canChartResult(data: ResultType) {
+  const columns = data.records?.schema?.column_schemas
+  return Boolean(
+    data.records?.rows?.length &&
+      columns?.some((c) => dateTypes.includes(c.data_type)) &&
+      columns.some((c) => numberTypes.includes(c.data_type))
+  )
+}
+
+export default function useDataChart(props: { data: ResultType; defaultChartForm: ChartFormType }) {
+  const chartForm = reactive<ChartFormType>({
     chartType: 'line',
-    selectedYTypes: [''],
-    groupBySelectedTypes: [] as string[],
+    selectedYTypes: [],
+    groupBySelectedTypes: [],
     xAxisType: {} as SchemaType,
   })
-  const hasTimestamp = data.dimensionsAndXName.xAxis !== ''
-  const schemaInRecords = data.records.schema
+  const columns = computed(() => props.data.records?.schema?.column_schemas ?? [])
+  const yOptions = computed(() => columns.value.filter((c) => numberTypes.includes(c.data_type)).map((c) => c.name))
+  const groupByOptions = computed(() => columns.value.filter((c) => c.data_type === 'String'))
+  const xOptions = computed(() => columns.value.filter((c) => dateTypes.includes(c.data_type)))
+  const hasChart = computed(() => canChartResult(props.data))
 
-  const yOptions = computed(() => {
-    if (!schemaInRecords || !hasTimestamp) return []
-    return schemaInRecords.column_schemas
-      .filter((item: SchemaType) => numberTypes.find((type: string) => type === item.data_type))
-      .map((item: SchemaType) => item.name)
-  })
+  watch(
+    columns,
+    () => {
+      const defaults = props.defaultChartForm
+      const selected = defaults.selectedYTypes?.filter((name) => yOptions.value.includes(name))
+      chartForm.chartType = defaults.chartType || 'line'
+      chartForm.selectedYTypes = selected?.length ? selected : yOptions.value.slice(0, 1)
+      chartForm.xAxisType = xOptions.value.find((c) => c.name === defaults.xAxisType?.name) ?? xOptions.value[0]
+      const groups = groupByOptions.value.map((c) => c.name)
+      chartForm.groupBySelectedTypes = defaults.groupBySelectedTypes?.length
+        ? defaults.groupBySelectedTypes.filter((name) => groups.includes(name))
+        : groups
+    },
+    { immediate: true }
+  )
 
-  const groupByOptions = computed(() => {
-    return schemaInRecords.column_schemas
-      .map((item: SchemaType, index: number) => ({
-        ...item,
-        index,
-      }))
-      .filter((item: SchemaType) => item.data_type === 'String' && item.name !== chartForm.selectedYTypes[0])
-  })
-
-  const xOptions = computed(() => {
-    return schemaInRecords.column_schemas.filter(
-      (item: SchemaType) =>
-        dateTypes.find((type: string) => type === item.data_type) && item.name !== chartForm.selectedYTypes[0]
-    )
-  })
-
-  const hasChart = computed(() => {
-    return yOptions.value.length > 0
-  })
-
-  return {
-    chartForm,
-    yOptions,
-    groupByOptions,
-    hasChart,
-    xOptions,
-  }
+  return { chartForm, yOptions, groupByOptions, hasChart, xOptions }
 }
