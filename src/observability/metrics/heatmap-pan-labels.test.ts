@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import * as echarts from 'echarts'
 import formatTimeAxisLabel from '@/utils/chart-time-axis'
-import { buildHeatmapOption } from './prom-chart'
 import {
   buildPanPreviewCategoryLabels,
   computeCategoryPanExtent,
   type RawChartCategoryTimeTicks,
 } from '@/components/raw-chart/time-interaction'
+import { buildHeatmapOption } from './prom-chart'
 
 const STEP_SECONDS = 30
 const N = 40 // data columns; expandHeatmapTimeGrid grows the grid to 41 (inclusive end)
@@ -77,22 +77,20 @@ describe('heatmap x-axis pan preview (Grafana drag rules on a category axis)', (
 
     // Drag right by 11 bands (more than one tick interval) → snapped extent [-11, 29].
     const bands = 11
-    const extent = computeCategoryPanExtent(bandCount, (bands * PLOT_WIDTH) / bandCount, PLOT_WIDTH)
+    const extent = computeCategoryPanExtent(bandCount, -bands * STEP_SECONDS * 1000, STEP_SECONDS * 1000)
     expect(extent).toEqual({ min: -bands, max: bandCount - 1 - bands })
-    const labels = buildPanPreviewCategoryLabels((option.xAxis as { data: number[] }).data, extent!, meta)
+    const labels = buildPanPreviewCategoryLabels((option.xAxis as { data: number[] }).data, extent, meta)
     expect(labels).not.toBeNull()
-    chart.setOption({ xAxis: { min: extent!.min, max: extent!.max, axisLabel: labels! } } as never)
+    chart.setOption({ xAxis: { min: extent.min, max: extent.max, axisLabel: labels } } as never)
     const panLabels = xAxisLabels(chart)
-    console.log('REST:', JSON.stringify(restLabels))
-    console.log(`PAN +${bands} bands:`, JSON.stringify(panLabels))
 
     // The exposed left edge is completed with a continuation tick from the
     // locked phase grid: one interval before the pre-drag window start.
     const leadingEdge = panLabels.find((l) => l.tick < 0)
     expect(leadingEdge).toBeDefined()
-    expect(leadingEdge!.tick).toBe(-10)
+    expect(leadingEdge?.tick).toBe(-10)
     const continuationMs = meta.phaseMs - meta.intervalMs
-    expect(leadingEdge!.label).toBe(formatTimeAxisLabel(continuationMs, meta.spanMs, meta.intervalMs))
+    expect(leadingEdge?.label).toBe(formatTimeAxisLabel(continuationMs, meta.spanMs, meta.intervalMs))
 
     // Pre-existing labels keep their absolute times and slide right with the cells.
     restLabels.forEach((rest) => {
@@ -114,13 +112,11 @@ describe('heatmap x-axis pan preview (Grafana drag rules on a category axis)', (
     const restLabels = xAxisLabels(chart)
 
     const bands = 11
-    const extent = computeCategoryPanExtent(bandCount, (bands * PLOT_WIDTH) / bandCount, PLOT_WIDTH)!
-    const labels = buildPanPreviewCategoryLabels((option.xAxis as { data: number[] }).data, extent, meta)!
+    const extent = computeCategoryPanExtent(bandCount, -bands * STEP_SECONDS * 1000, STEP_SECONDS * 1000)
+    const labels = buildPanPreviewCategoryLabels((option.xAxis as { data: number[] }).data, extent, meta)
     chart.setOption({ xAxis: { min: extent.min, max: extent.max, axisLabel: labels } } as never)
 
-    // Abort: snap back to the rest extent + static handlers. Compare tick + label
-    // only — the plot rect stays locked until the next full option sync.
-    chart.setOption({ xAxis: { min: 0, max: bandCount - 1, axisLabel: meta.staticAxisLabel } } as never)
+    chart.setOption(option, { notMerge: true })
     const restored = xAxisLabels(chart).map(({ tick, label }) => ({ tick, label }))
     expect(restored).toEqual(restLabels.map(({ tick, label }) => ({ tick, label })))
     chart.dispose()
@@ -131,20 +127,19 @@ describe('heatmap x-axis pan preview (Grafana drag rules on a category axis)', (
       intervalMs: 120_000,
       phaseMs: 1_000_000_000,
       spanMs: 1_200_000,
-      staticAxisLabel: { interval: () => false, formatter: () => '' },
     }
     const bands = Array.from({ length: 10 }, (_, i) => 1_000_000_000 + i * 30_000)
     const labels = buildPanPreviewCategoryLabels(bands, { min: -2, max: 9 }, meta)
     expect(labels).not.toBeNull()
     // Ticks on the phase grid (interval = 4 steps); the window here starts at
     // rank -2, so the first tick inside is rank 0.
-    expect(labels!.interval(-4)).toBe(false)
-    expect(labels!.interval(0)).toBe(true)
-    expect(labels!.interval(4)).toBe(true)
-    expect(labels!.interval(1)).toBe(false)
+    expect(labels?.interval(-4)).toBe(false)
+    expect(labels?.interval(0)).toBe(true)
+    expect(labels?.interval(4)).toBe(true)
+    expect(labels?.interval(1)).toBe(false)
     // formatter receives the extent-relative index (tickValue - extent.min).
-    expect(labels!.formatter(undefined, 0 + 2)).not.toBe('')
-    expect(labels!.formatter(undefined, 1 + 2)).toBe('')
+    expect(labels?.formatter(undefined, 0 + 2)).not.toBe('')
+    expect(labels?.formatter(undefined, 1 + 2)).toBe('')
 
     expect(buildPanPreviewCategoryLabels([1_000_000_000], { min: 0, max: 0 }, meta)).toBeNull()
     expect(buildPanPreviewCategoryLabels([1_000_000_000, 1_000_000_000], { min: 0, max: 1 }, meta)).toBeNull()

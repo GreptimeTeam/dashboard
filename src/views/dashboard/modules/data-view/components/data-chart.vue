@@ -23,7 +23,13 @@
             </a-button>
           </a-space>
         </template>
-        <Chart :height="chartHeight" :option="chartOptions" :update-options="updateOptions" />
+        <TimeSeriesChart
+          v-if="isTimestamp && chartOptions.xAxis"
+          :options="chartOptions"
+          :height="chartHeight"
+          :interaction="false"
+        />
+        <Chart v-else :height="chartHeight" :option="chartOptions" :update-options="updateOptions" />
       </a-spin>
       <a-row class="chart-toolbar">
         <a-form class="chart-form" layout="inline" :model="chartForm">
@@ -78,12 +84,17 @@
 </template>
 
 <script lang="ts" setup>
-  import type { PropType } from 'vue'
+  import { shallowRef, type PropType } from 'vue'
   import type { datasetType, ResultType, ChartFormType, SeriesType } from '@/store/modules/code-run/types'
   import useDataChart from '@/hooks/data-chart'
   import { groupByToMap } from '@/utils'
   import { useDateTimeFormat } from '@/hooks'
-  import { chartTypeOptions, updateOptions } from '../../../config'
+  import TimeSeriesChart from '@/components/time-series-chart/index.vue'
+  import { timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
+  import { convertTimestampToMilliseconds } from '@/utils/date-time'
+  import chartTheme from '@/components/chart/chartTheme.json'
+  import type { EChartsOption } from 'echarts'
+  import { chartTypeOptions, updateOptions, timestampTypes } from '../../../config'
 
   const props = defineProps({
     data: {
@@ -115,7 +126,7 @@
 
   const isGroupByDisabled = ref(false)
   const isChartLoading = ref(false)
-  const chartOptions = ref({})
+  const chartOptions = shallowRef<EChartsOption>({})
   const seriesCount = ref(0)
   const chartHeight = ref('330px')
   const chartWidth = ref<number>(596)
@@ -212,6 +223,29 @@
     return { series, legendNames, dataset }
   }
 
+  const isTimestamp = computed(() => timestampTypes.includes(chartForm.xAxisType.data_type))
+
+  // Keep the original query rows untouched for the table and other chart selections.
+  const normalizeTimeColumn = (dataset: datasetType[]) => {
+    const index = props.data.dimensionsAndXName.dimensions.findIndex((d) => d.name === chartForm.xAxisType.name)
+    let min = Infinity
+    let max = -Infinity
+    dataset.forEach((entry) => {
+      if (!entry.source) return
+      entry.source = entry.source.flatMap((row) => {
+        if (row[index] == null) return []
+        const ms = convertTimestampToMilliseconds(Number(row[index]), chartForm.xAxisType.data_type)
+        if (!Number.isFinite(ms)) return []
+        min = Math.min(min, ms)
+        max = Math.max(max, ms)
+        const copy = row.slice()
+        copy[index] = ms
+        return [copy]
+      })
+    })
+    return max > min ? timeAxis(min, max) : { type: 'time', clipBarsToGrid: true }
+  }
+
   const makeOptions = () => {
     const { series, legendNames, dataset } = getChartConfig(chartForm.selectedYTypes)
     const xAxis: any = {
@@ -225,7 +259,7 @@
 
     const dataType = chartForm.xAxisType.data_type
 
-    if (dataType !== 'TimestampMillisecond') {
+    if (!isTimestamp.value) {
       xAxis.axisLabel.formatter = (value: number) => {
         return formatDateTime(value, dataType) ?? String(value)
       }
@@ -239,22 +273,6 @@
       }
       xAxis.min = (value: any) => {
         return value.min
-      }
-    } else {
-      xAxis.type = 'time'
-      // Format time axis labels and tooltip for TimestampMillisecond
-      xAxis.axisLabel = {
-        formatter: (value: number) => {
-          return formatDateTime(value, 'TimestampMillisecond') ?? String(value)
-        },
-      }
-      xAxis.axisPointer = {
-        label: {
-          formatter: (params: any) => {
-            const { value } = params
-            return formatDateTime(value, 'TimestampMillisecond') ?? String(value)
-          },
-        },
       }
     }
 
@@ -309,43 +327,42 @@
         top: 12,
         bottom: gridToBottom,
       },
-      tooltip: {
-        trigger: 'axis',
-        appendToBody: true,
-        formatter: (params: any) => {
-          if (!params || !Array.isArray(params) || params.length === 0) return ''
-          const param = params[0]
-          const timeValue = param.value[0] || param.axisValue
+      ...(isTimestamp.value ? { animation: false, color: chartTheme.color } : {}),
+      tooltip: isTimestamp.value
+        ? timeTooltip({ bar: chartForm.chartType === 'bar' })
+        : {
+            trigger: 'axis',
+            appendToBody: true,
+            formatter: (params: any) => {
+              if (!params || !Array.isArray(params) || params.length === 0) return ''
+              const param = params[0]
+              const timeValue = param.value[0] || param.axisValue
 
-          // Format time based on data type
-          const timeStr = formatDateTime(timeValue, dataType) ?? String(timeValue)
+              // Format time based on data type
+              const timeStr = formatDateTime(timeValue, dataType) ?? String(timeValue)
 
-          let content = `<div style="margin-bottom: 8px; font-weight: 600;">${timeStr}</div>`
+              let content = `<div style="margin-bottom: 8px; font-weight: 600;">${timeStr}</div>`
 
-          params.forEach((p: any) => {
-            const value = p.value[1] !== undefined ? p.value[1] : p.value
-            if (value === null || value === undefined) return
+              params.forEach((p: any) => {
+                const value = p.value[1] !== undefined ? p.value[1] : p.value
+                if (value === null || value === undefined) return
 
-            content += `
+                content += `
               <div style="margin: 2px 0;">
                 <span style="display: inline-block; width: 10px; height: 10px; background: ${p.color}; border-radius: 50%; margin-right: 8px;"></span>
                 <span>${p.seriesName}:</span>
                 <span style="float: right; margin-left: 20px;">${value}</span>
               </div>
             `
-          })
+              })
 
-          return content
-        },
-      },
-      dataset,
-      xAxis,
-      yAxis: {
-        axisLine: {
-          lineStyle: {
-            type: 'solid',
+              return content
+            },
           },
-        },
+      dataset,
+      xAxis: isTimestamp.value ? normalizeTimeColumn(dataset) : xAxis,
+      yAxis: {
+        axisLine: isTimestamp.value ? timeSeriesYAxisLine : { lineStyle: { type: 'solid' } },
         min: 'dataMin',
         max: 'dataMax',
       },
@@ -375,11 +392,9 @@
   })
 
   const drawChart = () => {
-    const MENU_WIDTH = 242
-    const modalElement = ref<any>()
     chartWidth.value = 800
 
-    chartOptions.value = makeOptions()
+    chartOptions.value = makeOptions() as EChartsOption
   }
 
   const showChart = () => {

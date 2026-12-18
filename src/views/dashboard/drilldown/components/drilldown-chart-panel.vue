@@ -12,11 +12,8 @@
   )
     Chart(
       :key="resolvedRenderKey"
-      time-interaction
       :height="heightStyle"
       :options="option"
-      :brush-select="false"
-      :time-window-ms="timeWindowMs"
       @time-range-change="onTimeRangeChange"
     )
     .drilldown-chart-panel__mask(v-if="loading")
@@ -29,7 +26,7 @@
 <script setup lang="ts">
   import { computed, ref, useSlots } from 'vue'
   import type { EChartsOption } from 'echarts'
-  import Chart from '@/components/raw-chart/index.vue'
+  import Chart from '@/components/time-series-chart/index.vue'
   import { useDrilldownContext } from '@/observability/context'
   import useDrilldownChartTime from '@/observability/use-drilldown-chart-time'
 
@@ -53,7 +50,7 @@
       emptyMessage: null,
       unsupportedMessage: null,
       renderKey: undefined,
-      keepChartWhileLoading: false,
+      keepChartWhileLoading: true,
       showFooter: true,
       chartTitle: undefined,
       chartClass: () => ({}),
@@ -64,7 +61,7 @@
   const slots = useSlots()
   const rootRef = ref<HTMLElement | null>(null)
   const plotRef = ref<HTMLElement | null>(null)
-  const { timeWindowMs, onTimeRangeChange } = useDrilldownChartTime(ctx)
+  const { onTimeRangeChange } = useDrilldownChartTime(ctx)
 
   const heightStyle = computed(() => (typeof props.height === 'number' ? `${props.height}px` : props.height))
   const hasOption = computed(() => Boolean(props.option))

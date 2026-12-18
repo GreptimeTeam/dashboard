@@ -62,10 +62,7 @@
 
   const chartHeightPx = computed(() => props.height ?? 140)
   const chartRenderKey = computed(
-    () =>
-      `${props.metric}:${redMetricChartKind(props.metric)}:${ctx.query.refreshKey.value}:${
-        ctx.query.time.value
-      }:${ctx.query.rangeTime.value.join(',')}:${ctx.semantics.traces.table.value}`
+    () => `${props.metric}:${redMetricChartKind(props.metric)}:${ctx.semantics.traces.table.value}`
   )
 
   async function load() {
@@ -102,7 +99,7 @@
           cellUnit: 'none',
           yUnit: 's',
           timeRange,
-          stepSeconds: volumeIntervalSecondsFromRange(ctx.query.time.value, ctx.query.rangeTime.value),
+          stepSeconds: volumeIntervalSecondsFromRange(ctx.query.time.value, ctx.query.rangeTime.value.map(Number)),
           plotHeightPx: chartHeightPx.value,
         })
         return

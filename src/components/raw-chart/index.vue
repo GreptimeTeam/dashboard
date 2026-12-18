@@ -13,40 +13,29 @@
 </template>
 
 <script setup lang="ts">
-  import { ref, onMounted, onBeforeUnmount, onUnmounted, nextTick, watch, computed } from 'vue'
+  import { ref, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
   import { useResizeObserver } from '@vueuse/core'
   import * as echarts from 'echarts'
   import type { EChartsOption } from 'echarts'
-  import { attachTimeInteraction, getGridRect, toUnixTimeRangeSeconds, type ChartTimeRangeMs } from './time-interaction'
+  import { attachTimeInteraction, getGridRect, toUnixTimeRangeSeconds } from './time-interaction'
 
   interface Props {
     options: EChartsOption
     height?: string
     /**
-     * Keep ECharts area-zoom brush cursor active (metrics-query style).
-     * Ignored when `timeInteraction` is enabled.
-     */
-    brushSelect?: boolean
-    /**
      * Grafana-style plot drag zoom + x-axis pan.
      * Emits `timeRangeChange` with unix-second `[start, end]` on commit.
      */
     timeInteraction?: boolean
-    /** Authoritative time window (ms) for pan/zoom math. Falls back to axis min/max. */
-    timeWindowMs?: ChartTimeRangeMs | null
   }
 
   const props = withDefaults(defineProps<Props>(), {
     height: '400px',
-    brushSelect: true,
     timeInteraction: false,
-    timeWindowMs: null,
   })
 
   const emit = defineEmits<{
-    (e: 'datazoom', value: any): void
-    (e: 'ready', chart: echarts.ECharts): void
-    /** Unix seconds `[start, end]` — same shape as metrics-query dataZoom handler. */
+    (e: 'layout', chart: echarts.ECharts, options: EChartsOption): void
     (e: 'timeRangeChange', value: [number, number]): void
   }>()
 
@@ -58,14 +47,12 @@
   let axisPointerDownHandler: ((e: PointerEvent) => void) | null = null
   /** Block Vue→ECharts option sync while the user is dragging (prevents axis snap-back). */
   let interactionLocked = false
+  // Hold the released axis until the new query supplies an option. Never replay
+  // pending data from the old window over a successful pan.
+  let releasedAxis: EChartsOption['xAxis'] | undefined
   let pendingOptions: EChartsOption | null = null
 
-  const isUnmounting = ref(false)
-  onBeforeUnmount(() => {
-    isUnmounting.value = true
-  })
-
-  const brushSelectEnabled = computed(() => props.brushSelect && !props.timeInteraction)
+  let isUnmounting = false
 
   const attachWheelPassthrough = () => {
     if (!chartContainer.value) return
@@ -75,26 +62,13 @@
     }
     el.addEventListener('wheel', onWheel, { capture: true, passive: false })
     removeWheelListener = () => {
-      el.removeEventListener('wheel', onWheel, { capture: true } as any)
+      el.removeEventListener('wheel', onWheel, true)
       removeWheelListener = null
     }
   }
 
-  const activateBrushSelect = () => {
-    if (!brushSelectEnabled.value || !chartInstance) {
-      return
-    }
-    requestAnimationFrame(() => {
-      chartInstance?.dispatchAction({
-        type: 'takeGlobalCursor',
-        key: 'dataZoomSelect',
-        dataZoomSelectActive: true,
-      })
-    })
-  }
-
   const syncAxisPanOverlay = () => {
-    if (!props.timeInteraction || !chartInstance || isUnmounting.value) {
+    if (!props.timeInteraction || !chartInstance || isUnmounting) {
       axisPanBox.value = null
       return
     }
@@ -105,7 +79,7 @@
     }
     const dom = chartInstance.getDom()
     const axisTop = rect.y + rect.height
-    const axisHeight = Math.max(28, dom.clientHeight - axisTop)
+    const axisHeight = Math.min(24, dom.clientHeight - axisTop)
     axisPanBox.value = {
       left: `${rect.x}px`,
       width: `${rect.width}px`,
@@ -114,10 +88,20 @@
     }
   }
 
+  let resizePending = false
   const resizeChart = () => {
-    if (chartInstance && chartContainer.value && !isUnmounting.value) {
+    if (interactionLocked) {
+      resizePending = true
+      return
+    }
+    resizePending = false
+    if (chartInstance && chartContainer.value && !isUnmounting) {
       try {
         chartInstance.resize()
+        if (releasedAxis) {
+          chartInstance.setOption(props.options, { notMerge: true })
+          chartInstance.setOption({ xAxis: releasedAxis })
+        } else emit('layout', chartInstance, props.options)
         syncAxisPanOverlay()
       } catch (error) {
         console.warn('Failed to resize chart:', error)
@@ -125,25 +109,23 @@
     }
   }
 
-  useResizeObserver(chartContainer, () => {
-    if (!isUnmounting.value) {
-      resizeChart()
-    }
-  })
+  useResizeObserver(chartContainer, resizeChart)
+
+  const renderOptions = (options: EChartsOption) => {
+    if (!chartInstance || isUnmounting) return
+    releasedAxis = undefined
+    chartInstance.setOption(options, { notMerge: true })
+    emit('layout', chartInstance, options)
+    nextTick(syncAxisPanOverlay)
+  }
 
   const applyOptions = (options: EChartsOption) => {
     nextTick(() => {
-      if (interactionLocked || !chartInstance || isUnmounting.value) {
+      if (interactionLocked) {
+        pendingOptions = props.options
         return
       }
-      chartInstance.setOption(options, {
-        notMerge: true,
-        lazyUpdate: false,
-      })
-      nextTick(() => {
-        activateBrushSelect()
-        syncAxisPanOverlay()
-      })
+      renderOptions(options)
     })
   }
 
@@ -157,20 +139,23 @@
 
   const bindTimeInteraction = () => {
     clearTimeInteraction()
-    if (!props.timeInteraction || !chartInstance || isUnmounting.value) {
+    if (!props.timeInteraction || !chartInstance || isUnmounting) {
       return
     }
 
     const bound = attachTimeInteraction(chartInstance, {
-      isEnabled: () => props.timeInteraction && !isUnmounting.value,
-      getTimeWindowMs: () => {
-        if (props.timeWindowMs && props.timeWindowMs.toMs > props.timeWindowMs.fromMs) {
-          return props.timeWindowMs
-        }
-        return null
+      isEnabled: () => props.timeInteraction && !isUnmounting,
+      commitPan: (axis) => {
+        releasedAxis = axis
+        pendingOptions = null
+      },
+      restoreOptions: () => {
+        if (releasedAxis) chartInstance?.setOption({ xAxis: releasedAxis })
+        else pendingOptions = props.options
       },
       onInteractionLock: (locked) => {
         interactionLocked = locked
+        if (!locked && resizePending && !isUnmounting) resizeChart()
         if (!locked && pendingOptions) {
           const options = pendingOptions
           pendingOptions = null
@@ -194,68 +179,19 @@
     axisPointerDownHandler?.(e)
   }
 
-  const emitReady = () => {
-    if (!chartInstance || isUnmounting.value) {
-      return
-    }
-    emit('ready', chartInstance)
-  }
-
-  const initChartIfNeeded = () => {
-    if (!chartContainer.value || !props.options || chartInstance || isUnmounting.value) {
-      return
-    }
-    chartInstance = echarts.init(chartContainer.value)
-    chartInstance.setOption(props.options, {
-      notMerge: true,
-      lazyUpdate: false,
-    })
-    nextTick(() => {
-      activateBrushSelect()
-      bindTimeInteraction()
-      emitReady()
-    })
-    chartInstance.on('datazoom', (event) => {
-      emit('datazoom', event)
-    })
-    attachWheelPassthrough()
-  }
-
   onMounted(() => {
-    initChartIfNeeded()
+    if (!chartContainer.value) return
+    chartInstance = echarts.init(chartContainer.value)
+    renderOptions(props.options)
+    attachWheelPassthrough()
+    nextTick(bindTimeInteraction)
   })
 
-  watch(
-    () => props.options,
-    (newOptions) => {
-      if (!chartContainer.value || isUnmounting.value || !newOptions) return
+  watch(() => props.options, applyOptions, { deep: true, flush: 'post' })
+  watch(() => props.timeInteraction, bindTimeInteraction, { flush: 'post' })
 
-      if (!chartInstance) {
-        initChartIfNeeded()
-        return
-      }
-
-      if (interactionLocked) {
-        pendingOptions = newOptions
-        return
-      }
-
-      applyOptions(newOptions)
-    },
-    { deep: true, flush: 'post' }
-  )
-
-  watch(
-    () => [props.brushSelect, props.timeInteraction] as const,
-    () => {
-      nextTick(() => {
-        activateBrushSelect()
-        bindTimeInteraction()
-      })
-    }
-  )
-
-  onUnmounted(() => {
+  onBeforeUnmount(() => {
+    isUnmounting = true
     clearTimeInteraction()
     if (removeWheelListener) removeWheelListener()
     if (chartInstance) {
@@ -265,7 +201,6 @@
   })
 
   defineExpose({
-    resizeChart,
     getInstance: () => chartInstance,
   })
 </script>

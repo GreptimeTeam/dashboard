@@ -63,13 +63,13 @@ const executeQuery = async (query: string) => {
     throw new Error(i18n.global.t('metrics.queryEmpty'))
   }
 
-  // Align the range to step boundaries so every request uses clean timestamps.
+  // Only relative refreshes follow the query step. Keep explicit pan bounds intact.
   const [rawStart, rawEnd] = unixTimeRange()
   const stepValue = currentStep.value || 1
   queryStep.value = stepValue
   const duration = rawEnd - rawStart
   const alignedEnd = Math.floor(rawEnd / stepValue) * stepValue
-  const actualTimeRange = [alignedEnd - duration, alignedEnd]
+  const actualTimeRange = rangeTime.value.length === 2 ? [rawStart, rawEnd] : [alignedEnd - duration, alignedEnd]
 
   currentTimeRange.value = actualTimeRange
   const [start, end] = actualTimeRange

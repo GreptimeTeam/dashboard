@@ -142,12 +142,8 @@
       stableWidthBucket.value = next
     }
   })
-  const chartRenderKey = computed(
-    () =>
-      `${props.breakdown}:${props.labelCol ?? ''}:${props.labelValue ?? ''}:${ctx.query.refreshKey.value}:${
-        ctx.query.time.value
-      }:${ctx.query.rangeTime.value.join(',')}:${stableWidthBucket.value}`
-  )
+  const chartRenderKey = computed(() => `${props.breakdown}:${props.labelCol ?? ''}:${props.labelValue ?? ''}`)
+
   function seriesColor(name: string): string {
     if (props.breakdown !== 'column') {
       return logLevelColor(name, isDark.value)

@@ -148,8 +148,10 @@ a-trigger#time-select(
   const absoluteTimeLabel = computed(() => {
     if (props.timeRange.length !== 2) return props.emptyStr
     const [startDayjs, endDayjs] = props.timeRange.map(toTimezoneTime)
-    const formattedStart = startDayjs.format('YYYY-MM-DD HH:mm:ss')
-    const formattedEnd = endDayjs.format('YYYY-MM-DD HH:mm:ss')
+    const format =
+      startDayjs.millisecond() || endDayjs.millisecond() ? 'YYYY-MM-DD HH:mm:ss.SSS' : 'YYYY-MM-DD HH:mm:ss'
+    const formattedStart = startDayjs.format(format)
+    const formattedEnd = endDayjs.format(format)
 
     return `${formattedStart} - ${formattedEnd}`
   })
