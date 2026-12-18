@@ -43,6 +43,36 @@ describe('Table Query chart', () => {
     }
   })
 
+  it('renders only the current SQL alias in the legend when switching back to an earlier result', () => {
+    const option = (name: string, value: number) =>
+      queryChartOption(
+        [
+          {
+            name,
+            valid: 2,
+            data: [
+              [start, value],
+              [start + 1000, value + 1],
+            ],
+          },
+        ],
+        'line'
+      )
+    const low = option('low_cpu', 10)
+    const high = option('high_cpu', 30)
+    const chart = echarts.init(null, null, { ssr: true, renderer: 'svg', width: 900, height: 280 })
+    try {
+      for (const current of [low, high, low]) {
+        chart.setOption(current, { notMerge: true })
+        const svg = chart.renderToSVGString()
+        expect(svg).toContain(current === low ? 'low_cpu' : 'high_cpu')
+        expect(svg).not.toContain(current === low ? 'high_cpu' : 'low_cpu')
+      }
+    } finally {
+      chart.dispose()
+    }
+  })
+
   it('retains all samples on dense lines and keeps single points and scatter visible', () => {
     const rows = Array.from({ length: 200 }, (_, i) => [null, nanos(i), i])
     const items = querySeries({ schema, rows }, form)

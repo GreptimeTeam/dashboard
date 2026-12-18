@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures'
+import { expectChartDrawn } from '../oracle'
 import { EXPECT } from '../data/dataset'
-import { queryUrl, runTableSql, sqlRecords, visit, waitSql } from '../helpers'
+import { ACTIVE_RESULT, queryUrl, runTableSql, sqlRecords, visit, waitSql } from '../helpers'
 
 test.describe('table query', () => {
   test('table details keep columns expanded and load statistics automatically', async ({ app }) => {
@@ -58,8 +59,31 @@ test.describe('table query', () => {
       ['INFO', EXPECT.logs.info],
       ['WARN', EXPECT.logs.warn],
     ])
-    // Keep-alive page: earlier results stay mounted, so match the row by content.
-    await expect(app.locator('.vxe-body--row', { hasText: 'ERROR' }).first()).toContainText(String(EXPECT.logs.error))
+    // Scope to the active result because previous query tabs remain mounted.
+    const grid = app.locator(`${ACTIVE_RESULT} .query-result-table-container`).last()
+    for (const [severity, count] of rows) {
+      const row = grid.locator('.vxe-body--row').filter({ has: app.getByText(String(severity), { exact: true }) })
+      await expect(row.getByText(String(count), { exact: true })).toBeVisible()
+    }
+  })
+
+  test('switches a SQL result from grid to chart and back with the same values', async ({ app }) => {
+    const sql =
+      "SELECT greptime_timestamp, greptime_value AS cpu FROM e2e_cpu_usage WHERE instance = 'e2e-host-1' ORDER BY greptime_timestamp LIMIT 60"
+    await runTableSql(app, sql)
+    const scope = ACTIVE_RESULT
+    const result = app.locator(scope).last()
+    const firstRow = result.locator('.vxe-body--row').first()
+    await expect(firstRow.getByText('20', { exact: true })).toBeVisible()
+    const buttons = result.locator('.view-switch button')
+    await buttons.last().click()
+    await expectChartDrawn(app, scope)
+    await result.locator('canvas').first().hover()
+    await expect(app.getByText(/●\s*cpu:\s*2\d\b/)).toBeVisible()
+    await buttons.first().click()
+    await expect(result.locator('canvas')).toHaveCount(0)
+    await expect(firstRow.getByText('20', { exact: true })).toBeVisible()
+    await expect(result.locator('.result-row-count')).toHaveText(/^60\s/)
   })
 
   test('first paint runs a queryId share link', async ({ app }) => {
@@ -104,8 +128,8 @@ test.describe('table query', () => {
     await runTableSql(app, sql)
     expect((await sqlRecords(await response)).rows).toHaveLength(EXPECT.logs.total)
 
-    const grid = app.locator('.query-result-table-container:visible').last()
-    const counter = app.locator('.result-container:visible .result-row-count').last()
+    const grid = app.locator(`${ACTIVE_RESULT} .query-result-table-container`).last()
+    const counter = app.locator(`${ACTIVE_RESULT} .result-row-count`).last()
     await expect(grid.getByText('e2e-log-58', { exact: true }).first()).toBeVisible()
     await expect(counter).toHaveText(new RegExp(`^${EXPECT.logs.total}\\s`))
     await expect(grid.locator('.dg-pager')).toHaveCount(0)
@@ -121,7 +145,7 @@ test.describe('table query', () => {
     const response = waitSql(app, sql)
     await runTableSql(app, sql)
     expect((await sqlRecords(await response)).rows).toHaveLength(0)
-    await expect(app.locator('.result-container:visible .result-row-count').last()).toHaveText(/^0\s/)
+    await expect(app.locator(`${ACTIVE_RESULT} .result-row-count`).last()).toHaveText(/^0\s/)
   })
 
   test('keeps the scroll position and matching total as time pages are appended', async ({ app }) => {
@@ -157,10 +181,10 @@ test.describe('table query', () => {
 
     try {
       await runTableSql(app, sql)
-      const grid = app.locator('.query-result-table-container:visible').last()
+      const grid = app.locator(`${ACTIVE_RESULT} .query-result-table-container`).last()
       const scrollbar = grid.locator('.vxe-table--scroll-y-handle')
       const more = grid.locator('button.dg-load-more')
-      const counter = app.locator('.result-container:visible .result-row-count').last()
+      const counter = app.locator(`${ACTIVE_RESULT} .result-row-count`).last()
       const offset = () => scrollbar.evaluate((element) => element.scrollTop)
       const height = () => scrollbar.evaluate((element) => element.scrollHeight)
       const counts = await app.evaluate(() =>
@@ -236,7 +260,7 @@ test.describe('table query', () => {
     })
     try {
       await runTableSql(app, select)
-      const result = app.locator('.result-container:visible').last()
+      const result = app.locator(ACTIVE_RESULT).last()
       await expect(result.locator('.arco-alert')).toHaveCount(0)
       expect(sent).toMatch(/LIMIT 10001$/)
       const counter = result.locator('.result-row-count')

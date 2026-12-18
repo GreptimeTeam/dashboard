@@ -1,0 +1,101 @@
+import { test, expect } from '../fixtures'
+import { E2E_DB, SEED_START, utcTimestamp } from '../env'
+import { ACTIVE_RESULT, logsUrl, tracesUrl, queryUrl, visit } from '../helpers'
+import { runSql } from '../data/sql'
+
+const table = 'e2e_grid_p0'
+const payload = (i: number) => `value-${i}-${'0123456789'.repeat(70)}`
+const fields = Array.from({ length: 10 }, (_, i) => `field_${i}`)
+test.beforeAll(async () => {
+  await runSql(
+    `CREATE TABLE IF NOT EXISTS ${E2E_DB}.${table} ("timestamp" TIMESTAMP TIME INDEX, trace_id STRING, span_id STRING, parent_span_id STRING, service_name STRING, span_name STRING, duration_ns INT64, ${fields
+      .map((f) => f + ' STRING')
+      .join(',')}, "message" STRING, PRIMARY KEY(trace_id,span_id))`
+  )
+  const rows = Array.from(
+    { length: 80 },
+    (_, i) =>
+      `('${utcTimestamp(SEED_START + i)}','trace-${i}','span-${i}',NULL,'grid','read',1000000,${fields
+        .map((f) => `'${f}-${i}'`)
+        .join(',')},'${payload(i)}')`
+  )
+  await runSql(`INSERT INTO ${E2E_DB}.${table} VALUES ${rows.join(',')}`)
+})
+
+for (const kind of ['query', 'logs', 'traces']) {
+  test(`${kind} keeps pinned rows aligned and copies the scrolled cell before filtering`, async ({ app }) => {
+    const open = async (filtered: boolean) => {
+      const conditions = filtered ? [{ field: 'trace_id', operator: '=', value: 'trace-79' }] : []
+      const url =
+        kind === 'query'
+          ? queryUrl(
+              `SELECT * FROM ${table} ${
+                filtered ? "WHERE trace_id = 'trace-79'" : ''
+              } ORDER BY "timestamp" DESC LIMIT 80`
+            )
+          : kind === 'logs'
+          ? logsUrl({ table, conditions })
+          : tracesUrl({ table, conditions })
+      await visit(app, url)
+    }
+    await open(false)
+    const grid = app
+      .locator(
+        kind === 'query'
+          ? `${ACTIVE_RESULT} .data-grid`
+          : kind === 'logs'
+          ? '#log-table-container .data-grid'
+          : '.trace_table'
+      )
+      .last()
+    await expect(grid.getByText('trace-79', { exact: true }).first()).toBeVisible()
+    // Distinct clipboard expectations prevent a previous page's copy from passing here.
+    const index = ['query', 'logs', 'traces'].indexOf(kind)
+    // Horizontal virtualisation unmounts span_id. Capture its row before scrolling right.
+    const source = grid
+      .getByText('span-' + index, { exact: true })
+      .first()
+      .locator('xpath=ancestor::tr')
+    let rowId = ''
+    for (const dir of ['y', 'x']) {
+      const scroll = grid.locator(`.vxe-table--scroll-${dir}-handle`)
+      await scroll.evaluate((el, d) => {
+        if (d === 'y') el.scrollTop = el.scrollHeight
+        else el.scrollLeft = el.scrollWidth
+      }, dir)
+      await expect
+        .poll(() => scroll.evaluate((el, d) => (d === 'y' ? el.scrollTop : el.scrollLeft), dir))
+        .toBeGreaterThan(0)
+      if (dir === 'y') {
+        await expect(source).toBeInViewport()
+        rowId = (await source.getAttribute('rowid'))!
+        expect(rowId).toBeTruthy()
+      }
+    }
+    const value = payload(index)
+    const cell = grid.getByText(value, { exact: true }).first()
+    await expect(cell).toBeInViewport()
+    const pinned = grid.locator('.vxe-table--fixed-left-wrapper .vxe-body--row').nth(-1 - index)
+    await expect(pinned).toBeInViewport()
+    const row = cell.locator('xpath=ancestor::tr')
+    await expect(row).toHaveAttribute('rowid', rowId)
+    await expect(pinned).toHaveAttribute('rowid', rowId)
+    expect(Math.abs((await pinned.boundingBox())!.y - (await row.boundingBox())!.y)).toBeLessThan(1)
+    await cell.hover()
+    await expect(app.locator('.dg-cell-detail__content:visible')).toHaveText(value)
+    await app.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(app.url()).origin })
+    try {
+      await cell.click()
+      await expect(grid.locator('.dg-cell-focused').first()).toContainText(value)
+      await app.keyboard.press('ControlOrMeta+c')
+      await expect.poll(() => app.evaluate(() => navigator.clipboard.readText())).toBe(value)
+    } finally {
+      await app.context().clearPermissions()
+    }
+    await open(true)
+    await expect(grid.getByText('trace-79', { exact: true }).first()).toBeVisible()
+    await expect(grid.getByText('trace-78', { exact: true })).toHaveCount(0)
+    await expect(grid.locator('.dg-cell-focused')).toHaveCount(0)
+    await expect(app.locator('.dg-cell-detail__content:visible')).toHaveCount(0)
+  })
+}

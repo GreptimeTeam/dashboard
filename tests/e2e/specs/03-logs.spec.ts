@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, recordPagingFailure } from '../fixtures'
 import { EXPECT } from '../data/dataset'
 import { SEED_START, timeRangeQuery, utcTimestamp } from '../env'
 import { logsUrl, visit, waitSql } from '../helpers'
@@ -118,8 +118,10 @@ test.describe('logs query', () => {
       await grid.locator('.vxe-table--scroll-y-handle').evaluate((el) => {
         el.scrollTop = el.scrollHeight
       })
-      await more.click()
-      await expect(more).toContainText(/retry|重试|再試行/i)
+      await recordPagingFailure(app, async () => {
+        await more.click()
+        await expect(more).toContainText(/retry|重试|再試行/i)
+      })
       await more.press('Enter')
       await expectPageShown(app, 10)
       expect(requests).toHaveLength(2)

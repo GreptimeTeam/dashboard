@@ -1,39 +1,53 @@
 # End-to-end suite
 
+[Dashboard 回归测试方案与覆盖评审](./regression-plan.md)
+
 Single-session Playwright suite for the dashboard. Every worker boots the app once and navigates
 by deep link; it runs against the **built** app (`dist/`), served by `vite preview`, not the dev
 server.
 
 ```bash
+pnpm test         # Vitest, no browser or database required
+pnpm e2e:p0       # 8 cross-view regressions, one isolated GreptimeDB instance
+pnpm e2e:core     # Table Query, Metrics, Logs and Traces on seeded data
 pnpm e2e          # build check -> seed -> run everything -> write artifacts/e2e/report.html
 pnpm e2e:smoke    # the six @smoke cases only
 pnpm e2e:seed     # just build/verify the test database (idempotent, ~150ms)
 pnpm e2e:report   # open the report
 ```
 
-That is the whole interface: no flags, no tuning. Prerequisites are a GreptimeDB on
+Browser tests require an isolated GreptimeDB on
 `http://127.0.0.1:4000` and a current `dist/` (`pnpm e2e` tells you to run `pnpm build` if it is
 stale, and refuses to test a build served from somewhere else).
 
-## Scope: common flows only
+The P0 suite uses one instance for all queries and writes. It needs permission to create
+and remove a temporary database on that instance for the schema-switch case. The paging
+test checks downloaded CSV data after each append. The grid tests use Chromium clipboard
+permissions limited to the preview origin. See [the regression plan](regression-plan.md).
 
-The suite covers the paths a user actually walks — open a page, run a query, filter, drill down,
-create/delete an object — and deliberately does **not** test error injection (invalid SQL, missing
-tables, malformed line protocol). Those belong in unit/API tests: they are cheap there and only add
-noise and blank end-state screenshots here.
+For an existing local instance with a matching dataset, use `E2E_REUSE_DB=1 pnpm e2e:core`.
+This prevents global setup from rebuilding the database or changing shared Flow, Pipeline
+and dashboard objects. Tests still write fixture tables and create and remove their own
+temporary schema. A missing or unreadable dataset version stops the run.
 
-## What the assertions may look at
+## CI
 
-This is the rule review should enforce. An assertion may use:
+[Node.js CI](../../.github/workflows/node.js.yml) runs Vitest, builds once, then runs the
+core suite against a fresh GreptimeDB v1.3.0 container with Chromium. Focused tests and
+skips fail the core run. Failure reports and Playwright traces are retained for seven days.
+An intentional retry error can appear under `expected-failure.txt` in the report.
+Unrelated or repeated warnings remain under `warnings.txt`.
 
-1. **what the user can see** — a count the page reports (`.results-count`), a cell's text, a
-   chart's ink (`expectChartDrawn`);
-2. **what the database really holds** — `dbTotal(...)`, computed independently of the page;
-3. **URL state** — the hash, for deep-link/selection wiring.
+## Scope and assertions
 
-The SQL the page sends is a **synchronisation point only** (`waitSql` / `waitProm`). Restyling the
-query builder must not fail a test; rendering the wrong rows must. If you need to pin down the
-generated SQL itself, unit-test it under `src/**/*.test.ts` (`pnpm test`) instead.
+Keep common flows on seeded data. Use a scoped route mock when recovery itself is visible to
+the user, such as retrying a failed continuation. Remove routes in `finally`. Test invalid SQL
+and query generation in Vitest whenever browser state is irrelevant.
+
+Prefer visible results, independent database counts and URL state. Response checks help diagnose
+backend failures but cannot prove the grid or chart rendered the data. Use request matching for
+synchronisation and assert request details only for protocol contracts such as cursor reuse.
+Keep selectors scoped to the current result because previous tabs can remain mounted.
 
 Two practical consequences, both measured:
 
@@ -49,6 +63,8 @@ artifact, a different database) and all have working defaults:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `E2E_FAIL_ON_SKIP` | unset | Set to `1` to fail the run if the HTML reporter sees skipped cases. |
+| `E2E_REUSE_DB` | unset | Set to `1` to require a matching existing dataset and skip seed writes. |
 | `E2E_DB` | `dashboard_e2e` | Writable database. **Dropped and rebuilt** when the dataset changes; must contain an `e2e` segment and must not be a system database. |
 | `E2E_EXPLORE_DB` | `public` | Read-only database for Explore/Drilldown and the trace fixtures. |
 | `E2E_DB_HTTP` | `http://127.0.0.1:4000` | GreptimeDB for seeding/read-backs; also drives the preview `/v1` proxy. A non-loopback host requires `E2E_REMOTE=1`. |

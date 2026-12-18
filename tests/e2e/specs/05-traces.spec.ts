@@ -21,7 +21,10 @@ test.describe('traces query', () => {
 
   test('service filter', async ({ app }) => {
     await openTraces(app, tracesUrl({ conditions: [{ field: 'service_name', operator: '=', value: 'e2e-db' }] }))
-    await expect(app.locator('.vxe-body--row')).toHaveCount(EXPECT.traces.traces)
+    // There are also ten unfiltered roots. Count alone cannot detect a lost filter.
+    const rows = app.locator('.vxe-body--row')
+    await expect(rows).toHaveCount(EXPECT.traces.traces)
+    await expect(rows.filter({ hasText: 'e2e-db' })).toHaveCount(EXPECT.traces.traces)
   })
 
   test('duration filter keeps only slow root spans', async ({ app }) => {

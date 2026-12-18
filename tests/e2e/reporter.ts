@@ -40,9 +40,10 @@ h1{font-size:18px;margin:0}.meta{color:var(--muted)}
 .pill{padding:2px 10px;border-radius:999px;font-weight:600;border:1px solid var(--line);cursor:pointer;background:transparent;color:var(--fg);font:inherit}
 .pill.active{background:var(--fg);color:var(--bg)}.pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}.pill.skip{color:var(--skip)}
 .pill.active.ok,.pill.active.bad,.pill.active.skip{color:var(--bg)}
-main{padding:16px 24px 48px}section{margin-top:24px}
+main{padding:16px 24px 48px}section{margin-top:24px;scroll-margin-top:100px}
+nav{display:flex;flex-wrap:wrap;gap:8px 18px}nav a{color:inherit;text-underline-offset:4px}
 h2{font-size:15px;margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(620px,1fr));gap:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(620px,100%),1fr));gap:16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .card.failed{border-color:var(--bad)}
 .head{padding:10px 14px;display:flex;gap:10px;align-items:flex-start}
@@ -64,6 +65,7 @@ function apply(f){pills.forEach(p=>p.classList.toggle('active',p.dataset.f===f))
 cards.forEach(c=>c.classList.toggle('hidden',f!=='all'&&c.dataset.s!==f));
 document.querySelectorAll('section').forEach(s=>s.classList.toggle('hidden',!s.querySelector('.card:not(.hidden)')))}
 pills.forEach(p=>p.onclick=()=>apply(p.dataset.f));
+document.querySelectorAll('nav a').forEach(a=>a.onclick=()=>apply('all'));
 const zoom=document.getElementById('zoom');
 document.querySelectorAll('.shot').forEach(i=>i.onclick=()=>{zoom.querySelector('img').src=i.src;zoom.classList.add('on')});
 zoom.onclick=()=>zoom.classList.remove('on');
@@ -115,11 +117,13 @@ export default class SingleFileReporter implements Reporter {
     })
   }
 
-  onEnd(result: FullResult): void {
+  async onEnd(result: FullResult) {
     const count = (status: string) => this.entries.filter((entry) => entry.status === status).length
     const passed = count('passed')
     const skipped = count('skipped')
     const failed = this.entries.length - passed - skipped
+    const failOnSkip = process.env.E2E_FAIL_ON_SKIP === '1' && skipped > 0 && result.status === 'passed'
+    const status = failOnSkip ? 'failed' : result.status
     const seconds = ((Date.now() - this.startedAt) / 1000).toFixed(1)
 
     // Skips are a coverage signal, not a neutral status: a run where the trace fixtures were
@@ -142,9 +146,15 @@ export default class SingleFileReporter implements Reporter {
     const byFile = new Map<string, Entry[]>()
     this.entries.forEach((entry) => byFile.set(entry.file, [...(byFile.get(entry.file) || []), entry]))
 
-    const sections = [...byFile.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([file, entries]) => {
+    const groups = [...byFile.entries()].sort(([a], [b]) => a.localeCompare(b))
+    const links = groups
+      .map(([file, entries], i) => {
+        const name = path.basename(file, '.spec.ts').replace(/^\d+-/, '').replace(/-/g, ' ')
+        return `<a href="#group-${i}">${escapeHtml(name)} (${entries.length})</a>`
+      })
+      .join('')
+    const sections = groups
+      .map(([file, entries], i) => {
         const cards = entries
           .map((entry) => {
             const state = STATE[entry.status] || 'failed'
@@ -172,7 +182,7 @@ export default class SingleFileReporter implements Reporter {
             )}:${entry.line} · ${entry.duration} ms</div></div></div>${error}${skip}${shots}${notes}</div>`
           })
           .join('')
-        return `<section><h2>${escapeHtml(file)} <span class="meta">(${
+        return `<section id="group-${i}"><h2>${escapeHtml(file)} <span class="meta">(${
           entries.length
         })</span></h2><div class="grid">${cards}</div></section>`
       })
@@ -180,14 +190,14 @@ export default class SingleFileReporter implements Reporter {
 
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Dashboard e2e report</title><style>${CSS}</style></head><body>
 <header><h1>Dashboard e2e report</h1>
-<span class="meta">${new Date().toLocaleString()} · ${seconds}s · ${escapeHtml(result.status)}</span>
+<span class="meta">${new Date().toLocaleString()} · ${seconds}s · ${escapeHtml(status)}</span>
 <span><button class="pill active" data-f="all">All ${this.entries.length}</button>
 <button class="pill ok" data-f="passed">Passed ${passed}</button>
 <button class="pill bad" data-f="failed">Failed ${failed}</button>
 <button class="pill skip" data-f="skipped">Skipped ${skipped}</button></span>
 ${skipNote}
 <span class="meta">click a screenshot to enlarge · Esc to close</span></header>
-<main>${sections}</main><div id="zoom"><img alt=""/></div><script>${JS}</script></body></html>`
+<main><nav aria-label="Test groups">${links}</nav>${sections}</main><div id="zoom"><img alt=""/></div><script>${JS}</script></body></html>`
 
     if (this.entries.length === 0) {
       // globalSetup failed before any test ran: keep the previous report instead of wiping it.
@@ -199,5 +209,10 @@ ${skipNote}
     fs.writeFileSync(this.outputFile, html)
     // eslint-disable-next-line no-console
     console.log(`\n  Report: file://${this.outputFile}`)
+    if (failOnSkip) {
+      // eslint-disable-next-line no-console
+      console.error('[e2e] Skipped tests are not allowed in this run.')
+      return { status: 'failed' as const }
+    }
   }
 }

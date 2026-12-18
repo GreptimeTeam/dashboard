@@ -55,51 +55,29 @@ export async function dbTotal(where = 'TRUE', table = 'opentelemetry_logs'): Pro
   return Number((rows[0] as unknown[])[0])
 }
 
-/**
- * Pixels actually painted inside the canvases of `scope`.
- *
- * ECharts draws on a transparent canvas, so the alpha channel is a dependable "did it draw
- * anything" signal: a chart that lost its series (or never rendered) leaves only axes and grid,
- * far below `minDrawnPixels`. It does **not** count series — use the returned data for that.
- */
-export async function drawnPixels(page: Page, scope: string): Promise<number> {
-  return page
-    .locator(`${scope} canvas`)
-    .evaluateAll((canvases) =>
-      canvases.reduce((sum, canvas) => {
-        const element = canvas as HTMLCanvasElement
-        const context = element.getContext('2d')
-        if (!context || element.width === 0 || element.height === 0) return sum
-        const { data } = context.getImageData(0, 0, element.width, element.height)
-        let drawn = 0
-        for (let index = 3; index < data.length; index += 4) if (data[index] > 0) drawn += 1
-        return sum + drawn
-      }, 0)
-    )
-    .catch(() => 0)
-}
-
-/** Fraction of the canvas area that must carry ink before we accept "the chart rendered the data". */
+// This is a rendering smoke check. Verify series identity and values separately via the tooltip.
 const MIN_INK_RATIO = 0.006
 
-/**
- * Asserts the chart(s) inside `scope` drew more than axes and grid.
- *
- * Measured on this suite: 3 series over 60 points ≈ 33k painted pixels on a 979×496 canvas (6.9%);
- * axes + grid alone stay well under the 0.6% threshold.
- */
 export async function expectChartDrawn(page: Page, scope: string, timeout = 10_000): Promise<void> {
-  const area = await page
-    .locator(`${scope} canvas`)
-    .evaluateAll((canvases) =>
-      canvases.reduce(
-        (sum, canvas) => sum + (canvas as HTMLCanvasElement).width * (canvas as HTMLCanvasElement).height,
-        0
-      )
-    )
-    .catch(() => 0)
-  const minimum = Math.max(1_000, Math.round(area * MIN_INK_RATIO))
+  // Measure both quantities in the same frame. Before mount the area is zero, and
+  // a resize may change it while we wait for ECharts to draw.
   await expect
-    .poll(() => drawnPixels(page, scope), { timeout, message: `${scope} canvas has no chart content` })
-    .toBeGreaterThan(minimum)
+    .poll(
+      () =>
+        page.locator(`${scope} canvas`).evaluateAll((canvases, ratio) => {
+          let area = 0
+          let drawn = 0
+          for (const canvas of canvases) {
+            if (!(canvas instanceof HTMLCanvasElement) || !canvas.width || !canvas.height) continue
+            const context = canvas.getContext('2d')
+            if (!context) continue
+            area += canvas.width * canvas.height
+            const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+            for (let index = 3; index < data.length; index += 4) if (data[index] > 0) drawn += 1
+          }
+          return drawn - Math.max(1000, area * ratio)
+        }, MIN_INK_RATIO),
+      { timeout, message: `${scope} canvas has no chart content` }
+    )
+    .toBeGreaterThan(0)
 }
