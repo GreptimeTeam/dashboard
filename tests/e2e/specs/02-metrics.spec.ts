@@ -5,7 +5,7 @@ import { metricsUrl, promSeries, visit, waitProm } from '../helpers'
 import { expectChartDrawn } from '../oracle'
 
 test.describe('metrics query', () => {
-  test('range query returns one series per host with the seeded values', { tag: '@smoke' }, async ({ app }) => {
+  test('range query returns one series per host with the seeded values', async ({ app }) => {
     const response = waitProm(app, 'e2e_cpu_usage')
     await visit(app, metricsUrl('e2e_cpu_usage'))
     const series = await promSeries(await response)
@@ -18,7 +18,14 @@ test.describe('metrics query', () => {
       expect(Math.min(...values)).toBe((host + 1) * 10)
       expect(Math.max(...values)).toBe((host + 1) * 10 + 9)
     })
-    await expect(app.locator('canvas').first()).toBeVisible()
+    const scope = '.metrics-result-content .chart-container'
+    await expectChartDrawn(app, scope)
+    // Hover inside the plot. Each host has a distinct decade at every sample.
+    await app.locator(scope).hover()
+    const tooltip = app.getByText(/●.*e2e-host-0/).filter({ visible: true })
+    for (const host of [0, 1, 2]) {
+      await expect(tooltip).toContainText(new RegExp(`e2e-host-${host}[^●]*:\\s*${host + 1}\\d\\b`))
+    }
   })
 
   test('label matcher narrows to a single host', async ({ app }) => {

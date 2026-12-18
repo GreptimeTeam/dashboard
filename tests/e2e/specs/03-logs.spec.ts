@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, recordPagingFailure } from '../fixtures'
 import { EXPECT } from '../data/dataset'
 import { SEED_START, timeRangeQuery, utcTimestamp } from '../env'
 import { logsUrl, visit, waitSql } from '../helpers'
@@ -20,7 +20,7 @@ async function openLogs(app: Parameters<typeof visit>[0], url: string) {
 }
 
 test.describe('logs query', () => {
-  test('lists every row in the grid', { tag: '@smoke' }, async ({ app }) => {
+  test('lists every row in the grid', async ({ app }) => {
     await openLogs(app, logsUrl())
     await expectPageTotal(app, await dbTotal())
     await expect(app.locator('.vxe-body--row').first()).toContainText('e2e-log-')
@@ -118,8 +118,10 @@ test.describe('logs query', () => {
       await grid.locator('.vxe-table--scroll-y-handle').evaluate((el) => {
         el.scrollTop = el.scrollHeight
       })
-      await more.click()
-      await expect(more).toContainText(/retry|重试|再試行/i)
+      await recordPagingFailure(app, async () => {
+        await more.click()
+        await expect(more).toContainText(/retry|重试|再試行/i)
+      })
       await more.press('Enter')
       await expectPageShown(app, 10)
       expect(requests).toHaveLength(2)

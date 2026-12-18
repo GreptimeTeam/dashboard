@@ -56,7 +56,14 @@ async function flowExists(): Promise<boolean> {
 
 /** Pipelines and Perses dashboards are not per-database; create them once and keep them. */
 async function ensureGlobals(): Promise<void> {
-  const pipelines = await sql(`SELECT count(*) FROM greptime_private.pipelines WHERE name = '${E2E_PIPELINE}'`)
+  // A fresh standalone instance creates this table on the first pipeline write.
+  const table = await sql(
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'greptime_private' AND table_name = 'pipelines'"
+  )
+  const pipelines =
+    Number(firstValue(table)) > 0
+      ? await sql(`SELECT count(*) FROM greptime_private.pipelines WHERE name = '${E2E_PIPELINE}'`)
+      : undefined
   if (!(Number(firstValue(pipelines)) > 0)) {
     await createPipeline(E2E_PIPELINE, E2E_PIPELINE_YAML, { database: E2E_DB })
   }
@@ -82,6 +89,14 @@ export type SeedResult = {
 export default async function ensureSeed(options: { force?: boolean } = {}): Promise<SeedResult> {
   const started = Date.now()
   const version = datasetVersion()
+
+  // On a shared local instance a failed version lookup must never trigger a rebuild.
+  if (process.env.E2E_REUSE_DB === '1') {
+    if (options.force || (await storedVersion()) !== version) {
+      throw new Error(`[e2e] Cannot reuse ${E2E_DB}: expected dataset ${version}. No rebuild attempted.`)
+    }
+    return { database: E2E_DB, version, seeded: false, flow: await flowExists(), ms: Date.now() - started }
+  }
 
   await sql(`CREATE DATABASE IF NOT EXISTS ${quote(E2E_DB)}`)
 

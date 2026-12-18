@@ -25,14 +25,27 @@ function watch(page: Page): Collector {
 
   const pending = new Set<Request>()
   inflight.set(page, pending)
-  page.on('request', (request) => pending.add(request))
+  // A slow news feed or GitHub star count can otherwise exhaust the screenshot
+  // timeout on every test sharing this page. Keep error collection unchanged.
+  page.on('request', (request) => {
+    const url = request.url()
+    if (
+      url.startsWith('https://feed.greptime.cloud/dashboard/feed') ||
+      url === 'https://api.github.com/repos/GreptimeTeam/greptimedb'
+    )
+      return
+    pending.add(request)
+  })
   page.on('requestfinished', (request) => pending.delete(request))
   page.on('requestfailed', (request) => pending.delete(request))
 
   page.on('console', (msg) => {
     if (msg.type() !== 'error') return
     const text = msg.text()
-    ;(RUNTIME_ERROR.test(text) ? collector.hard : collector.warn).push(`[console.error] ${text}`)
+    const url = msg.location().url
+    const origin = /^https?:/.test(url) ? new URL(url).origin : ''
+    const messages = RUNTIME_ERROR.test(text) ? collector.hard : collector.warn
+    messages.push(`[console.error] ${text}${origin ? ' (' + origin + ')' : ''}`)
   })
   page.on('pageerror', (error) => {
     const message = error?.message || String(error)
@@ -147,6 +160,22 @@ async function resetForFile(page: Page, file: string): Promise<void> {
       { timeout: 20_000 }
     )
     .catch(() => undefined)
+}
+
+// Reclassify at most one matching warning emitted during the injected failure.
+// Earlier messages, duplicates and unrelated errors stay in the normal report.
+export async function recordPagingFailure(page: Page, action: () => Promise<void>) {
+  const prefix = 'Table Query load-more failed: Error: The query result schema changed between pages'
+  const { warn } = collectors.get(page)!
+  const start = warn.length
+  await action()
+  const index = warn.findIndex((message, i) => i >= start && message.startsWith('[console.error] ' + prefix))
+  if (index < 0) return
+  const [message] = warn.splice(index, 1)
+  await base.info().attach('expected-failure.txt', {
+    body: 'Intentional fault injection to verify retry behavior.\n' + message,
+    contentType: 'text/plain',
+  })
 }
 
 /** Hands the shared page to a test, then reports frontend crashes attributed to that test. */

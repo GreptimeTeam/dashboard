@@ -22,7 +22,7 @@ const editButton = (page: Parameters<typeof visit>[0]) =>
   page.frameLocator('iframe').getByRole('button', { name: 'Edit', exact: true }).first()
 
 test.describe('visualization', () => {
-  test('seeded dashboard opens in the viewer', { tag: '@smoke' }, async ({ app }) => {
+  test('seeded dashboard opens in the viewer', async ({ app }) => {
     await visit(app, `/dashboard/perses?dashboard=${encodeURIComponent(E2E_DASHBOARD)}`)
     await expect(sidebarItem(app, E2E_DASHBOARD)).toBeVisible()
     await expect(app.locator('iframe')).toHaveAttribute('src', new RegExp(`name=${E2E_DASHBOARD}\\.json`))

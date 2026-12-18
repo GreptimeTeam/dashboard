@@ -9,6 +9,9 @@
 import type { Page, Response } from '@playwright/test'
 import { SEED_QUERY } from './env'
 
+// Inactive Arco panes can still have dimensions and match Playwright's :visible.
+export const ACTIVE_RESULT = '.arco-tabs-content-item-active > .arco-tabs-pane > .result-container'
+
 /**
  * Static pages (no data requests) used to unmount the current page. They sit inside the layout:
  * navigating to a 404 route would trip `navbar/index.vue` (`newRoute.matched[1]` is undefined).
@@ -200,6 +203,11 @@ export function queryUrl(sql?: string): string {
  */
 export async function runTableSql(page: Page, sql: string): Promise<void> {
   await visit(page, queryUrl())
+  await runInCurrentEditor(page, sql)
+}
+
+/** Submit another query without navigating away from an in-flight result. */
+export async function runInCurrentEditor(page: Page, sql: string): Promise<void> {
   const editor = page.locator('.cm-content').first()
   await editor.click()
   await page.keyboard.press('ControlOrMeta+A')

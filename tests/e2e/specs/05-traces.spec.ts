@@ -12,7 +12,7 @@ async function openTraces(app: Parameters<typeof waitSql>[0], url: string) {
 }
 
 test.describe('traces query', () => {
-  test('lists root spans by default', { tag: '@smoke' }, async ({ app }) => {
+  test('lists root spans by default', async ({ app }) => {
     await openTraces(app, tracesUrl())
     // The grid renders ~13 rows per screen; the seed has 10, so the count is exact here.
     await expect(app.locator('.vxe-body--row')).toHaveCount(EXPECT.traces.roots)
@@ -21,7 +21,10 @@ test.describe('traces query', () => {
 
   test('service filter', async ({ app }) => {
     await openTraces(app, tracesUrl({ conditions: [{ field: 'service_name', operator: '=', value: 'e2e-db' }] }))
-    await expect(app.locator('.vxe-body--row')).toHaveCount(EXPECT.traces.traces)
+    // There are also ten unfiltered roots. Count alone cannot detect a lost filter.
+    const rows = app.locator('.vxe-body--row')
+    await expect(rows).toHaveCount(EXPECT.traces.traces)
+    await expect(rows.filter({ hasText: 'e2e-db' })).toHaveCount(EXPECT.traces.traces)
   })
 
   test('duration filter keeps only slow root spans', async ({ app }) => {
