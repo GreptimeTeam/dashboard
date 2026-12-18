@@ -16,7 +16,10 @@
   import { fitTimeSeriesLayout } from './option'
   import './bar-clip'
 
-  withDefaults(defineProps<{ options: EChartsOption; height?: string; interaction?: boolean }>(), { interaction: true })
+  const props = withDefaults(
+    defineProps<{ options: EChartsOption; height?: string; interaction?: boolean; barWidthMs?: number }>(),
+    { interaction: true }
+  )
   const emit = defineEmits<{ (e: 'timeRangeChange', value: [number, number]): void }>()
   const chart = ref<InstanceType<typeof RawChart>>()
   let previous: ReturnType<typeof fitTimeSeriesLayout>
@@ -25,7 +28,7 @@
     emit('timeRangeChange', range)
   }
   function layout(instance: ECharts, options: EChartsOption) {
-    previous = fitTimeSeriesLayout(instance, options, previous)
+    previous = fitTimeSeriesLayout(instance, options, previous, props.barWidthMs)
   }
   defineExpose({ getInstance: () => chart.value?.getInstance() })
 </script>

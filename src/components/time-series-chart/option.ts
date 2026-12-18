@@ -68,7 +68,8 @@ export function categoryTimeAxis(data: number[], startMs: number, endMs: number,
 export function fitTimeSeriesLayout(
   chart: ECharts,
   options: EChartsOption,
-  previous?: { phaseMs: number; spanMs: number; startMs: number }
+  previous?: { phaseMs: number; spanMs: number; startMs: number },
+  barWidthMs?: number
 ) {
   const rect = getGridRect(chart)
   if (!rect) return undefined
@@ -90,7 +91,14 @@ export function fitTimeSeriesLayout(
     meta && axis.data
       ? categoryTimeAxis(axis.data, start, end, rect.width, phaseMs)
       : timeAxis(start, end, rect.width, phaseMs)
-  chart.setOption({ xAxis, ...(!meta ? { yAxis: { splitNumber: calculateYAxisSplitNumber(rect.height) } } : {}) })
+  // Percentage widths on a time axis follow the smallest sample gap. A partial
+  // first bucket or missing samples must not change the width of every bar.
+  const layout: EChartsOption = { xAxis }
+  if (!meta) layout.yAxis = { splitNumber: calculateYAxisSplitNumber(rect.height) }
+  if (barWidthMs && barWidthMs > 0) {
+    layout.series = [{ type: 'bar', barWidth: Math.max(1, (rect.width * barWidthMs) / spanMs) }]
+  }
+  chart.setOption(layout)
   return { phaseMs, spanMs, startMs: start }
 }
 
@@ -123,6 +131,7 @@ export const tooltipStyle = {
 export function timeTooltip(
   options: {
     bar?: boolean
+    timeDimension?: number
     names?: string[]
     hideName?: boolean
     descending?: boolean
@@ -139,7 +148,7 @@ export function timeTooltip(
       const items = (Array.isArray(params) ? params : [params]) as TooltipItem[]
       const rows = items.flatMap((item) => {
         const value = item?.value?.[item.encode?.y?.[0] ?? 1]
-        const time = Number(item?.value?.[item.encode?.x?.[0] ?? 0])
+        const time = Number(item?.value?.[options.timeDimension ?? item.encode?.x?.[0] ?? 0])
         if (value == null || !Number.isFinite(Number(value)) || !Number.isFinite(time)) return []
         const name = options.hideName ? '' : options.names?.[item.seriesIndex] ?? item.seriesName ?? ''
         const color = typeof item.color === 'string' && /^[#\w(),. %+-]+$/.test(item.color) ? item.color : '#999'

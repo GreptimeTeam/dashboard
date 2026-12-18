@@ -66,6 +66,13 @@ describe('time series layout and interaction', () => {
     }
   })
 
+  it('displays the original count timestamp instead of the bar center', () => {
+    const format = timeTooltip({ bar: true, timeDimension: 2 }).formatter
+    const html = format([{ value: [start + 30000, 4, start], encode: { x: [0], y: [1] } }])
+    expect(html).toContain(tooltipTime(start))
+    expect(html).not.toContain(tooltipTime(start + 30000))
+  })
+
   it('uses SQL encode dimensions, escapes names, preserves zero and skips missing values', () => {
     const format = timeTooltip().formatter
     const html = format([

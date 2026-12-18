@@ -1,26 +1,30 @@
 <template lang="pug">
-TimeSeriesChart(
-  height="120px"
-  :options="chartOptions"
-  :interaction="!!data.length"
-  @time-range-change="emit('timeRangeUpdate', $event)"
-)
+.count-chart(ref="container")
+  TimeSeriesChart(
+    v-if="result"
+    height="120px"
+    :options="chartOptions"
+    :bar-width-ms="result.stepMs / 2"
+    @time-range-change="emit('timeRangeUpdate', $event)"
+  )
+  .count-placeholder(v-else)
+    a-spin(v-if="loading")
+    a-empty(v-else :description="$t('common.noData')")
 </template>
 
 <script setup name="CountChart" lang="ts">
-  import { computed, shallowRef } from 'vue'
+  import { computed, ref, shallowRef } from 'vue'
+  import { useElementSize, watchDebounced } from '@vueuse/core'
   import TimeSeriesChart from '@/components/time-series-chart/index.vue'
   import { timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
   import type { EChartsOption } from 'echarts'
-  import { useI18n } from 'vue-i18n'
   import editorAPI from '@/api/editor'
   import type { QueryState } from '@/types/query'
   import { replaceTimePlaceholders, getTableRefForSql } from '@/utils/sql'
   import { parseTsColumnFromSql } from '@/views/dashboard/logs/query/until'
-  import { freezeUnixTimeRange, unixRangeToIsoSqlLiterals } from '@/utils/log-keyset-window'
+  import { COUNT_BUCKET_LIMIT, countBucketSeconds } from '@/utils/chart-time-buckets'
+  import { freezeUnixTimeRange, unixRangeToIsoSqlLiterals, type FrozenUnixRange } from '@/utils/log-keyset-window'
   import countPoints from './count-points'
-
-  const { t } = useI18n()
 
   interface Props {
     queryState: QueryState
@@ -30,74 +34,61 @@ TimeSeriesChart(
 
   const emit = defineEmits<{ (e: 'timeRangeUpdate', range: [number, number]): void }>()
 
-  const data = shallowRef<number[][]>([])
-  const windowMs = shallowRef<[number, number]>()
-  const chartOptions = computed<EChartsOption>(() => ({
-    animation: false,
-    grid: { left: 8, right: 10, top: 10, bottom: 4, containLabel: true },
-    tooltip: timeTooltip({ bar: true }),
-    xAxis: windowMs.value ? timeAxis(...windowMs.value) : { type: 'time', show: false },
-    yAxis: {
-      type: 'value',
-      axisLine: timeSeriesYAxisLine,
-      minInterval: 1,
-      axisLabel: {
-        formatter: (value: number) => {
-          if (value >= 1000000) {
-            return `${value / 1000000}M`
-          }
-          if (value >= 1000) {
-            return `${value / 1000}K`
-          }
-          return String(value)
+  const loading = ref(false)
+  const result = shallowRef<{
+    points: [number, number, number][]
+    windowMs: [number, number]
+    stepMs: number
+  }>()
+  const chartOptions = computed<EChartsOption>(() => {
+    if (!result.value) return {}
+    const { points, windowMs } = result.value
+    return {
+      animation: false,
+      grid: { left: 8, right: 10, top: 10, bottom: 4, containLabel: true },
+      tooltip: timeTooltip({ bar: true, timeDimension: 2 }),
+      xAxis: timeAxis(...windowMs),
+      yAxis: {
+        type: 'value',
+        axisLine: timeSeriesYAxisLine,
+        minInterval: 1,
+        axisLabel: {
+          formatter: (value: number) => {
+            if (value >= 1000000) {
+              return `${value / 1000000}M`
+            }
+            if (value >= 1000) {
+              return `${value / 1000}K`
+            }
+            return String(value)
+          },
         },
       },
-    },
-    series: [
-      {
-        name: 'Count',
-        type: 'bar',
-        data: data.value,
-        barMaxWidth: 25,
-        barWidth: '50%',
-        itemStyle: {
-          color: '#bdc4cd',
-        },
-      },
-    ],
-    graphic: {
-      elements: [
+      series: [
         {
-          type: 'text',
-          left: 'center',
-          top: 'middle',
-          style: {
-            text: data.value.length ? '' : t('common.noData'),
-            fill: '#999',
-            fontSize: 14,
-            fontFamily: 'Geist Mono, ui-monospace, monospace',
+          name: 'Count',
+          type: 'bar',
+          data: points,
+          barMaxWidth: 25,
+          itemStyle: {
+            color: '#bdc4cd',
           },
         },
       ],
-    },
-  }))
-
-  const intervalSeconds = computed(() => {
-    const { time, rangeTime } = props.queryState
-    const rangeMinutes = rangeTime?.length === 2 ? (Number(rangeTime[1]) - Number(rangeTime[0])) / 60 : 0
-    const minutes = time && time > 0 ? time : rangeMinutes
-    if (minutes <= 60) return 60
-    if (minutes <= 720) return 300
-    if (minutes <= 1440) return 900
-    return 3600
+    }
   })
 
-  const countSql = (range: readonly [number, number] | null) => {
+  const container = ref<HTMLElement>()
+  const { width } = useElementSize(container)
+
+  // Capture the submitted filters and absolute bounds. A resize must not run
+  // edits from the query builder or advance a relative time window.
+  const prepareQuery = (range: FrozenUnixRange | null) => {
     const { table, sql, tsColumn, timeRangeValues, database } = props.queryState
     // Prefer the column the SQL filters on; schema TIMESTAMP can differ (e.g. ts vs timestamp).
     const timeColumn = parseTsColumnFromSql(sql) || tsColumn?.name
     if (!table || !sql || !timeColumn) {
-      return ''
+      return undefined
     }
 
     // Extract WHERE clause from the original SQL
@@ -109,66 +100,90 @@ TimeSeriesChart(
 
     const tableName = getTableRefForSql({ table, database })
 
-    return `SELECT
-            date_bin('${intervalSeconds.value} seconds', "${timeColumn}") AS time_bucket,
+    return (stepSeconds: number) => `SELECT
+            date_bin('${stepSeconds} seconds', "${timeColumn}") AS time_bucket,
             COUNT(*) AS event_count,
             MIN("${timeColumn}") AS first_event
         FROM ${tableName}
         ${whereClause}
         GROUP BY time_bucket
         ORDER BY time_bucket DESC
-        LIMIT 200`
+        LIMIT ${COUNT_BUCKET_LIMIT}`
   }
 
-  let version = 0
-  async function countQuery() {
-    version += 1
-    const request = version
+  interface CountRequest {
+    range: FrozenUnixRange | null
+    sql: (step: number) => string
+    step: number
+  }
+  let activeQuery: CountRequest | undefined
+
+  async function fetchCounts(request: CountRequest) {
+    activeQuery = request
+    const { range, step, sql } = request
+    const stepMs = step * 1000
+    loading.value = true
+    try {
+      const response = await editorAPI.runSQL(sql(step))
+      if (request !== activeQuery) return
+      const records = response.output?.[0]?.records
+      if (!records?.rows.length) {
+        result.value = undefined
+        return
+      }
+
+      const points = countPoints(records.rows, records.schema?.column_schemas, stepMs, range)
+      result.value = {
+        points,
+        stepMs,
+        windowMs:
+          range && range[1] > range[0]
+            ? [range[0] * 1000, range[1] * 1000]
+            : [points[0][0], points[points.length - 1][0] + stepMs],
+      }
+    } catch (error) {
+      if (request !== activeQuery) return
+      result.value = undefined
+      console.error('Failed to fetch count data:', error)
+    } finally {
+      if (request === activeQuery) loading.value = false
+    }
+  }
+
+  function countQuery() {
     const range = props.queryState.frozenUnixRange ?? freezeUnixTimeRange(props.queryState)
-    const sql = countSql(range)
-    const stepMs = intervalSeconds.value * 1000
+    const sql = prepareQuery(range)
     if (!sql) {
-      windowMs.value = undefined
-      data.value = []
+      activeQuery = undefined
+      loading.value = false
+      result.value = undefined
       return
     }
-
-    try {
-      const result = await editorAPI.runSQL(sql)
-      if (request !== version) return
-      windowMs.value = undefined
-      if (result.output?.[0]?.records) {
-        const { rows, schema } = result.output[0].records
-
-        const points = countPoints(rows, schema?.column_schemas, range?.[0])
-        data.value = points
-
-        if (rows.length) {
-          windowMs.value =
-            range && range[1] > range[0]
-              ? [range[0] * 1000, range[1] * 1000]
-              : [points[0][0], points[points.length - 1][0] + stepMs]
-        }
-      } else data.value = []
-    } catch (error) {
-      if (request !== version) return
-      windowMs.value = undefined
-      console.error('Failed to fetch count data:', error)
-      data.value = []
-    }
+    fetchCounts({ range, sql, step: countBucketSeconds(range, container.value?.clientWidth ?? 0) })
   }
 
-  // Expose method to trigger count query
-  function executeCountQuery() {
-    countQuery()
-  }
+  watchDebounced(
+    width,
+    () => {
+      if (!activeQuery || !container.value?.clientWidth) return
+      const step = countBucketSeconds(activeQuery.range, container.value.clientWidth)
+      if (step !== activeQuery.step) fetchCounts({ ...activeQuery, step })
+    },
+    { debounce: 250 }
+  )
 
   // Parent owns when to fetch (Run / expand / time-range). Do not auto-query on
   // mount — traces mounts this only after sql is set, and also calls
   // executeCountQuery, which would duplicate the date_bin request on refresh.
   defineExpose({
-    executeCountQuery,
+    executeCountQuery: countQuery,
   })
 </script>
 
-<style scoped lang="less"></style>
+<style scoped>
+  .count-placeholder {
+    display: grid;
+    height: 120px;
+    place-items: center;
+  }
+</style>
