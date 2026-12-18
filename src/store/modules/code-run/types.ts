@@ -1,3 +1,4 @@
+import type { PromRange } from '@/utils/promql-range'
 import type { TimePagingPlan } from '@/utils/table-query-paging'
 
 export interface SchemaType {
@@ -47,6 +48,7 @@ export interface ResultScrollPaging {
 
 export interface ResultType {
   records: RecordsType
+  promRange?: PromRange
   dimensionsAndXName: { dimensions: DimensionType[]; xAxis: string }
   key: number | string
   type: string

@@ -69,7 +69,7 @@
   import dayjs from 'dayjs'
   import { keymap } from '@codemirror/view'
   import { Codemirror as CodeMirror } from 'vue-codemirror'
-  import useDataChart from '@/hooks/data-chart'
+  import { canChartResult } from '@/hooks/data-chart'
   import type { PromForm, ResultType } from '@/store/modules/code-run/types'
   import type { Log } from '@/types/log'
   import { getQueryTimeMap, getDurations, durationExamples, timeOptionsArray } from '@/views/dashboard/config'
@@ -174,7 +174,7 @@
     if (res.lastResult?.records) {
       hasRecords.value = true
       result.value = res.lastResult
-      hasChart.value = useDataChart(result.value).hasChart.value
+      hasChart.value = canChartResult(result.value)
     } else {
       hasRecords.value = false
     }

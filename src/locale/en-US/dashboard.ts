@@ -13,6 +13,7 @@ export default {
   'dashboard.absolute': 'Absolute Time',
   'dashboard.affect': 'Affected {rowCount} row | Affected {rowCount} rows',
   'dashboard.chart': 'Chart',
+  'dashboard.noChartPoints': 'No valid points. Select a time column and a numeric column.',
   'dashboard.chartLoadingTip':
     'Your chart has too many ({count}) series generated from the selected "Group By" columns.',
   'dashboard.chartType': 'Chart Type',

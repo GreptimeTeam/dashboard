@@ -10,6 +10,15 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000
  * @see https://github.com/leeoniya/uPlot/blob/master/docs/README.md
  */
 export const TIME_AXIS_INCRS_MS = [
+  1,
+  2,
+  5,
+  10,
+  20,
+  50,
+  100,
+  200,
+  500,
   ONE_SECOND_MS,
   5 * ONE_SECOND_MS,
   10 * ONE_SECOND_MS,
@@ -117,20 +126,6 @@ export function pickTimeAxisIntervalMs(rangeMs: number, plotWidthPx: number, min
   return match ?? TIME_AXIS_INCRS_MS[TIME_AXIS_INCRS_MS.length - 1]
 }
 
-/** Tick timestamps from range start, stepping by `intervalMs`. Drops the end tick to avoid clipping. */
-export function generateTimeAxisTicks(startMs: number, endMs: number, intervalMs: number): number[] {
-  if (endMs < startMs || intervalMs <= 0) {
-    return []
-  }
-
-  // Exclude the axis end: a label at max is clipped on the right in ECharts.
-  const count = Math.floor((endMs - startMs) / intervalMs)
-  if (count <= 0) {
-    return [startMs]
-  }
-  return Array.from({ length: count }, (_, index) => startMs + index * intervalMs)
-}
-
 /**
  * Ticks on a fixed phase grid (`phaseMs + k * intervalMs`) that fall in `[fromMs, toMs)`.
  * Used while panning so existing labels keep absolute times and slide with the axis
@@ -142,7 +137,7 @@ export function generateAlignedTimeAxisTicks(
   intervalMs: number,
   phaseMs: number
 ): number[] {
-  if (!(toMs > fromMs) || !(intervalMs > 0) || !Number.isFinite(phaseMs)) {
+  if (!Number.isFinite(toMs - fromMs) || !(toMs > fromMs) || !(intervalMs > 0) || !Number.isFinite(phaseMs)) {
     return []
   }
 
@@ -165,55 +160,39 @@ export function generateAlignedTimeAxisTicks(
   return ticks
 }
 
+/** Tick timestamps from range start, stepping by `intervalMs`. Drops the end tick to avoid clipping. */
+export function generateTimeAxisTicks(startMs: number, endMs: number, intervalMs: number): number[] {
+  return generateAlignedTimeAxisTicks(startMs, endMs, intervalMs, startMs)
+}
+
+// The Y axis already marks the left edge. ECharts insets a time axis by
+// half a bar, so a grid line at the first timestamp can look like a second axis.
+// Keep the label and use the same spacing rule during pan and after release.
+export function timeGridTicks(ticks: number[], startMs: number, intervalMs: number) {
+  return ticks.length && ticks[0] - startMs < intervalMs / 3 ? ticks.slice(1) : ticks
+}
+
 export function calculateTimeAxisTicks(
   startMs: number,
   endMs: number,
-  plotWidthPx: number = SPARKLINE_AXIS_PLOT_WIDTH_PX
+  plotWidthPx: number = SPARKLINE_AXIS_PLOT_WIDTH_PX,
+  phaseMs = startMs
 ): TimeAxisTicks {
   const rangeMs = Math.max(0, endMs - startMs)
   const intervalMs = pickTimeAxisIntervalMs(rangeMs, plotWidthPx)
-  const ticks = generateTimeAxisTicks(startMs, endMs, intervalMs)
+  const ticks = generateAlignedTimeAxisTicks(startMs, endMs, intervalMs, phaseMs)
   return { intervalMs, ticks }
 }
 
-/**
- * Map line-chart time ticks onto heatmap category indexes.
- *
- * ECharts cartesian heatmap cannot use `type: 'time'`, so we place the **same**
- * tick timestamps as timeseries on **uniformly spaced** category indexes:
- *   index_i = floor(i * categoryCount / tickCount)  for i in 0..tickCount-1
- *
- * That keeps 30m → 6 labels evenly spaced (no collision-drop, no bumping).
- * `startMs` / `endMs` are unused (kept for call-site compatibility).
- */
-export function mapTimeTicksToCategoryIndexes(
-  categoryCount: number,
-  ticksMs: number[],
-  _startMs: number,
-  _endMs: number
-): Map<number, number> {
-  const labelByIndex = new Map<number, number>()
-  if (categoryCount <= 0 || !ticksMs.length) {
-    return labelByIndex
-  }
-
-  const tickCount = ticksMs.length
-
-  if (categoryCount >= tickCount) {
-    for (let i = 0; i < tickCount; i += 1) {
-      const index = Math.floor((i * categoryCount) / tickCount)
-      labelByIndex.set(index, ticksMs[i])
-    }
-    return labelByIndex
-  }
-
-  // Scarce columns: one label per category, pick uniformly spaced ticks.
-  for (let i = 0; i < categoryCount; i += 1) {
-    const tickIndex = Math.floor((i * tickCount) / categoryCount)
-    labelByIndex.set(i, ticksMs[tickIndex])
-  }
-
-  return labelByIndex
+// Use the same absolute band ranks at rest and while panning, including negative ranks.
+export function mapTimeTicksToCategoryIndexes(ticksMs: number[], firstMs: number, stepMs: number) {
+  const labels = new Map<number, number>()
+  if (!(stepMs > 0)) return labels
+  ticksMs.forEach((tick) => {
+    const rank = Math.round((tick - firstMs) / stepMs)
+    if (!labels.has(rank)) labels.set(rank, tick)
+  })
+  return labels
 }
 
 /**

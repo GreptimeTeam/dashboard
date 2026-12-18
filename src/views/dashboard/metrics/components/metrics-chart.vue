@@ -48,7 +48,7 @@ a-card.metrics-chart(:bordered="false")
         ref="chartRef"
         :height="chartHeight + 'px'"
         :options="chartOption"
-        @datazoom="handleDataZoom"
+        @time-range-change="handleTimeRangeUpdate"
       )
 
   .empty-state(v-else)
@@ -61,13 +61,14 @@ a-card.metrics-chart(:bordered="false")
 
 <script setup lang="ts">
   import { ref, computed, inject, watch } from 'vue'
+  import { fillPromPoints } from '@/utils/promql-range'
   import { useElementSize } from '@vueuse/core'
-  import Chart from '@/components/raw-chart/index.vue'
+  import Chart from '@/components/time-series-chart/index.vue'
   import { legendSoloSelected } from '@/components/raw-chart/legend-solo'
   import useChartLegendSolo from '@/components/raw-chart/use-chart-legend-solo'
   import TimeRangeSelect from '@/components/time-range-select/index.vue'
   import chartTheme from '@/components/chart/chartTheme.json'
-  import { useDateTimeFormat } from '@/hooks'
+  import { lineMarkers, timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
 
   import type { EChartsOption } from 'echarts'
   import { useI18n } from 'vue-i18n'
@@ -93,8 +94,6 @@ a-card.metrics-chart(:bordered="false")
 
   const { t } = useI18n()
 
-  const { formatDateTime } = useDateTimeFormat()
-
   const METRICS_CHART_COLORS = chartTheme.color as string[]
   /** Fixed height of the line/bar plot area (excluding legend). */
   const GRAPH_HEIGHT = 400
@@ -106,7 +105,6 @@ a-card.metrics-chart(:bordered="false")
   const LEGEND_BOTTOM_INSET = 12
   const AXIS_LABEL_STYLE = { color: 'rgba(71, 52, 96, 0.45)', fontSize: 11 }
   const SPLIT_LINE_STYLE = { type: 'solid' as const, color: 'rgba(71, 52, 96, 0.06)' }
-  const AXIS_LINE_STYLE = { lineStyle: { color: 'rgba(71, 52, 96, 0.12)' } }
 
   const formatMetricValue = (value: number): string => {
     if (!Number.isFinite(value)) return String(value)
@@ -134,6 +132,7 @@ a-card.metrics-chart(:bordered="false")
         return 'line'
       case 'scatter':
         return 'scatter'
+      case 'stacked-bar':
       case 'bar':
         return 'bar'
       default:
@@ -141,66 +140,24 @@ a-card.metrics-chart(:bordered="false")
     }
   }
 
-  const handleDataZoom = (event: any) => {
-    if (!event.batch || !event.batch[0]) return
-
-    const { startValue, endValue } = event.batch[0]
-
-    if (!startValue || !endValue) return
-
-    const startTime = Math.floor(new Date(startValue).getTime() / 1000)
-    const endTime = Math.floor(new Date(endValue).getTime() / 1000)
-    handleTimeRangeUpdate([startTime, endTime])
-  }
-
   const isStackedChart = (type: string): boolean => {
     return type === 'stacked-line' || type === 'stacked-bar'
-  }
-
-  const fillMissingTimestamps = (series: any[], start: number, end: number, stepSeconds: number) => {
-    if (!series || series.length === 0) return []
-
-    if (!stepSeconds) return series
-
-    const expectedTimestamps: number[] = []
-    let current = start
-    while (current <= end) {
-      expectedTimestamps.push(current)
-      current += stepSeconds
-    }
-
-    return series.map((serie) => {
-      const filledData: [number, string | number][] = []
-
-      expectedTimestamps.forEach((timestamp) => {
-        const existingPoint = serie.values?.find((point: any) => point[0] === timestamp)
-
-        if (existingPoint) {
-          filledData.push(existingPoint)
-        } else {
-          filledData.push([timestamp, null])
-        }
-      })
-
-      return {
-        ...serie,
-        values: filledData,
-      }
-    })
   }
 
   const hasData = computed(() => rangeQueryResult.value && rangeQueryResult.value.length > 0)
 
   const seriesData = computed(() => {
     if (!hasData.value) return []
-
-    let filteredData = rangeQueryResult.value.slice()
-
-    if (timeRange.value && timeRange.value.length === 2 && step.value) {
-      const [start, end] = timeRange.value as [number, number]
-      filteredData = fillMissingTimestamps(filteredData, start, end, step.value)
-    }
-    return filteredData
+    const [start, end] = timeRange.value
+    return rangeQueryResult.value.map((item) => {
+      const points = item.values.map(
+        ([timestamp, value]: [number, string | number | null]): [number, number | null] => {
+          const n = value == null ? NaN : Number(value)
+          return [timestamp * 1000, Number.isFinite(n) ? n : null]
+        }
+      )
+      return { metric: item.metric, data: fillPromPoints(points, { start, end, step: step.value }) }
+    })
   })
 
   const showFullSeriesName = ref(false)
@@ -216,26 +173,6 @@ a-card.metrics-chart(:bordered="false")
     enabled: () => hasData.value,
     resetKey: () => chartKey.value,
   })
-
-  const formatChartAxisTime = (value: number): string => {
-    const range = timeRange.value as [number, number] | undefined
-    if (!range || range.length !== 2) {
-      return formatDateTime(value, 'TimestampMillisecond', 'HH:mm:ss') ?? ''
-    }
-    const spanMs = (range[1] - range[0]) * 1000
-    const oneDay = 86400 * 1000
-    const oneHour = 3600 * 1000
-    if (spanMs > oneDay * 7) {
-      return formatDateTime(value, 'TimestampMillisecond', 'MM-DD') ?? ''
-    }
-    if (spanMs > oneDay) {
-      return formatDateTime(value, 'TimestampMillisecond', 'MM-DD HH:mm') ?? ''
-    }
-    if (spanMs > oneHour) {
-      return formatDateTime(value, 'TimestampMillisecond', 'HH:mm') ?? ''
-    }
-    return formatDateTime(value, 'TimestampMillisecond', 'HH:mm:ss') ?? ''
-  }
 
   const estimateLegendAreaHeight = (count: number) => {
     if (count === 0) return 0
@@ -322,18 +259,7 @@ a-card.metrics-chart(:bordered="false")
     }
 
     const series = seriesData.value.map((item, index) => {
-      const data = (item.values as Array<[number, string | number]>).map(([timestamp, value]) => {
-        if (value === null) {
-          return [timestamp * 1000, null]
-        }
-        return [timestamp * 1000, parseFloat(value as string)]
-      })
-
-      const shouldShowSymbols = localChartType.value === 'scatter' || data.length <= 20
-      let symbolSize = 0
-      if (shouldShowSymbols) {
-        symbolSize = localChartType.value === 'scatter' ? 6 : 4
-      }
+      const { data } = item
       const stacked = isStackedChart(localChartType.value)
 
       return {
@@ -341,8 +267,7 @@ a-card.metrics-chart(:bordered="false")
         type: getChartType(localChartType.value),
         data,
         smooth: false,
-        symbol: shouldShowSymbols ? 'circle' : 'none',
-        symbolSize,
+        ...(localChartType.value === 'scatter' ? { symbol: 'circle', symbolSize: 6 } : lineMarkers(data)),
         ...(stacked ? { stack: 'total' } : {}),
         lineStyle:
           localChartType.value === 'scatter'
@@ -393,59 +318,12 @@ a-card.metrics-chart(:bordered="false")
 
     return {
       color: METRICS_CHART_COLORS,
-      tooltip: {
-        trigger: 'axis',
-        confine: true,
-        appendToBody: true,
-        enterable: false,
-        axisPointer: {
-          type: 'line',
-          lineStyle: {
-            color: 'rgba(112, 47, 237, 0.35)',
-            type: 'dashed',
-          },
-        },
-        formatter: (params: any) => {
-          const items = Array.isArray(params) ? params : [params]
-          if (!items.length) return ''
-          const timeValue = items[0].value?.[0] ?? items[0].axisValue
-          let content = `<div style="margin-bottom: 6px; font-weight: 600; font-size: 12px;">${formatChartAxisTime(
-            timeValue
-          )}</div>`
-
-          const sorted = [...items].sort((a, b) => {
-            const av = a.value?.[1]
-            const bv = b.value?.[1]
-            if (av == null && bv == null) return 0
-            if (av == null) return 1
-            if (bv == null) return -1
-            return Number(bv) - Number(av)
-          })
-
-          sorted.forEach((param) => {
-            const {
-              color,
-              value: [, value],
-              seriesIndex,
-            } = param
-            if (value === null || value === undefined) return
-
-            const tooltipName = fullNamesInOrder[seriesIndex] ?? param.seriesName
-
-            content += `
-              <div style="margin: 2px 0; font-size: 12px; line-height: 1.4;">
-                <span style="display: inline-block; width: 8px; height: 8px; background: ${color}; border-radius: 50%; margin-right: 6px;"></span>
-                <span>${tooltipName}:</span>
-                <span style="float: right; margin-left: 16px; font-variant-numeric: tabular-nums;">${formatMetricValue(
-                  Number(value)
-                )}</span>
-              </div>
-            `
-          })
-
-          return content
-        },
-      },
+      tooltip: timeTooltip({
+        names: fullNamesInOrder,
+        descending: true,
+        bar: getChartType(localChartType.value) === 'bar',
+        formatValue: formatMetricValue,
+      }),
       legend: legendOption,
       grid: {
         left: 0,
@@ -454,49 +332,12 @@ a-card.metrics-chart(:bordered="false")
         bottom: gridBottom,
         containLabel: true,
       },
-      dataZoom: [
-        {
-          type: 'inside',
-          xAxisIndex: 0,
-          filterMode: 'none',
-          zoomOnMouseWheel: false,
-          moveOnMouseWheel: false,
-          moveOnMouseMove: true,
-        },
-      ],
-      xAxis: {
-        type: 'time',
-        axisLine: {
-          show: true,
-          ...AXIS_LINE_STYLE,
-        },
-        axisTick: {
-          show: false,
-        },
-        axisLabel: {
-          ...AXIS_LABEL_STYLE,
-          hideOverlap: true,
-          formatter: (value: number) => formatChartAxisTime(value),
-        },
-        axisPointer: {
-          label: {
-            ...AXIS_LABEL_STYLE,
-            formatter: (params: any) => formatChartAxisTime(params.value),
-          },
-        },
-        splitLine: {
-          show: true,
-          lineStyle: SPLIT_LINE_STYLE,
-        },
-      },
+      xAxis: timeAxis(timeRange.value[0] * 1000, timeRange.value[1] * 1000, chartContainerWidth.value),
       yAxis: {
         type: 'value',
         scale: !isStackedChart(localChartType.value),
         min: isStackedChart(localChartType.value) ? 0 : undefined,
-        axisLine: {
-          show: true,
-          ...AXIS_LINE_STYLE,
-        },
+        axisLine: timeSeriesYAxisLine,
         axisTick: {
           show: false,
         },

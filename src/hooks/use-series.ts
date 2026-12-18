@@ -8,6 +8,7 @@
  */
 import { ref } from 'vue'
 import { executePromQL, executePromQLRange } from '@/api/metrics'
+import { relativePromRange, resolutionStepSeconds } from '@/utils/promql-range'
 import useTimeRange from '@/hooks/use-time-range'
 import i18n from '@/locale'
 import { useSignalDatabase } from '@/observability/signal-database'
@@ -63,13 +64,13 @@ const executeQuery = async (query: string) => {
     throw new Error(i18n.global.t('metrics.queryEmpty'))
   }
 
-  // Align the range to step boundaries so every request uses clean timestamps.
+  // Only relative refreshes follow the query step. Keep explicit pan bounds intact.
   const [rawStart, rawEnd] = unixTimeRange()
-  const stepValue = currentStep.value || 1
+  const stepValue = currentStep.value || resolutionStepSeconds(rawEnd - rawStart)
   queryStep.value = stepValue
   const duration = rawEnd - rawStart
-  const alignedEnd = Math.floor(rawEnd / stepValue) * stepValue
-  const actualTimeRange = [alignedEnd - duration, alignedEnd]
+  const actualTimeRange =
+    rangeTime.value.length === 2 ? [rawStart, rawEnd] : relativePromRange(rawEnd, duration, stepValue)
 
   currentTimeRange.value = actualTimeRange
   const [start, end] = actualTimeRange

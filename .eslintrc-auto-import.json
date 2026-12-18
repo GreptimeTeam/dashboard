@@ -131,6 +131,7 @@
     "createUrlQueryRunGate": true,
     "useTableQueryLoadMore": true,
     "cancelTableQueryRequests": true,
-    "fetchTableQueryTotal": true
+    "fetchTableQueryTotal": true,
+    "canChartResult": true
   }
 }

@@ -30,6 +30,7 @@
 
 <script setup lang="ts">
   import { ref, computed, watch, onMounted } from 'vue'
+  import { resolutionStepSeconds } from '@/utils/promql-range'
   import { useDebounceFn } from '@vueuse/core'
   import { IconDown } from '@arco-design/web-vue/es/icon'
 
@@ -103,15 +104,7 @@
     }
 
     const [start, end] = timeRange
-    const diffSeconds = end - start
-
-    if (resolution === 'low') {
-      return Math.max(Math.floor(diffSeconds / 100), 1) // ~100 data points
-    }
-    if (resolution === 'high') {
-      return Math.max(Math.floor(diffSeconds / 500), 1) // ~500 data points
-    }
-    return Math.max(Math.floor(diffSeconds / 250), 1) // ~250 data points (medium)
+    return resolutionStepSeconds(end - start, resolution)
   }
 
   // Computed property to check if custom input is valid

@@ -8,82 +8,75 @@
         {{ $t('dashboard.chart') }}
       </a-space>
     </template>
-    <a-spin style="width: 100%">
-      <a-spin style="width: 100%" :loading="isChartLoading">
-        <template #element>
-          <a-space direction="vertical" :size="30">
-            <a-space :size="10">
-              <icon-exclamation-circle-fill class="warning-color" />
-              <span class="loading-tip">
-                {{ $tc('dashboard.chartLoadingTip', seriesCount, { count: seriesCount }) }}
-              </span>
-            </a-space>
-            <a-button type="primary" @click="showChart">
-              {{ $t('dashboard.ok') }}
-            </a-button>
-          </a-space>
-        </template>
-        <Chart :height="chartHeight" :option="chartOptions" :update-options="updateOptions" />
-      </a-spin>
-      <a-row class="chart-toolbar">
-        <a-form class="chart-form" layout="inline" :model="chartForm">
-          <a-form-item :label="$t('dashboard.chartType')">
-            <a-select v-model="chartForm.chartType" :trigger-props="triggerProps">
-              <a-option v-for="item of chartTypeOptions" :key="item.key" :value="item.value" :label="item.value" />
-            </a-select>
-          </a-form-item>
-          <a-form-item :label="$t('dashboard.yType')">
-            <a-select
-              v-model="chartForm.selectedYTypes"
-              multiple
-              :placeholder="$t('dashboard.pleaseSelect')"
-              :allow-search="false"
-              :trigger-props="triggerProps"
-            >
-              <a-option v-for="item of yOptions" :key="item" :value="item" :label="item">
-                {{ item }}
-              </a-option>
-            </a-select>
-          </a-form-item>
-          <a-form-item :label="$t('dashboard.xType')">
-            <a-select
-              v-model="chartForm.xAxisType"
-              value-key="name"
-              :placeholder="$t('dashboard.pleaseSelect')"
-              :allow-search="false"
-              :trigger-props="triggerProps"
-            >
-              <a-option v-for="item of xOptions" :key="item.name" :value="item">
-                {{ item.name }}
-              </a-option>
-            </a-select>
-          </a-form-item>
-          <a-form-item :label="$t('dashboard.groupBy')">
-            <a-select
-              v-model="chartForm.groupBySelectedTypes"
-              multiple
-              allow-clear
-              :disabled="isGroupByDisabled"
-              :trigger-props="triggerProps"
-            >
-              <a-option v-for="item of groupByOptions" :key="item.index" :value="item.name">
-                {{ item.name }}
-              </a-option>
-            </a-select>
-          </a-form-item>
-        </a-form>
-      </a-row>
-    </a-spin>
+    <div v-if="needsConfirmation" class="chart-message">
+      <a-space direction="vertical" align="center">
+        <span>
+          <icon-exclamation-circle-fill class="warning-color" />
+          {{ $tc('dashboard.chartLoadingTip', items.length, { count: items.length }) }}
+        </span>
+        <a-button type="primary" @click="confirmed = true">{{ $t('dashboard.ok') }}</a-button>
+      </a-space>
+    </div>
+    <TimeSeriesChart v-else-if="chartOptions" :options="chartOptions" height="280px" :interaction="false" />
+    <div v-else class="chart-message"><a-empty :description="$t('dashboard.noChartPoints')" /></div>
+    <a-row class="chart-toolbar">
+      <a-form class="chart-form" layout="inline" :model="chartForm">
+        <a-form-item :label="$t('dashboard.chartType')">
+          <a-select v-model="chartForm.chartType" :trigger-props="triggerProps">
+            <a-option v-for="item of chartTypeOptions" :key="item.key" :value="item.value" :label="item.value" />
+          </a-select>
+        </a-form-item>
+        <a-form-item :label="$t('dashboard.yType')">
+          <a-select
+            v-model="chartForm.selectedYTypes"
+            multiple
+            :placeholder="$t('dashboard.pleaseSelect')"
+            :allow-search="false"
+            :trigger-props="triggerProps"
+          >
+            <a-option v-for="item of yOptions" :key="item" :value="item" :label="item">
+              {{ item }}
+            </a-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item :label="$t('dashboard.xType')">
+          <a-select
+            v-model="chartForm.xAxisType"
+            value-key="name"
+            :placeholder="$t('dashboard.pleaseSelect')"
+            :allow-search="false"
+            :trigger-props="triggerProps"
+          >
+            <a-option v-for="item of xOptions" :key="item.name" :value="item">
+              {{ item.name }}
+            </a-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item :label="$t('dashboard.groupBy')">
+          <a-select
+            v-model="chartForm.groupBySelectedTypes"
+            multiple
+            allow-clear
+            :disabled="isGroupByDisabled"
+            :trigger-props="triggerProps"
+          >
+            <a-option v-for="item of groupByOptions" :key="item.name" :value="item.name">
+              {{ item.name }}
+            </a-option>
+          </a-select>
+        </a-form-item>
+      </a-form>
+    </a-row>
   </a-card>
 </template>
 
 <script lang="ts" setup>
-  import type { PropType } from 'vue'
-  import type { datasetType, ResultType, ChartFormType, SeriesType } from '@/store/modules/code-run/types'
+  import { computed, ref, watch, type PropType } from 'vue'
+  import type { ResultType, ChartFormType } from '@/store/modules/code-run/types'
   import useDataChart from '@/hooks/data-chart'
-  import { groupByToMap } from '@/utils'
-  import { useDateTimeFormat } from '@/hooks'
-  import { chartTypeOptions, updateOptions } from '../../../config'
+  import TimeSeriesChart from '@/components/time-series-chart/index.vue'
+  import { chartTypeOptions } from '../../../config'
+  import { querySeries, queryChartOption } from './query-chart'
 
   const props = defineProps({
     data: {
@@ -113,296 +106,28 @@
     },
   })
 
-  const isGroupByDisabled = ref(false)
-  const isChartLoading = ref(false)
-  const chartOptions = ref({})
-  const seriesCount = ref(0)
-  const chartHeight = ref('330px')
-  const chartWidth = ref<number>(596)
-
-  const { yOptions, hasChart, groupByOptions, chartForm, xOptions } = useDataChart(props.data)
-  // TODO: To add this props in every select should not be the best option.
-  const triggerProps = {
-    'update-at-scroll': true,
-  }
-
-  const generateSeries = (name: string, isGroup?: boolean, datasetIndex?: number) => {
-    // TODO: not sure this `isGroup` is the best way
-
-    const series: SeriesType = {
-      name,
-      type: chartForm.chartType,
-      smooth: false,
-      encode: {
-        x: chartForm.xAxisType.name,
-        y: name,
-        label: [name],
-      },
-      symbolSize: 4,
-      datasetIndex: 1,
-    }
-    if (isGroup) {
-      series.datasetIndex = datasetIndex
-      series.encode.label = [name, chartForm.selectedYTypes[0]]
-      series.encode.y = chartForm.selectedYTypes[0]
-    }
-    if (chartForm.chartType === 'line(smooth)') {
-      series.type = 'line'
-      series.smooth = true
-      series.symbolSize = 0
-    }
-    return series
-  }
-
-  // Use timezone-aware date formatting
-  const { formatDateTime } = useDateTimeFormat()
-
-  const getChartConfig = (yAxisTypes: string[]) => {
-    const series: Array<SeriesType> = []
-    const legendNames: Array<string> = []
-    const dataset: Array<datasetType> = []
-    if (chartForm.groupBySelectedTypes.length === 0) {
-      dataset.push({
-        dimensions: props.data.dimensionsAndXName.dimensions,
-        source: props.data.records.rows,
-      })
-      dataset.push({
-        transform: {
-          type: 'sort',
-          config: { dimension: chartForm.xAxisType.name, order: 'asc' },
-        },
-      })
-      yAxisTypes.forEach((yAxisName: string) => {
-        series.push(generateSeries(yAxisName))
-        legendNames.push(yAxisName)
-      })
-      isChartLoading.value = false
-    } else {
-      const dataWithGroup = groupByToMap(props.data.records.rows, (value: any) => {
-        let string = ``
-        chartForm.groupBySelectedTypes.forEach((typeName: string, index: number) => {
-          const typeIndex: number = groupByOptions.value.find(({ name }) => name === typeName)?.index ?? -1
-          string = index === 0 ? `${value[typeIndex]}` : `${string}, ${value[typeIndex]}`
-        })
-        return string
-      })
-      seriesCount.value = dataWithGroup.size
-      if (seriesCount.value > 20) {
-        isChartLoading.value = true
-      } else {
-        isChartLoading.value = false
-      }
-      let datasetIndex = -1
-      dataWithGroup.forEach((groupResults: [][], key: string) => {
-        legendNames.push(key)
-        dataset.push({
-          dimensions: props.data.dimensionsAndXName.dimensions,
-          source: groupResults,
-        })
-        dataset.push({
-          transform: {
-            type: 'sort',
-            config: { dimension: chartForm.xAxisType.name, order: 'asc' },
-          },
-          fromDatasetIndex: (datasetIndex += 1),
-        })
-        series.push(generateSeries(key, true, (datasetIndex += 1)))
-      })
-    }
-    return { series, legendNames, dataset }
-  }
-
-  const makeOptions = () => {
-    const { series, legendNames, dataset } = getChartConfig(chartForm.selectedYTypes)
-    const xAxis: any = {
-      axisLine: {
-        lineStyle: {
-          type: 'solid',
-        },
-      },
-      axisLabel: {},
-    }
-
-    const dataType = chartForm.xAxisType.data_type
-
-    if (dataType !== 'TimestampMillisecond') {
-      xAxis.axisLabel.formatter = (value: number) => {
-        return formatDateTime(value, dataType) ?? String(value)
-      }
-      xAxis.axisPointer = {
-        label: {
-          formatter: (params: any) => {
-            const { value } = params
-            return formatDateTime(value, dataType) ?? String(value)
-          },
-        },
-      }
-      xAxis.min = (value: any) => {
-        return value.min
-      }
-    } else {
-      xAxis.type = 'time'
-      // Format time axis labels and tooltip for TimestampMillisecond
-      xAxis.axisLabel = {
-        formatter: (value: number) => {
-          return formatDateTime(value, 'TimestampMillisecond') ?? String(value)
-        },
-      }
-      xAxis.axisPointer = {
-        label: {
-          formatter: (params: any) => {
-            const { value } = params
-            return formatDateTime(value, 'TimestampMillisecond') ?? String(value)
-          },
-        },
-      }
-    }
-
-    const legendIconHeight = 14
-    const legendIconWidth = 30
-    const legendItemGap = 12
-    const legendTextLineHeight = 15
-    const legendToBottom = 2
-    const gridHeight = 240
-    const legendToGridGap = 24
-    // Legend font size: 12px
-    // monospace font width: 7.23px
-
-    // TODO: better calculation for legend height
-    // legendNames.forEach((name: string) => {
-    //   const width = name.length * 7.23 + legendIconWidth + legendItemGap
-    // })
-
-    const legendsTotalLength =
-      // legend names width
-      legendNames.join('').length * 7.23 +
-      // legend icons width
-      legendIconWidth * legendNames.length +
-      // legend gap
-      legendItemGap * (legendNames.length - 1)
-
-    const legendsRowCount = Math.ceil(legendsTotalLength / chartWidth.value)
-    const legendHight = legendsRowCount * legendTextLineHeight + legendItemGap * (legendsRowCount - 1)
-    const gridToBottom = legendHight + legendToGridGap
-    chartHeight.value = `${gridToBottom + gridHeight}px`
-
-    return {
-      legend: {
-        data: legendNames,
-        bottom: legendToBottom,
-        height: legendHight,
-        itemGap: legendItemGap,
-        itemWidth: legendIconWidth,
-        itemHeight: legendIconHeight,
-        borderWidth: 0,
-        // TODO: legend width, overflow and tooltip
-        textStyle: {
-          overflow: 'truncate',
-          fontFamily: 'Google Sans Code',
-          lineHeight: legendTextLineHeight,
-        },
-      },
-      grid: {
-        containLabel: true,
-        left: 12,
-        right: 12,
-        top: 12,
-        bottom: gridToBottom,
-      },
-      tooltip: {
-        trigger: 'axis',
-        appendToBody: true,
-        formatter: (params: any) => {
-          if (!params || !Array.isArray(params) || params.length === 0) return ''
-          const param = params[0]
-          const timeValue = param.value[0] || param.axisValue
-
-          // Format time based on data type
-          const timeStr = formatDateTime(timeValue, dataType) ?? String(timeValue)
-
-          let content = `<div style="margin-bottom: 8px; font-weight: 600;">${timeStr}</div>`
-
-          params.forEach((p: any) => {
-            const value = p.value[1] !== undefined ? p.value[1] : p.value
-            if (value === null || value === undefined) return
-
-            content += `
-              <div style="margin: 2px 0;">
-                <span style="display: inline-block; width: 10px; height: 10px; background: ${p.color}; border-radius: 50%; margin-right: 8px;"></span>
-                <span>${p.seriesName}:</span>
-                <span style="float: right; margin-left: 20px;">${value}</span>
-              </div>
-            `
-          })
-
-          return content
-        },
-      },
-      dataset,
-      xAxis,
-      yAxis: {
-        axisLine: {
-          lineStyle: {
-            type: 'solid',
-          },
-        },
-        min: 'dataMin',
-        max: 'dataMax',
-      },
-      series,
-    }
-  }
-
-  // TODO: Might need to change this
-  onMounted(() => {
-    if (hasChart.value) {
-      chartForm.chartType = props.defaultChartForm.chartType || 'line'
-
-      chartForm.selectedYTypes = props.defaultChartForm.selectedYTypes?.length
-        ? props.defaultChartForm.selectedYTypes
-        : [yOptions.value[0]]
-
-      chartForm.xAxisType = props.defaultChartForm.xAxisType?.name
-        ? props.defaultChartForm.xAxisType
-        : xOptions.value[0]
-
-      if (props.defaultChartForm.groupBySelectedTypes?.length) {
-        chartForm.groupBySelectedTypes = props.defaultChartForm.groupBySelectedTypes
-      } else if (groupByOptions.value.length) {
-        chartForm.groupBySelectedTypes = groupByOptions.value.map((item) => item.name)
-      }
-    }
-  })
-
-  const drawChart = () => {
-    const MENU_WIDTH = 242
-    const modalElement = ref<any>()
-    chartWidth.value = 800
-
-    chartOptions.value = makeOptions()
-  }
-
-  const showChart = () => {
-    isChartLoading.value = false
-  }
-
-  watchEffect(() => {
-    if (chartForm.selectedYTypes.length !== 1) {
-      isGroupByDisabled.value = true
-      chartForm.groupBySelectedTypes = []
-    } else {
-      isGroupByDisabled.value = false
-    }
-  })
-
+  const { yOptions, hasChart, groupByOptions, chartForm, xOptions } = useDataChart(props)
+  const triggerProps = { 'update-at-scroll': true }
+  const isGroupByDisabled = computed(() => chartForm.selectedYTypes.length !== 1)
   watch(
-    [chartForm, () => props],
-    () => {
-      drawChart()
+    isGroupByDisabled,
+    (disabled) => {
+      if (disabled) chartForm.groupBySelectedTypes = []
     },
-    {
-      deep: true,
-    }
+    { immediate: true }
+  )
+  const confirmed = ref(false)
+  const items = computed(() => (hasChart.value ? querySeries(props.data.records, chartForm) : []))
+  watch(items, () => {
+    confirmed.value = false
+  })
+  const needsConfirmation = computed(
+    () => chartForm.groupBySelectedTypes.length > 0 && items.value.length > 20 && !confirmed.value
+  )
+  const chartOptions = computed(() =>
+    items.value.length && !needsConfirmation.value
+      ? queryChartOption(items.value, chartForm.chartType, props.data.promRange)
+      : undefined
   )
 
   defineExpose({
@@ -411,16 +136,26 @@
 </script>
 
 <style scoped lang="less">
+  .chart-message {
+    height: 280px;
+    display: grid;
+    place-items: center;
+  }
+
   .chart-form {
-    :deep(.arco-select-view-single) {
-      min-width: 180px;
-    }
-    :deep(.arco-select-view-multiple.arco-select-view-size-medium) {
-      font-size: 14px;
-      min-width: 180px;
-    }
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 8px 16px;
+    width: 100%;
+
     .arco-form-item-layout-inline {
-      margin-right: 38px;
+      min-width: 0;
+      margin: 0;
+    }
+
+    :deep(.arco-form-item-wrapper-col) {
+      min-width: 0;
+      flex: 1;
     }
   }
 

@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import { runCode } from './code-run'
 
-const { runSQL } = vi.hoisted(() => ({ runSQL: vi.fn() }))
-vi.mock('@/api/editor', () => ({ default: { runSQL } }))
+const { runSQL, runPromQL } = vi.hoisted(() => ({ runSQL: vi.fn(), runPromQL: vi.fn() }))
+vi.mock('@/api/editor', () => ({ default: { runSQL, runPromQL } }))
 vi.mock('@/api/pipeline', () => ({ postPipelineLogs: vi.fn() }))
 vi.mock('@/store', () => ({ useAppStore: () => ({ database: 'public', userTimezone: 'UTC' }) }))
 vi.mock('@arco-design/web-vue/es/message', () => ({ default: { success: vi.fn() } }))
@@ -59,4 +59,17 @@ it('logs the first page with the frozen clock and keeps the original NOW() for r
   expect(result.log?.executedSql).toBe(runSQL.mock.lastCall?.[0])
   expect(result.log?.codeInfo).toBe(sql)
   expect(result.results?.[0].query).toBe(sql)
+})
+
+it('keeps the submitted PromQL range on the chart and log even when the form changes', async () => {
+  const form = { time: 0, range: ['1797579374', '1797579974'], step: '' }
+  runPromQL.mockImplementationOnce(async () => {
+    form.range[0] = '0'
+    form.step = '30s'
+    return { output: [{ records: { schema: { column_schemas: [] }, rows: [] } }] }
+  })
+  const result = await runCode('aspnetcore_memory_pool_rented_bytes_total', 'promql', false, form)
+  expect(runPromQL.mock.lastCall?.[1]).toEqual({ time: 0, range: ['1797579374', '1797579974'], step: '2s' })
+  expect(result.lastResult?.promRange).toEqual({ start: 1797579374, end: 1797579974, step: 2 })
+  expect(result.log?.promInfo).toMatchObject({ Step: '2s' })
 })

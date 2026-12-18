@@ -5,7 +5,7 @@ import i18n from '@/locale'
 import editorAPI from '@/api/editor'
 import type { AxiosRequestConfig } from 'axios'
 import { postPipelineLogs } from '@/api/pipeline'
-import dayjs from 'dayjs'
+import { resolvePromForm, promStepSeconds } from '@/utils/promql-range'
 import { dateTypes } from '@/constants/column-types'
 import { AnyObject } from '@/types/global'
 import { HttpResponse, OutputType } from '@/api/interceptor'
@@ -259,15 +259,7 @@ const createLogFromResponse = (
   }
 
   if (type === 'promql') {
-    let start
-    let end
-    if (params.time !== 0) {
-      const now = dayjs()
-      end = now.unix()
-      start = now.subtract(params.time, 'minute').unix()
-    } else {
-      ;[start, end] = params.range
-    }
+    const [start, end] = params.range
     log.promInfo = {
       Start: formatInDashboardTz(+start * 1000),
       End: formatInDashboardTz(+end * 1000),
@@ -279,6 +271,10 @@ const createLogFromResponse = (
 }
 
 export const getExplainResultKeyCount = () => explainResultKeyCount
+
+function chartRange(form: PromForm) {
+  return { start: Number(form.range[0]), end: Number(form.range[1]), step: promStepSeconds(form.step) }
+}
 
 export const runCode = async (
   codeInfo: string,
@@ -295,6 +291,7 @@ export const runCode = async (
   abortControllers[abortKey] = abortController
   const requestConfig = { signal: abortController.signal } as AxiosRequestConfig
 
+  const submitted = type === 'promql' ? resolvePromForm(params) : params
   const scrollPaging = type === 'sql' && options?.scrollPaging
   const appStore = scrollPaging ? useAppStore() : undefined
   const database = options?.database ?? appStore?.database
@@ -310,7 +307,7 @@ export const runCode = async (
     let oneResult = {} as ResultType
     const res: HttpResponse = scrollPaging
       ? await editorAPI.runSQL(executedSql ?? codeInfo, database, requestConfig)
-      : await API_MAP[type](codeInfo, params, requestConfig)
+      : await API_MAP[type](codeInfo, submitted, requestConfig)
     if (firstPage?.statements.length === 1 && res.output.length === 1 && res.output[0].records) {
       await attachColumnRoles(
         res.output[0].records.schema.column_schemas,
@@ -349,6 +346,7 @@ export const runCode = async (
           }
         )
         oneResult.executionTime = res.execution_time_ms
+        if (type === 'promql') oneResult.promRange = chartRange(submitted)
         if (scrollPaging) {
           oneResult.database = database
           oneResult.timezone = timezone
@@ -393,7 +391,7 @@ export const runCode = async (
       })
     }
 
-    const log = createLogFromResponse(res, codeInfo, type, params, resultsInLog, {
+    const log = createLogFromResponse(res, codeInfo, type, submitted, resultsInLog, {
       resultKeys,
       statements: statementRefs,
     })
@@ -422,17 +420,19 @@ export const runCode = async (
 
 export const refreshResult = async (query: string, key: number | string, type: string, params = {} as PromForm) => {
   try {
-    const res: HttpResponse = await API_MAP[type](query, params)
+    const submitted = type === 'promql' ? resolvePromForm(params) : params
+    const res: HttpResponse = await API_MAP[type](query, submitted)
     if (res.output && res.output.length > 0 && Reflect.has(res.output[0], 'records')) {
       const updatedResult = createResultFromOutput(res.output[0], query, type, 'result', key, {
         statementIndex: 0,
         sourceRange: { start: 0, end: Math.max(0, query.length - 1) },
       })
       updatedResult.executionTime = res.execution_time_ms
+      if (type === 'promql') updatedResult.promRange = chartRange(submitted)
       refreshCounter.value += 1
       updatedResult.refreshCount = refreshCounter.value
       const rowLength = res.output[0].records.rows.length
-      const log = createLogFromResponse(res, query, type, params, [{ type: 'select', rowCount: rowLength }], {
+      const log = createLogFromResponse(res, query, type, submitted, [{ type: 'select', rowCount: rowLength }], {
         resultKeys: [key],
         statements: [
           {
@@ -448,7 +448,7 @@ export const refreshResult = async (query: string, key: number | string, type: s
       Message.success({ content: log.message, duration: 2 * 1000 })
       return { log, updatedResult }
     }
-    const log = createLogFromResponse(res, query, type, params, [])
+    const log = createLogFromResponse(res, query, type, submitted, [])
     return { log }
   } catch (error: any) {
     const log: Log = { type, codeInfo: query, ...error }
@@ -490,5 +490,7 @@ export const processLogs = async (
 }
 
 export const runWithFormat = async (code: string, queryType: string, promForm?: PromForm, format?: string) => {
-  return queryType === 'sql' ? editorAPI.runSQLWithCSV(code, format) : editorAPI.runPromQL(code, promForm, format)
+  return queryType === 'sql'
+    ? editorAPI.runSQLWithCSV(code, format)
+    : editorAPI.runPromQL(code, resolvePromForm(promForm), format)
 }

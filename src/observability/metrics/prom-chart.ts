@@ -1,11 +1,19 @@
 import type { EChartsOption } from 'echarts'
-import formatTimeAxisLabel, {
-  calculateTimeAxisTicks,
-  calculateYAxisSplitNumber,
-  mapTimeTicksToCategoryIndexes,
-  CATALOG_Y_AXIS_SPLIT_NUMBER,
-} from '@/utils/chart-time-axis'
-import type { RawChartCategoryTimeTicks } from '@/components/raw-chart/time-interaction'
+import {
+  panelAxes,
+  panelAxisLabel,
+  panelGrid,
+  panelSplitLine,
+  panelTimeWindow,
+  type PanelChartAxisOptions,
+} from '@/components/time-series-chart/panel'
+import {
+  timeSeriesYAxisLine,
+  categoryTimeAxis,
+  tooltipStyle,
+  tooltipTime,
+  escapeText,
+} from '@/components/time-series-chart/option'
 import type { MetricKind } from '../semantics/model'
 import { formatMetricUnitValue, resolveHistogramBoundUnit, resolveHistogramCellUnit } from './metric-units'
 import { formatMetricAxisValue } from './panel-stats'
@@ -200,7 +208,7 @@ export function resolveHeatmapColorBounds(
  */
 export function formatHeatmapTooltip(input: { time: string; bucket: string; value: string; color?: string }): string {
   const swatch = input.color ? `<span style="color:${input.color}">●</span> ` : ''
-  return `${input.time}<br/>${swatch}Value: ${input.value}<br/>Bucket: ${input.bucket}`
+  return `${input.time}<br/>${swatch}Value: ${input.value}<br/>Bucket: ${escapeText(input.bucket)}`
 }
 export function formatHeatmapLegendLabels(
   minValue: number,
@@ -289,28 +297,7 @@ export function aggregateHistogramToHeatmap(series: PromMatrixSeries[]): Histogr
   return { times, buckets, cells, minValue, maxValue }
 }
 
-const AXIS_LABEL_COLOR = 'rgba(71, 52, 96, 0.45)'
-const AXIS_LINE_COLOR = 'rgba(71, 52, 96, 0.12)'
-const GRID_LINE_COLOR = 'rgba(71, 52, 96, 0.06)'
-
-/**
- * Shared panel chart grid — timeseries & heatmap.
- * With `containLabel: true`, `bottom` is padding *below* axis labels (not label height).
- * Keep it small so x-axis sits close to the panel footer legend.
- */
-const PANEL_GRID = { left: 4, right: 8, top: 6, bottom: 2, containLabel: true }
-
-export interface PanelChartAxisOptions {
-  /** Plot width for x-axis tick density (Grafana: derived from panel CSS width). */
-  plotWidthPx?: number
-  /** Plot height for y-axis split density (main chart); catalog omits → fixed splitNumber. */
-  plotHeightPx?: number
-  /** Query window [startSec, endSec] — axis spans this even if samples start later. */
-  timeRange?: [number, number]
-  /** Pin Y extent so sibling cards share a scale. Omitted charts keep their own auto range. */
-  yMin?: number
-  yMax?: number
-}
+export type { PanelChartAxisOptions }
 
 /**
  * Series draw style — mirrors Grafana timeseries `GraphFieldConfig` subset used by metrics-drilldown.
@@ -325,54 +312,10 @@ export interface PanelChartSeriesStyleOptions {
   showPoints?: 'auto' | 'always' | 'never'
 }
 
-function resolvePanelTimeWindow(
-  dataStartSec: number,
-  dataEndSec: number,
-  timeRange?: [number, number]
-): { startMs: number; endMs: number; spanMs: number } {
-  const startMs = (timeRange ? timeRange[0] : dataStartSec) * 1000
-  const endMs = (timeRange ? timeRange[1] : dataEndSec) * 1000
-  return { startMs, endMs, spanMs: Math.max(0, endMs - startMs) }
-}
-
-function buildSharedAxisLabelStyle() {
-  return {
-    fontSize: 10,
-    color: AXIS_LABEL_COLOR,
-  }
-}
-
-/** Time-axis label rules shared by timeseries (time) and heatmap (category). */
-function buildSharedTimeAxisLabelOption(spanMs: number, tickIntervalMs: number) {
-  return {
-    ...buildSharedAxisLabelStyle(),
-    hideOverlap: false,
-    showMinLabel: true,
-    showMaxLabel: false,
-    alignMinLabel: 'left' as const,
-    formatter: (value: number | string) => formatTimeAxisLabel(Number(value), spanMs, tickIntervalMs),
-  }
-}
-
-function buildVerticalTickMarkLine(data: Array<{ xAxis: number | string }>) {
-  return {
-    silent: true,
-    symbol: 'none' as const,
-    animation: false,
-    label: { show: false },
-    lineStyle: {
-      color: GRID_LINE_COLOR,
-      width: 1,
-      type: 'solid' as const,
-    },
-    data,
-  }
-}
-
 /** @deprecated Prefer getSeriesColorByIndex — Grafana colors by list index, not metric kind. */
 export function sparklineSeriesColor(kind: MetricKind): string {
   // Keep a stable fallback for callers without a list index (maps kind → palette slot).
-  const kindIndex: Record<MetricKind, number> = {
+  const kindIndex: Partial<Record<MetricKind, number>> = {
     counter: 0,
     gauge: 2,
     updown_counter: 2,
@@ -418,6 +361,7 @@ export function buildHeatmapOption(
      * unit from `.setUnit(getUnit(name))` — not a rate. Trace counts pass `none`.
      */
     cellUnit?: string
+    stepSeconds?: number
     /** @deprecated Prefer `cellUnit`. Still honored so existing call sites keep cell formatting. */
     panelUnit?: string
     /** Override Y `le` unit. Trace RED Duration passes `s`. */
@@ -434,28 +378,9 @@ export function buildHeatmapOption(
   const valueUnit =
     options?.cellUnit ?? options?.panelUnit ?? resolveHistogramCellUnit(metricName ?? '', options?.semanticUnit)
 
-  const { startMs, endMs, spanMs } = resolvePanelTimeWindow(
-    times[0] ?? 0,
-    times[times.length - 1] ?? 0,
-    options?.timeRange
-  )
-  const { intervalMs: tickIntervalMs, ticks: timeTicks } = calculateTimeAxisTicks(startMs, endMs, options?.plotWidthPx)
-  const tickLabelByIndex = mapTimeTicksToCategoryIndexes(times.length, timeTicks, startMs, endMs)
-  const tickIndexes = [...tickLabelByIndex.keys()].sort((a, b) => a - b)
+  const startMs = (options?.timeRange?.[0] ?? times[0] ?? 0) * 1000
+  const endMs = (options?.timeRange?.[1] ?? times[times.length - 1] ?? 0) * 1000
   const categoryTimesMs = times.map((sec) => sec * 1000)
-  // Key label times by the raw category value (timestamp ms), not the index: the
-  // category-axis label formatter receives an extent-relative index (tickValue -
-  // scaleExtent[0]), so index-keyed lookups go blank once the pan preview shifts
-  // category min/max. Category values stay stable, letting labels slide with the
-  // cells while keeping their absolute tick times (Grafana x-axis drag rules).
-  const tickLabelByCategoryValue = new Map<number, number>()
-  tickLabelByIndex.forEach((tickMs, index) => {
-    const categoryValue = categoryTimesMs[index]
-    if (categoryValue != null) {
-      tickLabelByCategoryValue.set(categoryValue, tickMs)
-    }
-  })
-
   // Grafana classic PromQL `le` heatmap: one equal-height row per bucket (not an empty
   // synthetic category for yMinDisplay — that tick is a label only in Grafana, and an
   // ECharts category would leave ~1 cell of blank above the x-axis).
@@ -484,30 +409,13 @@ export function buildHeatmapOption(
     value,
   ])
 
-  // Static category-axis label handlers, also published via `rawChartTimeTicks`
-  // (components/raw-chart/time-interaction) so the x-axis pan preview can slide
-  // labels on the phase grid, fill the exposed edge, and restore them on abort.
-  const staticAxisLabel = {
-    interval: (index: number) => tickLabelByIndex.has(index),
-    // First arg is the raw category value (timestamp ms) — stable across pan
-    // extent shifts, unlike the second (extent-relative) index argument.
-    formatter: (value: unknown) => {
-      const tickMs = tickLabelByCategoryValue.get(Number(value))
-      return tickMs != null ? formatTimeAxisLabel(tickMs, spanMs, tickIntervalMs) : ''
-    },
-  }
-
   return {
     animation: false,
     // Heatmap: compact under the plot (legend sits in DOM below the chart).
-    grid: { ...PANEL_GRID, bottom: 2, top: 4 },
+    grid: { ...panelGrid, top: 4 },
     tooltip: {
+      ...tooltipStyle,
       trigger: 'item',
-      confine: true,
-      appendToBody: true,
-      borderWidth: 0,
-      padding: [6, 8],
-      textStyle: { fontSize: 11 },
       formatter: (params: unknown) => {
         const item = params as { data?: [number, number, number, number]; color?: string }
         const tuple = item.data
@@ -515,7 +423,7 @@ export function buildHeatmapOption(
           return ''
         }
         const [timeIndex, yIndex, , rate] = tuple
-        const time = formatTimeAxisLabel(categoryTimesMs[timeIndex] ?? 0, spanMs, tickIntervalMs)
+        const time = tooltipTime(categoryTimesMs[timeIndex] ?? 0)
         const upper = yAxisLabels[yIndex] ?? ''
         const lower = yIndex > 0 ? yAxisLabels[yIndex - 1] ?? yMinLabel : yMinLabel
         const bucket = upper === '+Inf' ? `> ${lower}` : `${lower} – ${upper}`
@@ -528,37 +436,7 @@ export function buildHeatmapOption(
         })
       },
     },
-    xAxis: {
-      type: 'category',
-      show: true,
-      data: categoryTimesMs,
-      boundaryGap: true,
-      axisLine: {
-        show: true,
-        lineStyle: { color: AXIS_LINE_COLOR },
-      },
-      axisTick: { show: false },
-      axisLabel: {
-        // Same format as timeseries; category indexes are uniformly spaced.
-        // showMaxLabel must stay true: uniform placement can land on the last
-        // category (N===tickCount), and false would hide that label → K-1 ticks.
-        ...buildSharedTimeAxisLabelOption(spanMs, tickIntervalMs),
-        showMaxLabel: true,
-        interval: staticAxisLabel.interval,
-        formatter: staticAxisLabel.formatter,
-        margin: 4,
-      },
-      splitLine: { show: false },
-      // Read back by the raw-chart pan preview (time-interaction): lets an x-axis
-      // drag slide labels on the phase grid, complete the exposed edge with
-      // continuation ticks, and restore the static labels on abort.
-      rawChartTimeTicks: {
-        intervalMs: tickIntervalMs,
-        phaseMs: startMs,
-        spanMs,
-        staticAxisLabel,
-      } satisfies RawChartCategoryTimeTicks,
-    } as NonNullable<EChartsOption['xAxis']>,
+    xAxis: categoryTimeAxis(categoryTimesMs, startMs, endMs, options?.plotWidthPx),
     yAxis: {
       type: 'category',
       // Full le set, ScaleDirection.Up: low at bottom → max / +Inf at top.
@@ -566,18 +444,15 @@ export function buildHeatmapOption(
       inverse: false,
       // Must stay true: ECharts heatmap with boundaryGap:false collapses cell height to 0.
       boundaryGap: true,
-      axisLine: { show: false },
+      axisLine: timeSeriesYAxisLine,
       axisTick: { show: false },
       axisLabel: {
-        ...buildSharedAxisLabelStyle(),
+        ...panelAxisLabel,
         showMinLabel: true,
         showMaxLabel: true,
         margin: 4,
       },
-      splitLine: {
-        show: true,
-        lineStyle: { color: GRID_LINE_COLOR },
-      },
+      splitLine: panelSplitLine,
     },
     visualMap: {
       show: false,
@@ -602,264 +477,6 @@ export function buildHeatmapOption(
             borderWidth: HEATMAP_CELL_GAP_PX,
           },
         },
-        markLine: buildVerticalTickMarkLine(tickIndexes.map((index) => ({ xAxis: categoryTimesMs[index] }))),
-      },
-    ],
-  }
-}
-
-export function buildSparklineOption(
-  points: Array<[number, number | null]>,
-  options?: PanelChartAxisOptions &
-    PanelChartSeriesStyleOptions & {
-      color?: string
-      metricKind?: MetricKind
-      metricName?: string
-      semanticUnit?: string | null
-      panelUnit?: string
-    }
-): EChartsOption {
-  const color = options?.color ?? sparklineSeriesColor(options?.metricKind ?? 'unknown')
-  const metricKind = options?.metricKind ?? 'unknown'
-  const metricName = options?.metricName
-  const semanticUnit = options?.semanticUnit
-  const panelUnit = options?.panelUnit
-  const showPoints = options?.showPoints ?? 'auto'
-  const data = points.map(([timestamp, value]) => [timestamp * 1000, value])
-  const { startMs, endMs, spanMs } = resolvePanelTimeWindow(
-    points[0]?.[0] ?? 0,
-    points[points.length - 1]?.[0] ?? 0,
-    options?.timeRange
-  )
-  const { intervalMs: tickIntervalMs, ticks: timeTicks } = calculateTimeAxisTicks(startMs, endMs, options?.plotWidthPx)
-
-  let symbolOption: { showSymbol: boolean | 'auto'; symbol: string; symbolSize?: number }
-  if (showPoints === 'never') {
-    symbolOption = { showSymbol: false, symbol: 'none' }
-  } else if (showPoints === 'always') {
-    symbolOption = { showSymbol: true, symbol: 'circle', symbolSize: 4 }
-  } else {
-    symbolOption = { showSymbol: 'auto', symbol: 'circle', symbolSize: 4 }
-  }
-
-  return {
-    animation: false,
-    grid: { ...PANEL_GRID },
-    tooltip: {
-      trigger: 'axis',
-      confine: true,
-      appendToBody: true,
-      borderWidth: 0,
-      padding: [6, 8],
-      textStyle: { fontSize: 11 },
-      axisPointer: {
-        type: 'line',
-        lineStyle: {
-          color: 'rgba(112, 47, 237, 0.35)',
-          type: 'dashed',
-        },
-      },
-      formatter: (params: unknown) => {
-        const items = Array.isArray(params) ? params : [params]
-        const first = items[0] as { axisValue?: number; value?: [number, number | null] } | undefined
-        const timeValue = first?.value?.[0] ?? first?.axisValue
-        const value = first?.value?.[1]
-        if (timeValue === undefined || value === null || value === undefined) {
-          return ''
-        }
-        const time = formatTimeAxisLabel(Number(timeValue), spanMs, tickIntervalMs)
-        const formatted = formatSparklineAxisValue(Number(value), metricKind, metricName, panelUnit, semanticUnit)
-        return `${time}<br/><span style="color:${color}">●</span> ${formatted}`
-      },
-    },
-    xAxis: {
-      type: 'time',
-      show: true,
-      boundaryGap: false,
-      min: startMs,
-      max: endMs,
-      minInterval: tickIntervalMs,
-      maxInterval: tickIntervalMs,
-      interval: tickIntervalMs,
-      axisLine: {
-        show: true,
-        lineStyle: {
-          color: AXIS_LINE_COLOR,
-        },
-      },
-      axisTick: {
-        show: false,
-        customValues: timeTicks,
-      },
-      axisLabel: {
-        ...buildSharedTimeAxisLabelOption(spanMs, tickIntervalMs),
-        customValues: timeTicks,
-      },
-      splitLine: {
-        show: false,
-      },
-    },
-    yAxis: {
-      type: 'value',
-      show: true,
-      scale: options?.yMin == null && options?.yMax == null,
-      min: options?.yMin,
-      max: options?.yMax,
-      splitNumber:
-        options?.plotHeightPx != null ? calculateYAxisSplitNumber(options.plotHeightPx) : CATALOG_Y_AXIS_SPLIT_NUMBER,
-      axisLine: {
-        show: false,
-      },
-      axisTick: {
-        show: false,
-      },
-      axisLabel: {
-        ...buildSharedAxisLabelStyle(),
-        formatter: (value: number) =>
-          formatSparklineAxisValue(Number(value), metricKind, metricName, panelUnit, semanticUnit),
-      },
-      splitLine: {
-        show: true,
-        lineStyle: {
-          color: GRID_LINE_COLOR,
-        },
-      },
-    },
-    series: [
-      {
-        type: 'line',
-        data,
-        // Grafana: lineInterpolation Linear
-        smooth: false,
-        ...symbolOption,
-        // Grafana: lineWidth 1
-        lineStyle: {
-          width: 1,
-          color,
-        },
-        itemStyle: {
-          color,
-          borderColor: color,
-          borderWidth: 1,
-        },
-        // Grafana metrics-drilldown: fillOpacity 9
-        areaStyle: {
-          color,
-          opacity: SERIES_FILL_OPACITY,
-        },
-        // Grafana: spanNulls false
-        connectNulls: false,
-        markLine: buildVerticalTickMarkLine(timeTicks.map((timestamp) => ({ xAxis: timestamp }))),
-      },
-    ],
-  }
-}
-
-/** Trace RED Rate / Errors — Grafana uses bar charts (Errors: red bars). */
-export function buildBarSparklineOption(
-  points: Array<[number, number | null]>,
-  options?: PanelChartAxisOptions & {
-    color?: string
-    panelUnit?: string
-  }
-): EChartsOption {
-  const color = options?.color ?? '#bdc4cd'
-  const panelUnit = options?.panelUnit
-  const data = points.map(([timestamp, value]) => [timestamp * 1000, value])
-  const { startMs, endMs, spanMs } = resolvePanelTimeWindow(
-    points[0]?.[0] ?? 0,
-    points[points.length - 1]?.[0] ?? 0,
-    options?.timeRange
-  )
-  const { intervalMs: tickIntervalMs, ticks: timeTicks } = calculateTimeAxisTicks(startMs, endMs, options?.plotWidthPx)
-
-  return {
-    animation: false,
-    grid: { ...PANEL_GRID },
-    tooltip: {
-      trigger: 'axis',
-      confine: true,
-      appendToBody: true,
-      borderWidth: 0,
-      padding: [6, 8],
-      textStyle: { fontSize: 11 },
-      axisPointer: {
-        type: 'shadow',
-      },
-      formatter: (params: unknown) => {
-        const items = Array.isArray(params) ? params : [params]
-        const first = items[0] as { axisValue?: number; value?: [number, number | null] } | undefined
-        const timeValue = first?.value?.[0] ?? first?.axisValue
-        const value = first?.value?.[1]
-        if (timeValue === undefined || value === null || value === undefined) {
-          return ''
-        }
-        const time = formatTimeAxisLabel(Number(timeValue), spanMs, tickIntervalMs)
-        const formatted = formatSparklineAxisValue(Number(value), 'gauge', undefined, panelUnit, null)
-        return `${time}<br/><span style="color:${color}">●</span> ${formatted}`
-      },
-    },
-    xAxis: {
-      type: 'time',
-      show: true,
-      // Time axes reject boolean boundaryGap; min/max already pin the window.
-      min: startMs,
-      max: endMs,
-      minInterval: tickIntervalMs,
-      maxInterval: tickIntervalMs,
-      interval: tickIntervalMs,
-      axisLine: {
-        show: true,
-        lineStyle: {
-          color: AXIS_LINE_COLOR,
-        },
-      },
-      axisTick: {
-        show: false,
-        customValues: timeTicks,
-      },
-      axisLabel: {
-        ...buildSharedTimeAxisLabelOption(spanMs, tickIntervalMs),
-        customValues: timeTicks,
-      },
-      splitLine: {
-        show: false,
-      },
-    },
-    yAxis: {
-      type: 'value',
-      show: true,
-      scale: false,
-      min: options?.yMin ?? 0,
-      max: options?.yMax,
-      splitNumber:
-        options?.plotHeightPx != null ? calculateYAxisSplitNumber(options.plotHeightPx) : CATALOG_Y_AXIS_SPLIT_NUMBER,
-      axisLine: {
-        show: false,
-      },
-      axisTick: {
-        show: false,
-      },
-      axisLabel: {
-        ...buildSharedAxisLabelStyle(),
-        formatter: (value: number) => formatSparklineAxisValue(Number(value), 'gauge', undefined, panelUnit, null),
-      },
-      splitLine: {
-        show: true,
-        lineStyle: {
-          color: GRID_LINE_COLOR,
-        },
-      },
-    },
-    series: [
-      {
-        type: 'bar',
-        data,
-        barMaxWidth: 25,
-        barWidth: '60%',
-        itemStyle: {
-          color,
-        },
       },
     ],
   }
@@ -871,171 +488,77 @@ export interface MainTimeseriesSeriesInput {
   name: string
 }
 
-/**
- * Detail main chart timeseries (single or multi-series).
- * Grafana HIGH panel: no points, fillOpacity 9.
- * Time zoom/pan is handled outside ECharts (Grafana-style drag), not toolbox brush.
- */
+interface MetricLineOptions extends PanelChartAxisOptions, PanelChartSeriesStyleOptions {
+  metricKind?: MetricKind
+  metricName?: string
+  semanticUnit?: string | null
+  panelUnit?: string
+}
+
+function buildLinePanel(
+  series: Array<Omit<MainTimeseriesSeriesInput, 'name'> & { name?: string }>,
+  options: MetricLineOptions,
+  hideName: boolean
+): EChartsOption {
+  const { metricKind = 'unknown', metricName, panelUnit, semanticUnit, showPoints } = options
+  const window = panelTimeWindow(series[0]?.points ?? [], options.timeRange)
+  return {
+    ...panelAxes(window, options, {
+      hideName,
+      formatValue: (value) => formatSparklineAxisValue(value, metricKind, metricName, panelUnit, semanticUnit),
+    }),
+    series: series.map(({ points, color, name }) => ({
+      type: 'line' as const,
+      name,
+      data: points.map(([timestamp, value]) => [timestamp * 1000, value]),
+      smooth: false,
+      showSymbol: showPoints !== 'never',
+      showAllSymbol: showPoints === 'always' ? true : ('auto' as const),
+      symbol: showPoints === 'never' ? 'none' : 'circle',
+      symbolSize: 4,
+      lineStyle: { width: 1, color },
+      itemStyle: { color, borderColor: color, borderWidth: 1 },
+      areaStyle: { color, opacity: SERIES_FILL_OPACITY },
+      connectNulls: false,
+    })),
+  }
+}
+
+export function buildSparklineOption(
+  points: Array<[number, number | null]>,
+  options: MetricLineOptions & { color?: string } = {}
+): EChartsOption {
+  const color = options.color ?? sparklineSeriesColor(options.metricKind ?? 'unknown')
+  return buildLinePanel([{ points, color }], options, true)
+}
+
 export function buildMainTimeseriesOption(
   seriesList: MainTimeseriesSeriesInput[],
-  options?: PanelChartAxisOptions &
-    PanelChartSeriesStyleOptions & {
-      metricKind?: MetricKind
-      metricName?: string
-      semanticUnit?: string | null
-      panelUnit?: string
-    }
+  options: MetricLineOptions = {}
 ): EChartsOption {
-  const metricKind = options?.metricKind ?? 'unknown'
-  const metricName = options?.metricName
-  const semanticUnit = options?.semanticUnit
-  const panelUnit = options?.panelUnit
-  const showPoints = options?.showPoints ?? 'never'
-  const firstPoints = seriesList[0]?.points ?? []
+  return buildLinePanel(seriesList, { ...options, showPoints: options.showPoints ?? 'never' }, false)
+}
 
-  const { startMs, endMs, spanMs } = resolvePanelTimeWindow(
-    firstPoints[0]?.[0] ?? 0,
-    firstPoints[firstPoints.length - 1]?.[0] ?? 0,
-    options?.timeRange
-  )
-  const { intervalMs: tickIntervalMs, ticks: timeTicks } = calculateTimeAxisTicks(startMs, endMs, options?.plotWidthPx)
-
-  let symbolOption: { showSymbol: boolean | 'auto'; symbol: string; symbolSize?: number }
-  if (showPoints === 'never') {
-    symbolOption = { showSymbol: false, symbol: 'none' }
-  } else if (showPoints === 'always') {
-    symbolOption = { showSymbol: true, symbol: 'circle', symbolSize: 4 }
-  } else {
-    symbolOption = { showSymbol: 'auto', symbol: 'circle', symbolSize: 4 }
-  }
-
-  const option: EChartsOption = {
-    animation: false,
-    grid: { ...PANEL_GRID },
-    tooltip: {
-      trigger: 'axis',
-      confine: true,
-      appendToBody: true,
-      borderWidth: 0,
-      padding: [6, 8],
-      textStyle: { fontSize: 11 },
-      axisPointer: {
-        type: 'line',
-        lineStyle: {
-          color: 'rgba(112, 47, 237, 0.35)',
-          type: 'dashed',
-        },
-      },
-      formatter: (params: unknown) => {
-        const items = (Array.isArray(params) ? params : [params]) as Array<{
-          seriesName?: string
-          color?: string
-          value?: [number, number | null]
-          axisValue?: number
-        }>
-        const timeValue = items[0]?.value?.[0] ?? items[0]?.axisValue
-        if (timeValue === undefined) {
-          return ''
-        }
-        const time = formatTimeAxisLabel(Number(timeValue), spanMs, tickIntervalMs)
-        const lines = items
-          .map((item) => {
-            const value = item.value?.[1]
-            if (value === null || value === undefined) {
-              return null
-            }
-            const color = item.color ?? '#999'
-            const formatted = formatSparklineAxisValue(Number(value), metricKind, metricName, panelUnit, semanticUnit)
-            const label = item.seriesName ? `${item.seriesName}: ` : ''
-            return `<span style="color:${color}">●</span> ${label}${formatted}`
-          })
-          .filter(Boolean)
-        if (!lines.length) {
-          return ''
-        }
-        return `${time}<br/>${lines.join('<br/>')}`
-      },
-    },
-    xAxis: {
-      type: 'time',
-      show: true,
-      boundaryGap: false,
-      min: startMs,
-      max: endMs,
-      minInterval: tickIntervalMs,
-      maxInterval: tickIntervalMs,
-      interval: tickIntervalMs,
-      axisLine: {
-        show: true,
-        lineStyle: {
-          color: AXIS_LINE_COLOR,
-        },
-      },
-      axisTick: {
-        show: false,
-        customValues: timeTicks,
-      },
-      axisLabel: {
-        ...buildSharedTimeAxisLabelOption(spanMs, tickIntervalMs),
-        customValues: timeTicks,
-      },
-      splitLine: {
-        show: false,
-      },
-    },
-    yAxis: {
-      type: 'value',
-      show: true,
-      scale: options?.yMin == null && options?.yMax == null,
-      min: options?.yMin,
-      max: options?.yMax,
-      splitNumber:
-        options?.plotHeightPx != null ? calculateYAxisSplitNumber(options.plotHeightPx) : CATALOG_Y_AXIS_SPLIT_NUMBER,
-      axisLine: {
-        show: false,
-      },
-      axisTick: {
-        show: false,
-      },
-      axisLabel: {
-        ...buildSharedAxisLabelStyle(),
-        formatter: (value: number) =>
-          formatSparklineAxisValue(Number(value), metricKind, metricName, panelUnit, semanticUnit),
-      },
-      splitLine: {
-        show: true,
-        lineStyle: {
-          color: GRID_LINE_COLOR,
-        },
-      },
-    },
-    series: seriesList.map((item, index) => {
-      const data = item.points.map(([timestamp, value]) => [timestamp * 1000, value])
-      return {
-        type: 'line' as const,
-        name: item.name,
-        data,
-        smooth: false,
-        ...symbolOption,
-        lineStyle: {
-          width: 1,
-          color: item.color,
-        },
-        itemStyle: {
-          color: item.color,
-          borderColor: item.color,
-          borderWidth: 1,
-        },
-        areaStyle: {
-          color: item.color,
-          opacity: SERIES_FILL_OPACITY,
-        },
-        connectNulls: false,
-        markLine:
-          index === 0 ? buildVerticalTickMarkLine(timeTicks.map((timestamp) => ({ xAxis: timestamp }))) : undefined,
-      }
+/** Trace RED Rate / Errors */
+export function buildBarSparklineOption(
+  points: Array<[number, number | null]>,
+  options: PanelChartAxisOptions & { color?: string; panelUnit?: string } = {}
+): EChartsOption {
+  const { color = '#bdc4cd', panelUnit } = options
+  return {
+    ...panelAxes(panelTimeWindow(points, options.timeRange), options, {
+      hideName: true,
+      bar: true,
+      formatValue: (value) => formatSparklineAxisValue(value, 'gauge', undefined, panelUnit, null),
     }),
+    series: [
+      {
+        type: 'bar',
+        data: points.map(([timestamp, value]) => [timestamp * 1000, value]),
+        barMaxWidth: 25,
+        barWidth: '60%',
+        itemStyle: { color },
+      },
+    ],
   }
-
-  return option
 }

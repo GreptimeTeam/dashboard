@@ -80,10 +80,7 @@ article.traces-breakdown-panel.drilldown-card(ref="targetRef")
   )
   const titleText = computed(() => titleLines.value.join(' '))
   const chartRenderKey = computed(
-    () =>
-      `${props.redMetric}:${props.groupColumns.join('\u001f')}:${props.groupValues.join('\u001f')}:${
-        ctx.query.refreshKey.value
-      }:${ctx.query.time.value}:${ctx.query.rangeTime.value.join(',')}`
+    () => `${props.redMetric}:${props.groupColumns.join('\u001f')}:${props.groupValues.join('\u001f')}`
   )
 
   function addToFilter() {

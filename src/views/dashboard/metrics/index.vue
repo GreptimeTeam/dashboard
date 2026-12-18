@@ -187,7 +187,7 @@ a-layout.new-layout.new-layout--workspace
     }
 
     if (stepValue && typeof stepValue === 'string') {
-      currentStep.value = parseInt(stepValue, 10)
+      currentStep.value = Number(stepValue)
     }
 
     if (urlChartType && typeof urlChartType === 'string') {
