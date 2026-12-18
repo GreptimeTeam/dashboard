@@ -66,7 +66,7 @@ a-card.editor-card.editor-card--inset.gpt-query-editor-inset(:bordered="false")
               v-model="promForm.step"
               size="medium"
               hide-button
-              placeholder="step"
+              :placeholder="`Auto (${autoPromStep(promForm)}s)`"
               :style="{ width: '180px' }"
             )
               template(#prefix) Step
@@ -156,7 +156,7 @@ a-modal(
 </template>
 
 <script lang="ts" setup name="Editor">
-  import dayjs from 'dayjs'
+  import { autoPromStep, resolvePromForm } from '@/utils/promql-range'
   import { Codemirror as CodeMirror } from 'vue-codemirror'
   import { EditorView, keymap } from '@codemirror/view'
   import { acceptCompletion } from '@codemirror/autocomplete'
@@ -224,8 +224,8 @@ a-modal(
   const currentSqlPreview = ref('')
   const promForm = reactive<PromForm>({
     time: 5,
-    step: '30s',
-    range: [dayjs().subtract(5, 'minute').unix().toString(), dayjs().unix().toString()],
+    step: '',
+    range: [],
   })
   const { extensions } = storeToRefs(useDataBaseStore())
   const explainResultKeyCount = getExplainResultKeyCount()
@@ -302,7 +302,7 @@ a-modal(
     }
     if (queryType.value === 'promql') {
       const hasRange = promForm.range ? promForm.range.length > 0 : false
-      if (promForm.step.trim().length === 0 || (!promForm.time && !hasRange)) {
+      if (!promForm.time && !hasRange) {
         return true
       }
     }
@@ -488,7 +488,7 @@ a-modal(
 
   /** Clicking a gutter status focuses its statement and opens its result or error context. */
   const handleStatementStatusClick = (event: MouseEvent, view: EditorView) => {
-    const target = event.target
+    const { target } = event
     if (!(target instanceof Element)) return false
     const marker = target.closest<HTMLElement>('.cm-stmt-gutter-mark')
     if (!marker || !view.dom.contains(marker)) return false
@@ -682,14 +682,11 @@ a-modal(
   /** `/v1/sql/analyze/stream` accepts only a single `... ANALYZE VERBOSE` statement. */
   const buildExplainCommand = (queryString: string): string | null => {
     if (queryType.value === 'promql') {
-      let start = promForm.range[0]
-      let end = promForm.range[1]
-      if (promForm.time) {
-        const now = dayjs()
-        end = now.unix().toString()
-        start = now.subtract(promForm.time, 'minute').unix().toString()
-      }
-      const rangePrefix = `(${start}, ${end}, '${promForm.step}')`
+      const {
+        range: [start, end],
+        step,
+      } = resolvePromForm(promForm)
+      const rangePrefix = `(${start}, ${end}, '${step}')`
       return `TQL ANALYZE VERBOSE FORMAT JSON ${rangePrefix} ${queryString}`
     }
 

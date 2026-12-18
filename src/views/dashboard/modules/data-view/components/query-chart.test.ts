@@ -88,3 +88,34 @@ describe('Table Query chart', () => {
     expect(items[0].data).toEqual([[expected, 1]])
   })
 })
+
+it('renders the requested PromQL range and gaps while SQL uses only returned samples', () => {
+  const rows = [
+    [null, nanos(90), 8],
+    [null, nanos(30), 0],
+  ]
+  const items = querySeries({ schema, rows }, form)
+  const prom = queryChartOption(items, 'line', { start: start / 1000, end: start / 1000 + 120, step: 30 })
+  expect(prom.xAxis).toMatchObject({ min: start, max: start + 120000 })
+  expect(prom.series).toMatchObject([
+    {
+      data: [
+        [start, null],
+        [start + 30000, 0],
+        [start + 60000, null],
+        [start + 90000, 8],
+        [start + 120000, null],
+      ],
+    },
+  ])
+  const sql = queryChartOption(items, 'line')
+  expect(sql.xAxis).toMatchObject({ min: start + 30000, max: start + 90000 })
+  expect(sql.series).toMatchObject([
+    {
+      data: [
+        [start + 30000, 0],
+        [start + 90000, 8],
+      ],
+    },
+  ])
+})

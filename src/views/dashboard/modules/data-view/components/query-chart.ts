@@ -1,10 +1,10 @@
 import type { EChartsOption, SeriesOption } from 'echarts'
 import type { ChartFormType, SchemaType } from '@/store/modules/code-run/types'
+import { fillPromPoints, type PromRange } from '@/utils/promql-range'
 import { convertTimestampToMilliseconds } from '@/utils/date-time'
-import { timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
+import { lineMarkers, timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
 import chartTheme from '@/components/chart/chartTheme.json'
 
-const MAX_LINE_MARKERS = 20
 type Point = [number, number | null]
 interface QuerySeries {
   name: string
@@ -63,32 +63,32 @@ export function querySeries(
   return Array.from(series.values()).filter((item) => item.valid > 0)
 }
 
-export function queryChartOption(items: QuerySeries[], type: string): EChartsOption {
+export function queryChartOption(items: QuerySeries[], type: string, range?: PromRange): EChartsOption {
   let min = Infinity
   let max = -Infinity
   const names = items.map((item) => item.name)
-  const series = items.map(({ data, valid }, i): SeriesOption => {
+  const series = items.map(({ data: samples }, i): SeriesOption => {
     // Internal names keep arbitrary SQL labels out of ECharts legend maps.
     const name = String(i)
-    data.sort((a, b) => a[0] - b[0])
+    samples.sort((a, b) => a[0] - b[0])
+    const data = range ? fillPromPoints(samples, range) : samples
     min = Math.min(min, data[0][0])
     max = Math.max(max, data[data.length - 1][0])
     if (type === 'bar') return { type: 'bar', name, data, barMaxWidth: 25 }
     if (type === 'scatter') return { type: 'scatter', name, data, symbolSize: 4 }
-    // A point separated from both neighbours by gaps has no line segment.
-    const isolated = (index: number) => data[index - 1]?.[1] == null && data[index + 1]?.[1] == null
-    const sparse = valid <= MAX_LINE_MARKERS
-    const hasIsolated = !sparse && data.some((point, index) => point[1] != null && isolated(index))
     return {
       type: 'line',
       name,
       data,
       smooth: type === 'line(smooth)',
-      showSymbol: sparse || hasIsolated,
-      symbolSize: hasIsolated ? (_, params) => Number(isolated(params.dataIndex)) * 4 : 4,
+      ...lineMarkers(data),
       connectNulls: false,
     }
   })
+  if (range && range.end > range.start) {
+    min = range.start * 1000
+    max = range.end * 1000
+  }
   return {
     animation: false,
     color: chartTheme.color,

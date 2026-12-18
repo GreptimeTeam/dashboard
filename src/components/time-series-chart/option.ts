@@ -102,6 +102,18 @@ export function fitTimeSeriesLayout(
   return { phaseMs, spanMs, startMs: start }
 }
 
+// A sample between two missing points has no line segment and needs a marker.
+export function lineMarkers(data: [number, number | null][]) {
+  const isolated = (index: number) => data[index - 1]?.[1] == null && data[index + 1]?.[1] == null
+  const sparse = data.reduce((count, point) => count + Number(point[1] != null), 0) <= 20
+  const hasIsolated = !sparse && data.some((point, index) => point[1] != null && isolated(index))
+  return {
+    symbol: 'circle',
+    showSymbol: sparse || hasIsolated,
+    symbolSize: hasIsolated ? (_: unknown, params: { dataIndex: number }) => Number(isolated(params.dataIndex)) * 4 : 4,
+  }
+}
+
 export function tooltipTime(ms: number) {
   return formatInDashboardTz(ms, ms % 1000 ? 'YYYY-MM-DD HH:mm:ss.SSS' : 'YYYY-MM-DD HH:mm:ss')
 }

@@ -125,7 +125,9 @@
     () => chartForm.groupBySelectedTypes.length > 0 && items.value.length > 20 && !confirmed.value
   )
   const chartOptions = computed(() =>
-    items.value.length && !needsConfirmation.value ? queryChartOption(items.value, chartForm.chartType) : undefined
+    items.value.length && !needsConfirmation.value
+      ? queryChartOption(items.value, chartForm.chartType, props.data.promRange)
+      : undefined
   )
 
   defineExpose({

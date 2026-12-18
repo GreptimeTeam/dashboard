@@ -61,13 +61,14 @@ a-card.metrics-chart(:bordered="false")
 
 <script setup lang="ts">
   import { ref, computed, inject, watch } from 'vue'
+  import { fillPromPoints } from '@/utils/promql-range'
   import { useElementSize } from '@vueuse/core'
   import Chart from '@/components/time-series-chart/index.vue'
   import { legendSoloSelected } from '@/components/raw-chart/legend-solo'
   import useChartLegendSolo from '@/components/raw-chart/use-chart-legend-solo'
   import TimeRangeSelect from '@/components/time-range-select/index.vue'
   import chartTheme from '@/components/chart/chartTheme.json'
-  import { timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
+  import { lineMarkers, timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
 
   import type { EChartsOption } from 'echarts'
   import { useI18n } from 'vue-i18n'
@@ -143,40 +144,20 @@ a-card.metrics-chart(:bordered="false")
     return type === 'stacked-line' || type === 'stacked-bar'
   }
 
-  const fillMissingTimestamps = (series: any[], start: number, end: number, stepSeconds: number) => {
-    if (!series || series.length === 0) return []
-
-    if (!(stepSeconds > 0)) return series
-
-    const expectedTimestamps: number[] = []
-    let current = start
-    while (current <= end) {
-      expectedTimestamps.push(current)
-      current += stepSeconds
-    }
-
-    return series.map((serie) => {
-      const points = new Map<number, string | number>(serie.values ?? [])
-      const filledData = expectedTimestamps.map((timestamp) => [timestamp, points.get(timestamp) ?? null])
-      return {
-        ...serie,
-        values: filledData,
-      }
-    })
-  }
-
   const hasData = computed(() => rangeQueryResult.value && rangeQueryResult.value.length > 0)
 
   const seriesData = computed(() => {
     if (!hasData.value) return []
-
-    let filteredData = rangeQueryResult.value.slice()
-
-    if (timeRange.value && timeRange.value.length === 2 && step.value) {
-      const [start, end] = timeRange.value as [number, number]
-      filteredData = fillMissingTimestamps(filteredData, start, end, step.value)
-    }
-    return filteredData
+    const [start, end] = timeRange.value
+    return rangeQueryResult.value.map((item) => {
+      const points = item.values.map(
+        ([timestamp, value]: [number, string | number | null]): [number, number | null] => {
+          const n = value == null ? NaN : Number(value)
+          return [timestamp * 1000, Number.isFinite(n) ? n : null]
+        }
+      )
+      return { metric: item.metric, data: fillPromPoints(points, { start, end, step: step.value }) }
+    })
   })
 
   const showFullSeriesName = ref(false)
@@ -278,18 +259,7 @@ a-card.metrics-chart(:bordered="false")
     }
 
     const series = seriesData.value.map((item, index) => {
-      const data = (item.values as Array<[number, string | number]>).map(([timestamp, value]) => {
-        if (value === null) {
-          return [timestamp * 1000, null]
-        }
-        return [timestamp * 1000, parseFloat(value as string)]
-      })
-
-      const shouldShowSymbols = localChartType.value === 'scatter' || data.length <= 20
-      let symbolSize = 0
-      if (shouldShowSymbols) {
-        symbolSize = localChartType.value === 'scatter' ? 6 : 4
-      }
+      const { data } = item
       const stacked = isStackedChart(localChartType.value)
 
       return {
@@ -297,8 +267,7 @@ a-card.metrics-chart(:bordered="false")
         type: getChartType(localChartType.value),
         data,
         smooth: false,
-        symbol: shouldShowSymbols ? 'circle' : 'none',
-        symbolSize,
+        ...(localChartType.value === 'scatter' ? { symbol: 'circle', symbolSize: 6 } : lineMarkers(data)),
         ...(stacked ? { stack: 'total' } : {}),
         lineStyle:
           localChartType.value === 'scatter'
