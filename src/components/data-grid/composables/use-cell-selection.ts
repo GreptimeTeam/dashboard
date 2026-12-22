@@ -13,7 +13,7 @@ export default function useCellSelection(options: {
   /** Close transient detail state before moving the focused cell. */
   onNavigate?: () => void
   /** Activate the focused cell (Enter/Space), e.g. open its detail popover. */
-  onActivate?: () => void
+  onActivate?: (cell: { rowIndex: number; field: string }) => void
 }) {
   const { rootEl, displayData, readableCellText } = options
   const { t } = useI18n()
@@ -153,7 +153,7 @@ export default function useCellSelection(options: {
       case 'Enter':
       case ' ':
         event.preventDefault()
-        options.onActivate?.()
+        options.onActivate?.(focusedCell.value)
         break
       default:
         break

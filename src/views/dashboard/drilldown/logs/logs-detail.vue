@@ -151,8 +151,7 @@
     overflow: hidden;
 
     // Match homepage label panels: table bleeds edge-to-edge under the chart.
-    :deep(.data-table-container),
-    :deep(.arco-table-container) {
+    :deep(.data-grid) {
       border-radius: 0;
     }
   }

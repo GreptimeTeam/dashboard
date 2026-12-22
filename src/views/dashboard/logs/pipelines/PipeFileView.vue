@@ -97,6 +97,7 @@ a-layout.full-height-layout.pipefile-view
       .semantic-legend(
         v-if="outputViewMode === 'table' && parsedOutputData.records && parsedOutputData.records.rows.length > 0"
       )
+        ResultCount(:count="tableData.length")
         .legend-items
           .legend-item
             .legend-color.field
@@ -121,9 +122,7 @@ a-layout.full-height-layout.pipefile-view
         )
 
       .output-empty(v-else-if="isOutputEmpty")
-        a-empty.data-table-empty(:description="t('common.noData')")
-          template(#image)
-            img.data-table-empty-icon(alt="" :src="tableEmptyIcon")
+        ResultState(table)
 
       // JSON View
       .full-width-height-editor.pipeline-side-editor.gpt-light-editor.gpt-square-editor(v-else)
@@ -153,7 +152,8 @@ a-layout.full-height-layout.pipefile-view
   import type { ColumnType } from '@/types/query'
   import router from '@/router'
   import DataGrid from '@/components/data-grid/DataGrid.vue'
-  import tableEmptyIcon from '@/assets/images/table-empty.svg?url'
+  import ResultState from '@/components/result-toolbar/ResultState.vue'
+  import ResultCount from '@/components/result-toolbar/ResultCount.vue'
   import LangEditor from '@/components/lang-editor.vue'
   import CreateTableModal from './create-table-modal/index.vue'
   import { toObj } from '../query/until'
@@ -503,16 +503,6 @@ transform:
     align-items: center;
     justify-content: center;
     min-height: 120px;
-
-    :deep(.data-table-empty .arco-empty-description) {
-      font-family: var(--font-mono);
-      font-size: var(--gpt-font-lg);
-    }
-
-    .data-table-empty-icon {
-      width: 52px;
-      height: 52px;
-    }
   }
 
   // ===================
@@ -604,11 +594,6 @@ transform:
     }
   }
 
-  .output-table {
-    :deep(.arco-table-size-medium .arco-table-td) {
-      font-size: var(--gpt-font-md);
-    }
-  }
   .pipeline-form-toolbar-field {
     padding: var(--gpt-toolbar-padding);
 

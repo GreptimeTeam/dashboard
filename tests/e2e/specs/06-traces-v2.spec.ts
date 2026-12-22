@@ -32,11 +32,31 @@ test.describe('traces query (opentelemetry_traces_v2)', () => {
     expect(rows).toHaveLength(Math.min(facts.roots, 1001))
     // The probe row is not part of the displayed page.
     await expect(explore.locator('.trace-query-container .results-count')).toContainText(
-      `${Math.min(facts.roots, 1000)}/${facts.roots}`
+      `${Math.min(facts.roots, 1000).toLocaleString('en-US')} / ${facts.roots.toLocaleString('en-US')}`
     )
     const parent = columns.indexOf('parent_span_id')
     expect(rows.every((row) => row[parent] === null)).toBe(true)
     await expect(explore.locator('.trace-id-link').first()).toBeVisible()
+  })
+
+  test('trace display options change row density and wrapping without log-only controls', async ({ explore }) => {
+    requireFacts()
+    await visit(explore, tracesUrl({ table: TRACES_TABLE, timeQuery: TRACES_QUERY }))
+    const panel = explore.locator('.trace-query-container')
+    const options = panel.locator('.table-display-options .arco-checkbox')
+    const grid = panel.locator('.trace_table')
+    await expect(options).toHaveCount(2)
+    const height = () =>
+      grid.evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--vxe-ui-table-row-height-mini')))
+    const initial = await height()
+    await options.first().click()
+    await expect.poll(height).toBeLessThan(initial)
+    await options.last().click()
+    await expect(grid).toHaveClass(/data-grid--wrap/)
+    await options.last().click()
+    await options.first().click()
+    await expect.poll(height).toBe(initial)
+    await expect(grid).not.toHaveClass(/data-grid--wrap/)
   })
 
   test('appends builder pages without moving the trace grid', async ({ explore }) => {
@@ -45,7 +65,7 @@ test.describe('traces query (opentelemetry_traces_v2)', () => {
     await visit(explore, tracesUrl({ table: TRACES_TABLE, timeQuery: TRACES_QUERY, limit: 25 }))
     const panel = explore.locator('.trace-query-container')
     const count = panel.locator('.results-count')
-    await expect(count).toContainText(`25/${facts.roots}`)
+    await expect(count).toContainText(`25 / ${facts.roots.toLocaleString('en-US')}`)
     await expect(panel.locator('.arco-pagination')).toHaveCount(0)
     const scroll = panel.locator('.trace_table .vxe-table--scroll-y-handle')
     await scroll.evaluate((el) => {
@@ -59,7 +79,9 @@ test.describe('traces query (opentelemetry_traces_v2)', () => {
     const before = await scroll.evaluate((el) => el.scrollTop)
     expect(before).toBeGreaterThan(0)
     await more.click()
-    await expect(count).toContainText(`${Math.min(50, facts.roots)}/${facts.roots}`)
+    await expect(count).toContainText(
+      `${Math.min(50, facts.roots).toLocaleString('en-US')} / ${facts.roots.toLocaleString('en-US')}`
+    )
     await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeCloseTo(before, 0)
   })
 

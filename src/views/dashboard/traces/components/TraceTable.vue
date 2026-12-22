@@ -1,10 +1,15 @@
 <template lang="pug">
 a-card(:bordered="false")
   template(#title)
-    .results-header
+    .gpt-result-heading
       span {{ $t('logsQuery.results') }}
-      span.results-count.gpt-text-secondary(v-if="data.length || totalRowCount != null")
-        | ({{ data.length }}{{ totalRowCount != null ? '/' + totalRowCount : '' }} {{ $t('logsQuery.rowsInCurrentRange') }})
+      ResultCount.results-count(
+        :count="data.length"
+        :total="totalRowCount"
+        :partial="hasMore"
+        :preview="preview"
+      )
+      TableDisplayOptions(v-model:compact="compactRows" v-model:wrap="wrap")
   template(#extra)
     a-space
       a-trigger(v-if="columns.length" trigger="click" :unmount-on-close="false")
@@ -22,6 +27,8 @@ a-card(:bordered="false")
 
   slot(name="notice")
   DataGrid(
+    :size="compactRows ? 'mini' : 'medium'"
+    :wrap-line="wrap"
     :has-more="hasMore"
     :loading-more="loadingMore"
     :load-more-failed="loadMoreFailed"
@@ -60,6 +67,9 @@ a-card(:bordered="false")
 </template>
 
 <script setup lang="ts">
+  import ResultCount from '@/components/result-toolbar/ResultCount.vue'
+  import TableDisplayOptions from '@/components/result-toolbar/TableDisplayOptions.vue'
+  import useUiPref from '@/composables/use-ui-pref'
   import { computed } from 'vue'
   import { IconDown } from '@arco-design/web-vue/es/icon'
   import type { PropType } from 'vue'
@@ -86,6 +96,8 @@ a-card(:bordered="false")
     [key: string]: any
   }
 
+  const compactRows = useUiPref('traceTableCompactRows', false)
+  const wrap = useUiPref('traceTableWrapLines', false)
   const props = defineProps({
     data: {
       type: Array as PropType<TableData[]>,
@@ -98,6 +110,7 @@ a-card(:bordered="false")
     hasMore: Boolean,
     loadingMore: Boolean,
     loadMoreFailed: Boolean,
+    preview: Boolean,
     totalRowCount: String,
     loading: {
       type: Boolean,
@@ -231,13 +244,6 @@ a-card(:bordered="false")
 </script>
 
 <style lang="less" scoped>
-  .results-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: normal;
-  }
-
   .trace-id-actions {
     display: inline-flex;
     align-items: center;

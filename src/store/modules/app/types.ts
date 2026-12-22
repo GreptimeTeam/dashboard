@@ -51,6 +51,10 @@ export interface UiConfig {
    * customized (every column visible, schema order). See `table-column-layout.ts`.
    */
   logsTableColumns?: ColumnLayoutMap
+  metricsTableCompactRows?: boolean
+  metricsTableWrapLines?: boolean
+  traceTableCompactRows?: boolean
+  traceTableWrapLines?: boolean
   traceTableColumns?: ColumnLayoutMap
   /** @deprecated Global deny list, drained into logsTableColumns per table. */
   logsTableHiddenColumns?: string[]

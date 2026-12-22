@@ -19,27 +19,7 @@ a-card.metrics-chart(:bordered="false")
 
     a-space(style="margin-left: auto")
       a-checkbox(v-model="showFullSeriesName") {{ t('metrics.showFullSeriesName') }}
-      a-radio-group.chart-type-toggle(v-model="localChartType" type="button" size="small")
-        a-radio(value="line")
-          span.chart-type-option
-            svg.icon-16
-              use(href="#line")
-            span.chart-type-label Lines
-        a-radio(value="bar")
-          span.chart-type-option
-            svg.icon-16
-              use(href="#bar")
-            span.chart-type-label Bars
-        a-radio(value="scatter")
-          span.chart-type-option
-            svg.icon-16
-              use(href="#point")
-            span.chart-type-label Points
-        a-radio(value="stacked-line")
-          span.chart-type-option
-            svg.icon-16
-              use(href="#stack")
-            span.chart-type-label Stacked Lines
+      ChartTypeSelector(v-model="localChartType" stacked)
 
   .chart-section(v-if="hasData")
     .chart-container(ref="chartContainerRef")
@@ -51,24 +31,31 @@ a-card.metrics-chart(:bordered="false")
         @time-range-change="handleTimeRangeUpdate"
       )
 
-  .empty-state(v-else)
-    a-empty(:description="$t('metrics.noDataToDisplay')")
-      template(#image)
-        svg.icon.empty-icon
-          use(href="#chart-line")
-      | {{ $t('metrics.emptyChartHint') }}
+    ResultState(v-if="loading" loading overlay)
+  ResultState(v-else :loading="loading" :description="t('metrics.noDataToDisplay')")
+    | {{ t('metrics.emptyChartHint') }}
 </template>
 
 <script setup lang="ts">
+  import ResultState from '@/components/result-toolbar/ResultState.vue'
   import { ref, computed, inject, watch } from 'vue'
   import { fillPromPoints } from '@/utils/promql-range'
   import { useElementSize } from '@vueuse/core'
+  import ChartTypeSelector from '@/components/time-series-chart/ChartTypeSelector.vue'
   import Chart from '@/components/time-series-chart/index.vue'
   import { legendSoloSelected } from '@/components/raw-chart/legend-solo'
   import useChartLegendSolo from '@/components/raw-chart/use-chart-legend-solo'
   import TimeRangeSelect from '@/components/time-range-select/index.vue'
   import chartTheme from '@/components/chart/chartTheme.json'
-  import { lineMarkers, timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
+  import { panelAxisLabel, panelSplitLine } from '@/components/time-series-chart/panel'
+  import {
+    timeSeriesLegend,
+    scatterMarker,
+    lineMarkers,
+    timeAxis,
+    timeSeriesYAxisLine,
+    timeTooltip,
+  } from '@/components/time-series-chart/option'
 
   import type { EChartsOption } from 'echarts'
   import { useI18n } from 'vue-i18n'
@@ -97,15 +84,12 @@ a-card.metrics-chart(:bordered="false")
   const METRICS_CHART_COLORS = chartTheme.color as string[]
   /** Fixed height of the line/bar plot area (excluding legend). */
   const GRAPH_HEIGHT = 400
-  const LEGEND_ITEM_HEIGHT = 14
+  const LEGEND_ITEM_HEIGHT = timeSeriesLegend.itemHeight
   const LEGEND_LIST_ROW_HEIGHT = LEGEND_ITEM_HEIGHT + 6
-  const LEGEND_ICON_WIDTH = 14
+  const LEGEND_ICON_WIDTH = timeSeriesLegend.itemWidth
   const LEGEND_TO_GRID_GAP = 16
   /** Space between legend block and canvas bottom */
   const LEGEND_BOTTOM_INSET = 12
-  const AXIS_LABEL_STYLE = { color: 'rgba(71, 52, 96, 0.45)', fontSize: 11 }
-  const SPLIT_LINE_STYLE = { type: 'solid' as const, color: 'rgba(71, 52, 96, 0.06)' }
-
   const formatMetricValue = (value: number): string => {
     if (!Number.isFinite(value)) return String(value)
     if (Number.isInteger(value)) return String(value)
@@ -267,7 +251,7 @@ a-card.metrics-chart(:bordered="false")
         type: getChartType(localChartType.value),
         data,
         smooth: false,
-        ...(localChartType.value === 'scatter' ? { symbol: 'circle', symbolSize: 6 } : lineMarkers(data)),
+        ...(localChartType.value === 'scatter' ? scatterMarker : lineMarkers(data)),
         ...(stacked ? { stack: 'total' } : {}),
         lineStyle:
           localChartType.value === 'scatter'
@@ -293,13 +277,8 @@ a-card.metrics-chart(:bordered="false")
     const legendNames = series.map((s) => s.name as string)
     const gridBottom = legendAreaHeight.value + LEGEND_TO_GRID_GAP
 
-    const legendTextStyle = {
-      fontSize: 11,
-      lineHeight: LEGEND_ITEM_HEIGHT,
-      color: 'rgba(71, 52, 96, 0.65)',
-    }
-
     const legendOption = {
+      ...timeSeriesLegend,
       type: 'plain',
       orient: 'vertical',
       left: 'center',
@@ -309,10 +288,6 @@ a-card.metrics-chart(:bordered="false")
         Math.max(...legendNames.map((name) => name.length * 6.5 + LEGEND_ICON_WIDTH + 20), 120)
       ),
       height: Math.max(legendAreaHeight.value - LEGEND_BOTTOM_INSET - 8, LEGEND_LIST_ROW_HEIGHT),
-      itemWidth: LEGEND_ICON_WIDTH,
-      itemHeight: LEGEND_ITEM_HEIGHT,
-      itemGap: 6,
-      textStyle: legendTextStyle,
       selected: legendSoloSelected(legendNames, soloSeriesName.value),
     }
 
@@ -342,13 +317,10 @@ a-card.metrics-chart(:bordered="false")
           show: false,
         },
         axisLabel: {
-          ...AXIS_LABEL_STYLE,
+          ...panelAxisLabel,
           formatter: (value: number) => formatMetricValue(value),
         },
-        splitLine: {
-          show: true,
-          lineStyle: SPLIT_LINE_STYLE,
-        },
+        splitLine: panelSplitLine,
       },
       series,
       animation: false,
@@ -358,23 +330,6 @@ a-card.metrics-chart(:bordered="false")
 </script>
 
 <style lang="less" scoped>
-  .chart-type-option {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    line-height: 1;
-
-    svg {
-      flex-shrink: 0;
-      color: currentColor;
-    }
-  }
-
-  .chart-type-label {
-    font-size: var(--gpt-font-sm);
-    white-space: nowrap;
-  }
-
   .metrics-chart {
     display: flex;
     flex-direction: column;
@@ -393,6 +348,7 @@ a-card.metrics-chart(:bordered="false")
     }
 
     .chart-section {
+      position: relative;
       flex: 1;
       min-height: 0;
       overflow-y: auto;
@@ -402,85 +358,12 @@ a-card.metrics-chart(:bordered="false")
       flex: 0 0 auto;
     }
 
-    :deep(.chart-type-toggle.arco-radio-group-button) {
-      height: var(--gpt-control-height-sm);
-      padding: 0;
-      overflow: visible;
-      background: var(--gpt-bg-panel);
-      border: 1px solid var(--gpt-border-strong);
-      border-radius: var(--gpt-radius-sm);
-      box-shadow: none;
-
-      .arco-radio-button {
-        position: relative;
-        z-index: 0;
-        height: 100%;
-        margin: 0;
-        border: none;
-        border-radius: var(--gpt-radius-sm);
-        color: var(--gpt-text-secondary);
-
-        &::before {
-          display: none;
-        }
-
-        &:first-of-type,
-        &:last-of-type {
-          border-radius: var(--gpt-radius-sm);
-        }
-
-        &:not(.arco-radio-checked):not(.arco-radio-disabled):hover {
-          z-index: 1;
-          color: var(--gpt-text-primary);
-          background: var(--grey-bg-color);
-        }
-      }
-
-      .arco-radio-button-content {
-        height: 100%;
-        display: flex;
-        align-items: center;
-        padding: 0 10px;
-      }
-
-      .arco-radio-button.arco-radio-checked {
-        z-index: 2;
-        color: var(--brand-color);
-        background: var(--light-brand-color);
-        border: none;
-
-        &::after {
-          content: '';
-          position: absolute;
-          right: 0px;
-          bottom: 0px;
-          left: 0px;
-          height: 2px;
-          background: var(--brand-color);
-          border-radius: 1px;
-        }
-      }
-    }
-
     :deep(.section-title) {
       border-bottom: none;
     }
 
     .chart-container {
       padding: var(--gpt-gap-md) var(--gpt-page-padding-x) var(--gpt-gap-lg);
-    }
-
-    .empty-state {
-      text-align: center;
-      padding: 60px 20px;
-      color: var(--color-text-secondary);
-
-      .empty-icon {
-        width: 64px;
-        height: 64px;
-        margin-bottom: 16px;
-        opacity: 0.5;
-      }
     }
 
     :deep(.echarts-toolbox),

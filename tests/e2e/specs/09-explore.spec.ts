@@ -100,7 +100,9 @@ test.describe('explore logs (seeded)', () => {
     await panel.getByRole('button', { name: 'Query logs' }).click()
     expect((await sqlRecords(await detail)).rows).toHaveLength(EXPECT.logs.svcB)
     await expect.poll(() => hash(app)).toContain('logsView=detail')
-    await expect(app.locator('.logs-main-view .results-count')).toContainText(`${EXPECT.logs.svcB}`)
+    await expect(app.locator('.logs-main-view .results-count')).toContainText(
+      `${EXPECT.logs.svcB.toLocaleString('en-US')}`
+    )
   })
 
   test('detail lists every row and the volume chart splits them by level', async ({ app }) => {
@@ -126,14 +128,18 @@ test.describe('explore logs (seeded)', () => {
 
   test('level filter keeps only the chosen severity', async ({ app }) => {
     await visit(app, logsUrl('&logsView=detail'))
-    await expect(app.locator('.logs-main-view .results-count')).toContainText(`${EXPECT.logs.total}`)
+    await expect(app.locator('.logs-main-view .results-count')).toContainText(
+      `${EXPECT.logs.total.toLocaleString('en-US')}`
+    )
 
     // Picking a level re-runs the detail query immediately (no "Query" click needed).
     const narrowed = waitSql(app, sql('^\\s*SELECT [\\s\\S]*"severity_text" = \'ERROR\''))
     await app.locator('.level-filter-select').click()
     await app.locator('.arco-select-option', { hasText: /^ERROR$/ }).click()
     expect((await sqlRecords(await narrowed)).rows).toHaveLength(EXPECT.logs.error)
-    await expect(app.locator('.logs-main-view .results-count')).toContainText(`${EXPECT.logs.error}`)
+    await expect(app.locator('.logs-main-view .results-count')).toContainText(
+      `${EXPECT.logs.error.toLocaleString('en-US')}`
+    )
   })
 })
 

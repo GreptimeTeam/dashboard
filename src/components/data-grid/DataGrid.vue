@@ -46,9 +46,7 @@
         .dg-loading
           a-spin
       template(#empty)
-        a-empty.dg-empty(description="No data")
-          template(#image)
-            img.dg-empty-icon(alt="" :src="tableEmptyIcon")
+        ResultState.dg-empty(table :description="emptyDescription")
   button.dg-load-more(
     v-if="loadMore.showLoadMoreBar.value"
     type="button"
@@ -122,6 +120,7 @@
 </template>
 
 <script setup lang="ts">
+  import ResultState from '@/components/result-toolbar/ResultState.vue'
   import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
   import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
@@ -130,7 +129,6 @@
   import 'vxe-table/lib/style.css'
   import type { ColumnType, TSColumn } from '@/types/query'
   import { isJsonDataType } from '@/utils/json-display'
-  import tableEmptyIcon from '@/assets/images/table-empty.svg?url'
   import useColumnWidths from './composables/use-column-widths'
   import useCellSelection from './composables/use-cell-selection'
   import useDisplayRows from './composables/use-display-rows'
@@ -185,6 +183,7 @@
       columnMode?: 'separate' | 'merged' | 'merged-with-keys'
       loading?: boolean
       size?: 'small' | 'mini' | 'medium' | 'large'
+      emptyDescription?: string
       showHeader?: boolean
       activeRowKey?: number | null
       linkColumn?: string
@@ -875,11 +874,7 @@
     return getCellString(row[field])
   }
 
-  function openFocusedCell() {
-    const focus = focusedCell.value
-    if (!focus) {
-      return
-    }
+  function openFocusedCell(focus: { rowIndex: number; field: string }) {
     const row = props.data[focus.rowIndex]
     if (!row) {
       return
@@ -919,7 +914,7 @@
     }
   }
 
-  const { focusedCell, cellClassName, setFocusedCell, clearFocusedCell, onGridKeydown } = useCellSelection({
+  const { cellClassName, setFocusedCell, clearFocusedCell, onGridKeydown } = useCellSelection({
     enabled: () => props.enableCellCopy,
     rootEl,
     displayData,
@@ -1127,16 +1122,6 @@
       width: 100%;
       height: 100%;
       background: rgba(255, 255, 255, 0.6);
-    }
-
-    .dg-empty-icon {
-      width: 52px;
-      height: 52px;
-    }
-
-    :deep(.dg-empty .arco-empty-description) {
-      font-family: var(--font-mono);
-      font-size: var(--gpt-font-lg, 14px);
     }
 
     :deep(.vxe-table),
@@ -1412,6 +1397,12 @@
     }
 
     &--wrap {
+      // VXE sets an estimated inline height until it measures newly virtualized
+      // rows. Let wrapped content grow on first paint without discarding that height.
+      :deep(.vxe-body--column.col--auto-height > .vxe-cell) {
+        min-height: min-content;
+      }
+
       :deep(.vxe-body--column .vxe-cell),
       :deep(.dg-cell-text) {
         white-space: pre-wrap;
