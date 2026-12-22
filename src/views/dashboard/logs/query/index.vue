@@ -120,6 +120,7 @@
       a-alert(v-if="limitNotice" type="warning") {{ $t(limitNotice === 'boundary' ? 'dashboard.boundaryLimit' : 'dashboard.previewLimit', { count: returnedCount }) }}
       LogTableData(
         :key="`${queryState.table}-${columnModeKey}`"
+        detail-popup-container=".logs-query-container"
         :wrap-line="wrap"
         :size="size"
         :data="rows"
@@ -129,7 +130,7 @@
         :loading-more="loadingMore"
         :load-more-failed="loadMoreFailed"
         :sql-mode="queryState.editorType"
-        :ts-column="queryState.tsColumn"
+        :ts-column="timestampColumn"
         :column-mode="columnMode"
         :displayed-columns="visibleColumnNames"
         :pinned-column-fields="pinnedColumnFields"
@@ -249,13 +250,13 @@
   } = useLogsTablePrefs(() => queryState.table || '')
 
   const columnNames = computed(() => columns.value.map((column) => column.name))
-  // The logs table pins the timestamp column first; it is not a configurable column.
-  const timestampColumnName = computed(
-    () =>
-      queryState.tsColumn?.name ||
-      columns.value.find((column) => column.data_type?.toLowerCase().includes('timestamp'))?.name ||
-      ''
-  )
+  // Use the same time index for the pinned column and the row detail action.
+  const timestampColumn = computed(() => {
+    const ts = queryState.tsColumn
+    if (ts?.name) return columns.value.find((column) => column.name === ts.name) ?? ts
+    return columns.value.find((column) => column.data_type?.toLowerCase().includes('timestamp')) ?? null
+  })
+  const timestampColumnName = computed(() => timestampColumn.value?.name || '')
   // VXE resets the scroll position when the column definitions are rebuilt on append.
   const pinnedColumnFields = computed(() => (timestampColumnName.value ? [timestampColumnName.value] : []))
   // A `trace_id` column makes every value a link to the Trace detail page. The log row only

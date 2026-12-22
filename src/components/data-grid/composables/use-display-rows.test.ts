@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { nextTick, shallowRef } from 'vue'
+import { computed, nextTick, shallowRef } from 'vue'
 import type { ResultType, RecordsType } from '@/store/modules/code-run/types'
 import { createResultRowsMapper } from '@/utils/table-normalizer'
 import useDisplayRows from './use-display-rows'
@@ -19,8 +19,7 @@ it('reuses unchanged rows, including when a partial boundary is replaced on the 
     fields,
     hasMore: () => hasMore.value,
     paginated: () => false,
-    formatted: () => true,
-    timezone: () => 'UTC',
+    formatKey: shallowRef('UTC'),
     columnMode: () => 'separate',
     formatTsDisplay,
   })
@@ -54,21 +53,33 @@ it('maps all rows immediately and reuses them when another page arrives', () => 
 it('refreshes native time cells after changing the timezone or toggling raw values', async () => {
   const timezone = shallowRef('UTC')
   const formatted = shallowRef(true)
-  const { displayData } = useDisplayRows({
-    source: shallowRef([{ ts: 1 }]),
+  const source = shallowRef([{ ts: 1 }])
+  const formatKey = computed(() => (formatted.value ? timezone.value : null))
+  const { displayData, displayDataAppended } = useDisplayRows({
+    source,
     fields: shallowRef({ columns: [], tsColumn: { name: 'ts' }, displayedColumns: [], linkColumn: '' }),
-    hasMore: () => false,
+    hasMore: () => true,
     paginated: () => false,
-    formatted: () => formatted.value,
-    timezone: () => timezone.value,
+    formatKey,
     columnMode: () => 'separate',
-    formatTsDisplay: (value, _, format) => (format ? `${timezone.value}/${value}` : String(value)),
+    formatTsDisplay: (value) => (formatted.value ? `${timezone.value}/${value}` : String(value)),
   })
   expect(displayData.value[0].ts).toBe('UTC/1')
   timezone.value = 'Asia/Tokyo'
+  source.value = [...source.value, { ts: 2 }]
   await nextTick()
-  expect(displayData.value[0].ts).toBe('Asia/Tokyo/1')
+  expect(displayDataAppended.value).toBe(false)
+  expect(displayData.value.map((row) => row.ts)).toEqual(['Asia/Tokyo/1', 'Asia/Tokyo/2'])
   formatted.value = false
   await nextTick()
-  expect(displayData.value[0].ts).toBe('1')
+  const first = displayData.value[0]
+  expect(first.ts).toBe('1')
+  timezone.value = 'UTC'
+  source.value = [...source.value, { ts: 3 }]
+  await nextTick()
+  expect(displayDataAppended.value).toBe(true)
+  expect(displayData.value[0]).toBe(first)
+  formatted.value = true
+  await nextTick()
+  expect(displayData.value.map((row) => row.ts)).toEqual(['UTC/1', 'UTC/2', 'UTC/3'])
 })

@@ -1,5 +1,5 @@
 <template lang="pug">
-a-drawer(
+a-drawer.custom-drawer(
   v-if="currRow"
   :popup-container="popupContainer"
   :ok-text="$t('common.close')"
@@ -43,19 +43,14 @@ a-drawer(
   import JSONView from './JSONView.vue'
   import FormView from './FormView.vue'
 
-  const props = withDefaults(
-    defineProps<{
-      visible: boolean
-      selectedRowKey: number | null
-      currRow: any
-      rows: any[]
-      columns: ColumnType[]
-      popupContainer?: string
-    }>(),
-    {
-      popupContainer: '#log-table-container',
-    }
-  )
+  const props = defineProps<{
+    visible: boolean
+    selectedRowKey: number | null
+    currRow: any
+    rows: any[]
+    columns: ColumnType[]
+    popupContainer: string
+  }>()
   const emit = defineEmits(['update:visible', 'update:selectedRowKey'])
 
   const viewMode = ref<'fields' | 'json'>('fields')
@@ -125,17 +120,8 @@ a-drawer(
   .log-detail-drawer-title {
     align-items: center;
   }
-</style>
 
-<style lang="less">
-  // Global styles for drawer since it's rendered in a portal
-  #log-table-container .arco-drawer {
-    border: 1px solid var(--color-neutral-3) !important;
-  }
-
-  #log-table-container .log-detail-nav.arco-btn-group {
-    .arco-btn {
-      padding: 0 8px;
-    }
+  .log-detail-nav.arco-btn-group :deep(.arco-btn) {
+    padding: 0 8px;
   }
 </style>

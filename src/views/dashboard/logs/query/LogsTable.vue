@@ -97,7 +97,7 @@
       loadingMore: false,
       virtual: true,
       showHeader: true,
-      detailPopupContainer: '#log-table-container',
+      detailPopupContainer: 'body',
       traceIdColumn: '',
       rowDetail: true,
       filterMenuKind: 'sql-builder',

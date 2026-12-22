@@ -1,5 +1,5 @@
 <template lang="pug">
-a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focusMode }")
+a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query-layout--focus': focusMode }")
   a-resize-box(
     v-model:width="sidebarWidth"
     :class="{ 'hide-sider': focusMode }"
@@ -181,6 +181,8 @@ a-layout.new-layout.new-layout--workspace(:class="{ 'query-layout--focus': focus
     box-shadow: none !important;
   }
   .new-layout {
+    position: relative;
+
     :deep(> .arco-layout-content.layout-content.has-panel) {
       height: 100%;
     }

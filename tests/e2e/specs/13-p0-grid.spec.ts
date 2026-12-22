@@ -41,23 +41,41 @@ test('query scrolls the timestamp with wrapped rows and pins it again when wrap 
   await expect(pinned).toBeInViewport()
 })
 
-for (const kind of ['query', 'logs', 'traces']) {
+for (const kind of ['query', 'logs', 'traces'] as const) {
+  const urlFor = (filtered: boolean) => {
+    const conditions = filtered ? [{ field: 'trace_id', operator: '=', value: 'trace-79' }] : []
+    if (kind === 'logs') return logsUrl({ table, conditions })
+    if (kind === 'traces') return tracesUrl({ table, conditions })
+    const where = filtered ? " WHERE trace_id = 'trace-79'" : ''
+    return queryUrl(`SELECT * FROM ${table}${where} ORDER BY "timestamp" DESC LIMIT 80`)
+  }
+
+  test(`${kind} opens row details from the time index and switches formats from the header`, async ({ app }) => {
+    await visit(app, urlFor(false))
+    const pane = app.locator('.vxe-table--fixed-left-wrapper:visible').last()
+    const cell = pane.locator('.ts-cell-detail-link').first()
+    const header = pane.locator('.dg-ts-th').first()
+    const initial = await cell.innerText()
+    await cell.click()
+    const drawer = app.locator('.arco-drawer:visible').filter({ has: app.locator('.log-detail-drawer-title') })
+    await expect(drawer).toContainText('trace-79')
+    await expect(drawer).toHaveCSS('border-left-width', '1px')
+    const pageRoot = app.locator(
+      kind === 'query' ? '.table-query-container' : kind === 'logs' ? '.logs-query-container' : '.trace-query-container'
+    )
+    const pageHeight = await pageRoot.evaluate((el) => el.clientHeight)
+    await expect.poll(() => drawer.evaluate((el) => el.offsetHeight)).toBe(pageHeight)
+    await app.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
+    await expect(cell).toHaveText(initial)
+    await header.click()
+    await expect(cell).not.toHaveText(initial)
+    await header.click()
+    await expect(cell).toHaveText(initial)
+  })
+
   test(`${kind} keeps pinned rows aligned and copies the scrolled cell before filtering`, async ({ app }) => {
-    const open = async (filtered: boolean) => {
-      const conditions = filtered ? [{ field: 'trace_id', operator: '=', value: 'trace-79' }] : []
-      const url =
-        kind === 'query'
-          ? queryUrl(
-              `SELECT * FROM ${table} ${
-                filtered ? "WHERE trace_id = 'trace-79'" : ''
-              } ORDER BY "timestamp" DESC LIMIT 80`
-            )
-          : kind === 'logs'
-          ? logsUrl({ table, conditions })
-          : tracesUrl({ table, conditions })
-      await visit(app, url)
-    }
-    await open(false)
+    await visit(app, urlFor(false))
     const grid = app
       .locator(
         kind === 'query'
@@ -111,7 +129,7 @@ for (const kind of ['query', 'logs', 'traces']) {
     } finally {
       await app.context().clearPermissions()
     }
-    await open(true)
+    await visit(app, urlFor(true))
     await expect(grid.getByText('trace-79', { exact: true }).first()).toBeVisible()
     await expect(grid.getByText('trace-78', { exact: true })).toHaveCount(0)
     await expect(grid.locator('.dg-cell-focused')).toHaveCount(0)

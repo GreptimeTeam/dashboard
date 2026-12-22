@@ -38,11 +38,14 @@ a-card(:bordered="false")
     :column-mode="'separate'"
     :displayed-columns="visibleColumnNames"
     :ts-column="tsColumn"
+    :ts-cell-detail="true"
+    :active-row-key="detailVisible ? selectedRowKey : null"
     :column-drag="true"
     :pinned-column-fields="pinnedColumnFields"
     :enable-cell-copy="true"
     :show-context-menu="queryState.editorType === 'builder'"
     :class="{ builder_type: queryState.editorType === 'builder', trace_table: true }"
+    @ts-cell-click="handleTsClick"
     @reach-end="emit('reachEnd')"
     @filter-condition-add="$emit('filterConditionAdd', $event)"
     @column-order-change="handleColumnOrderChange"
@@ -64,13 +67,23 @@ a-card(:bordered="false")
                 span.logs-menu-target(v-if="logsTargetLabel(record)" :title="logsTargetLabel(record)") {{ logsTargetLabel(record) }}
             a-doption(v-if="logsAmbiguousService(record)" value="mapping")
               | {{ $t('drilldown.traces.logsMappingAmbiguous') }}
+  LogDetail(
+    v-model:visible="detailVisible"
+    :selected-row-key="selectedRowKey"
+    :curr-row="selectedRowKey === null ? null : data[selectedRowKey]"
+    :rows="data"
+    :columns="columns"
+    :popup-container="embedMode ? 'body' : '.trace-query-container'"
+    @update:selected-row-key="selectedRowKey = $event"
+  )
 </template>
 
 <script setup lang="ts">
   import ResultCount from '@/components/result-toolbar/ResultCount.vue'
   import TableDisplayOptions from '@/components/result-toolbar/TableDisplayOptions.vue'
   import useUiPref from '@/composables/use-ui-pref'
-  import { computed } from 'vue'
+  import { computed, ref } from 'vue'
+  import LogDetail from '@/views/dashboard/logs/query/LogDetail.vue'
   import { IconDown } from '@arco-design/web-vue/es/icon'
   import type { PropType } from 'vue'
   import type { ColumnType, QueryState } from '@/types/query'
@@ -234,6 +247,14 @@ a-card(:bordered="false")
     if (value === 'mapping') {
       emit('openLogsSettings')
     }
+  }
+
+  const detailVisible = ref(false)
+  const selectedRowKey = ref<number | null>(null)
+
+  function handleTsClick(_row: TableData, rowIndex: number) {
+    selectedRowKey.value = rowIndex
+    detailVisible.value = true
   }
 
   function handleTraceClick(record: TableData) {

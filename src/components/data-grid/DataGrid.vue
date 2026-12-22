@@ -129,8 +129,7 @@
   import { VxeGrid } from 'vxe-table'
   import 'vxe-table/lib/style.css'
   import type { ColumnType, TSColumn } from '@/types/query'
-  import { useAppStore } from '@/store'
-  import { isJsonDataType } from '@/utils/json-display'
+  import { isJsonDataType, stringifyJsonForDisplay } from '@/utils/json-display'
   import useColumnWidths from './composables/use-column-widths'
   import useCellSelection from './composables/use-cell-selection'
   import useDisplayRows from './composables/use-display-rows'
@@ -144,10 +143,10 @@
     type PaginationOptions,
   } from './composables/use-pagination'
   import DataGridPager from './DataGridPager.vue'
-  import { formatCellText, renderJsonHeader, renderSemanticHeader, withColumnMetadata } from './renderers'
+  import { renderJsonHeader, renderSemanticHeader, withColumnMetadata } from './renderers'
   import { COLUMN_RESIZE_MIN_WIDTH, type LeftoverStrategy } from './utils/column-widths'
   import { getSeparateFields, isTimeColumn } from './utils/table-data'
-  import { buildVxeColumns } from './utils/vxe-columns'
+  import { buildVxeColumns, type CellRenderOptions } from './utils/vxe-columns'
   import getCellString from './utils/cell-text'
   import type { TableData } from './types'
 
@@ -155,6 +154,7 @@
 
   type VxeGridInstance = {
     getScrollData: () => { scrollTop: number; scrollHeight: number; clientHeight: number }
+    getCellElement: (row: TableData, field: string) => HTMLElement | null
     getRowNode: (tr: HTMLElement) => { item: TableData } | null
     getColumnNode: (cell: HTMLElement) => { item: VxeColumnInfo } | null
     getTableColumn?: () => {
@@ -177,11 +177,7 @@
       tsColumn?: TSColumn | null
       /** Row-detail mode: the timestamp cell is a link (parity with tsCellDetail). */
       tsCellDetail?: boolean
-      /**
-       * When false: keep timestamp accent styling, but disable format/raw toggle
-       * (no header tooltip, no pointer cursor, cell click does not flip format).
-       * Use for APIs that already return readable timestamps (e.g. slow-query).
-       */
+      /** Enable formatted time values and the format toggle in time column headers. */
       tsToggle?: boolean
       columnMode?: 'separate' | 'merged' | 'merged-with-keys'
       loading?: boolean
@@ -285,7 +281,7 @@
 
   const { t } = useI18n()
   const slots = useSlots()
-  const { tsViewStr, formatTsDisplay, changeTsView, renderTsHeader } = useTimeFormat()
+  const { formatKey, formatTsDisplay, renderTsHeader } = useTimeFormat(() => props.tsToggle)
 
   const rootEl = ref<HTMLElement | null>(null)
   const gridHostEl = ref<HTMLElement | null>(null)
@@ -512,15 +508,13 @@
     }))
   })
 
-  const appStore = useAppStore()
   const { displayData, displayDataAppended } = useDisplayRows({
     source: pageSourceData,
     fields: fieldsInput,
     columnMode: () => props.columnMode,
     paginated: () => paginationEnabled.value,
     hasMore: () => props.hasMore,
-    formatted: () => props.tsToggle && tsViewStr.value,
-    timezone: () => appStore.userTimezone,
+    formatKey,
     formatTsDisplay,
   })
 
@@ -624,9 +618,7 @@
       return content ? { title: 'message', content } : null
     }
     const meta = resolveColumn(field)
-    const content = isTimeField(field)
-      ? formatTsDisplay(row[field], meta, props.tsToggle ? undefined : false)
-      : getCellString(row[field])
+    const content = isTimeField(field) ? formatTsDisplay(row[field], meta) : getCellString(row[field])
     return content ? { title: field, content } : null
   }
 
@@ -661,9 +653,6 @@
   }
 
   function renderActionIcon(row: TableData, field: string) {
-    if (!showFilterMenu.value || isTimeField(field)) {
-      return null
-    }
     // Same glyph as table-query sidebar (`table-menu`: #extra + rotate-90).
     return h(
       'span',
@@ -678,7 +667,7 @@
 
   function renderHeader(column: ColumnType, _field: string, title: string) {
     if (isTimeColumn(column) || props.tsColumn?.name === column.name) {
-      return renderTsHeader(title, { toggle: props.tsToggle, metadata: props.showColumnMetadata ? column : undefined })
+      return renderTsHeader(title, props.showColumnMetadata ? column : undefined)
     }
     if (isJsonDataType(column.data_type)) {
       const header = renderJsonHeader(column, {
@@ -698,32 +687,38 @@
     return h('span', { class: 'dg-header-title' }, title)
   }
 
-  function renderSeparateCell(params: { row: TableData; column: { field?: string } }) {
-    const { row, column } = params
-    const field = column?.field || ''
-    const meta = resolveColumn(field)
-    const text = formatCellText(row[field], meta, isHideJsonNulls(field))
-    const isLink = Boolean(props.linkColumn && field === props.linkColumn)
-
-    const textNode = isLink
-      ? h(
-          'button',
-          {
-            type: 'button',
-            class: 'dg-link',
-            onClick: (event: MouseEvent) => onLinkClick(field, text, event, row),
-          },
-          text
-        )
-      : h(
-          'span',
-          {
-            class: 'dg-cell-text',
-          },
-          text
-        )
-
-    return h('div', { class: 'dg-cell-inner' }, [textNode, renderActionIcon(row, field)])
+  function renderSeparateCell(row: TableData, cell: CellRenderOptions) {
+    const { meta, isLink, isJson, showFilter, slotName } = cell
+    const field = meta.name
+    const text = isJson
+      ? stringifyJsonForDisplay(row[field], { hideEmpty: isHideJsonNulls(field) })
+      : getCellString(row[field])
+    const slot = slotName && slots[slotName]
+    let content
+    if (slot) {
+      content = slot({
+        record: getOriginalRow(row),
+        rowIndex: row.__rowIndex ?? 0,
+        column: meta,
+        renderedValue: text,
+        showContextMenu: showFilter,
+        handleContextMenu: (record: TableData, columnName: string, event: Event) =>
+          contextMenu.openContextMenu(record, columnName, event),
+      })
+    } else if (isLink) {
+      content = h(
+        'button',
+        {
+          type: 'button',
+          class: 'dg-link',
+          onClick: (event: MouseEvent) => onLinkClick(field, text, event, row),
+        },
+        text
+      )
+    } else {
+      content = h('span', { class: 'dg-cell-text' }, text)
+    }
+    return h('div', { class: 'dg-cell-inner' }, [content, showFilter ? renderActionIcon(row, field) : null])
   }
 
   function renderMergedCell(params: { row: TableData }) {
@@ -767,38 +762,9 @@
     ])
   }
 
-  function hasColumnSlot(field: string) {
-    return Boolean(slots[`column-${field}`])
-  }
-
-  function renderColumnSlot(params: { row: TableData; column: { field?: string } }) {
-    const { row, column } = params
-    const field = column?.field || ''
-    const slot = slots[`column-${field}`]
-    if (!slot) {
-      return renderSeparateCell(params)
-    }
-    const meta = resolveColumn(field) || ({ name: field, data_type: '', title: field } as ColumnType)
-    const original = getOriginalRow(row)
-    const rowIndex = row.__rowIndex ?? 0
-    return h(
-      'div',
-      {
-        class: 'dg-cell-inner',
-      },
-      [
-        slot({
-          record: original,
-          rowIndex,
-          column: meta,
-          renderedValue: formatCellText(row[field], meta, isHideJsonNulls(field)),
-          showContextMenu: showFilterMenu.value,
-          handleContextMenu: (record: TableData, columnName: string, event: Event) =>
-            contextMenu.openContextMenu(record, columnName, event),
-        }),
-        renderActionIcon(row, field),
-      ]
-    )
+  function columnSlotName(field: string) {
+    const name = `column-${field}`
+    return slots[name] ? name : undefined
   }
 
   const vxeColumns = computed(() => {
@@ -809,7 +775,6 @@
       tsColumn: props.tsColumn,
       linkColumn: props.linkColumn,
       tsCellDetail: props.tsCellDetail,
-      tsToggle: props.tsToggle,
       wrapLine: props.wrapLine,
       widthRules: columnWidthRules.value,
       frozenFields: props.pinnedColumnFields,
@@ -817,8 +782,7 @@
       renderSeparateCell,
       renderMergedCell,
       renderHeader,
-      hasColumnSlot,
-      renderColumnSlot,
+      columnSlotName,
     })
   })
 
@@ -840,32 +804,22 @@
     }
     const meta = resolveColumn(field)
     if (isTimeField(field)) {
-      return formatTsDisplay(row[field], meta, props.tsToggle ? undefined : false)
+      return formatTsDisplay(row[field], meta)
     }
     return getCellString(row[field])
   }
 
+  function openRowDetail(row: TableData, field?: string) {
+    if (!props.tsCellDetail || !field || field !== props.tsColumn?.name) return false
+    closeCellDetail()
+    emit('tsCellClick', getOriginalRow(row), row.__rowIndex)
+    return true
+  }
+
   function openFocusedCell(focus: { rowIndex: number; field: string }) {
-    const row = props.data[focus.rowIndex]
-    if (!row) {
-      return
-    }
-    if (focus.field === props.tsColumn?.name) {
-      if (props.tsCellDetail) {
-        closeCellDetail()
-        emit('tsCellClick', getOriginalRow(row), focus.rowIndex)
-        return
-      }
-      if (props.tsToggle) {
-        changeTsView()
-        return
-      }
-    }
-    if (isTimeField(focus.field) && props.tsToggle) {
-      changeTsView()
-      return
-    }
-    const cell = rootEl.value?.querySelector<HTMLElement>('.vxe-body--column.dg-cell-focused:not(.fixed--hidden)')
+    const row = displayData.value.find((item) => item.__rowIndex === focus.rowIndex)
+    if (!row || openRowDetail(row, focus.field)) return
+    const cell = gridRef.value?.getCellElement(row, focus.field)
     if (!cell) return
     const target = cell.querySelector<HTMLElement>('button, a, [role="button"], [role="link"]')
     if (target) {
@@ -909,28 +863,9 @@
     }
   )
 
-  function onCellClick({ row, column }: { row: TableData; column: { field?: string }; $event?: MouseEvent }) {
-    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
-    const original = getOriginalRow(row)
-    const field = column?.field
-    const isTimestampCell = Boolean(field && props.tsColumn?.name && field === props.tsColumn.name)
-    setFocusedCell(row, field)
-    if (isTimestampCell && props.tsCellDetail) {
-      // Timestamp click both selects the cell (copy / keyboard nav) and
-      // opens the row detail.
-      closeCellDetail()
-      emit('tsCellClick', original, rowIndex)
-      return
-    }
-    if (isTimestampCell) {
-      if (props.tsToggle) {
-        changeTsView()
-      }
-      return
-    }
-    if (field && isTimeColumn(props.columns.find((c) => c.name === field)) && props.tsToggle) {
-      changeTsView()
-    }
+  function onCellClick({ row, column }: { row: TableData; column: { field?: string } }) {
+    setFocusedCell(row, column.field)
+    openRowDetail(row, column.field)
   }
 
   const loadMore = useLoadMore({
@@ -1303,7 +1238,6 @@
 
       // Timestamp and link cells keep their action cursor; copy mode only
       // applies to plain data cells.
-      :deep(.vxe-body--column.timestamp-cell--toggle),
       :deep(.vxe-body--column.ts-cell-detail-link),
       :deep(.vxe-body--column.dg-link-col) {
         cursor: pointer;
