@@ -1,5 +1,4 @@
-import { computed, nextTick, ref, watch, type Ref } from 'vue'
-import type { TableData } from '../types'
+import { computed, ref, watch, type Ref } from 'vue'
 
 const NEAR_END_PX = 120
 const MAX_PREFETCH_PX = 360
@@ -7,12 +6,10 @@ const SCROLL_INTENT_MS = 400
 
 export default function useLoadMore(options: {
   rootEl: Ref<HTMLElement | null>
-  rowHeight: () => number
+  getScrollData: () => { scrollTop: number; scrollHeight: number; clientHeight: number } | undefined
   hasMore: () => boolean
   loadingMore: () => boolean
   failed: () => boolean
-  wrapLine: () => boolean
-  data: () => TableData[]
   /** Emit reachEnd to the parent (parents own the "is there more" decision). */
   request: () => void
   /** Close transient popups when the user scrolls. */
@@ -50,23 +47,6 @@ export default function useLoadMore(options: {
     observer.observe(handle)
     onCleanup(() => observer.disconnect())
   })
-
-  /** Total content height in px (fixed row height, or averaged when wrapping). */
-  function estimateContentHeight(): number {
-    const data = options.data()
-    if (!options.wrapLine() || !data.length) {
-      return data.length * options.rowHeight()
-    }
-    const rowEls = rootEl.value?.querySelectorAll('.vxe-body--row')
-    if (!rowEls?.length) {
-      return data.length * options.rowHeight()
-    }
-    let total = 0
-    rowEls.forEach((el) => {
-      total += (el as HTMLElement).offsetHeight
-    })
-    return (total / rowEls.length) * data.length
-  }
 
   function requestLoadMore() {
     if (!options.hasMore() || options.loadingMore()) {
@@ -117,25 +97,21 @@ export default function useLoadMore(options: {
     }
   }
 
-  // Recompute after a page arrives without automatically requesting another one.
+  // Use the virtual extent after VXE renders the data, without treating it as scroll intent.
   function checkViewportFilled() {
-    nextTick(() => {
-      if (!options.hasMore()) {
-        atEnd = false
-        nearEnd.value = false
-        return
-      }
-      const bodyEl = rootEl.value?.querySelector('.vxe-table--body-wrapper') as HTMLElement | null
-      if (!bodyEl) {
-        return
-      }
-      // VXE virtual scrolling keeps the wheel offset internally, so the wrapper's
-      // scrollHeight stays at the viewport height — estimate the content height.
-      const remaining = estimateContentHeight() - lastScrollTop - bodyEl.clientHeight
-      nearEnd.value = remaining <= NEAR_END_PX
-      atEnd = remaining <= 1
-    })
+    const scroll = options.hasMore() ? options.getScrollData() : undefined
+    if (!scroll) {
+      nearEnd.value = false
+      atEnd = false
+      return
+    }
+    lastScrollTop = scroll.scrollTop
+    const remaining = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight
+    nearEnd.value = remaining <= NEAR_END_PX
+    atEnd = remaining <= 1
   }
+
+  watch(options.hasMore, checkViewportFilled, { flush: 'post' })
 
   return {
     nearEnd,

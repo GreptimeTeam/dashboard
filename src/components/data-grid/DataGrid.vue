@@ -35,6 +35,8 @@
       :row-class-name="rowClassName"
       :cell-class-name="cellClassName"
       @scroll="loadMore.onScroll"
+      @init-rendered="loadMore.checkViewportFilled"
+      @data-rendered="loadMore.checkViewportFilled"
       @cell-click="onCellClick"
       @column-resizable-change="onColumnResizeChange"
       @column-dragend="onColumnDragEnd"
@@ -120,10 +122,10 @@
 
 <script setup lang="ts">
   import ResultState from '@/components/result-toolbar/ResultState.vue'
-  import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
+  import { computed, h, nextTick, onBeforeUnmount, ref, useSlots, watch } from 'vue'
   import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
-  import { useDebounceFn, useElementSize } from '@vueuse/core'
+  import { useElementSize } from '@vueuse/core'
   import { VxeGrid } from 'vxe-table'
   import 'vxe-table/lib/style.css'
   import type { ColumnType, TSColumn } from '@/types/query'
@@ -152,7 +154,7 @@
   type VxeColumnInfo = { field?: string; renderWidth: number; renderAutoWidth: number }
 
   type VxeGridInstance = {
-    recalculate?: (refull?: boolean) => Promise<void> | void
+    getScrollData: () => { scrollTop: number; scrollHeight: number; clientHeight: number }
     getRowNode: (tr: HTMLElement) => { item: TableData } | null
     getColumnNode: (cell: HTMLElement) => { item: VxeColumnInfo } | null
     getTableColumn?: () => {
@@ -329,25 +331,11 @@
     { immediate: true }
   )
 
-  function resolveGridApi(): VxeGridInstance | null {
-    const raw = gridRef.value as (VxeGridInstance & { getGrid?: () => VxeGridInstance }) | null
-    if (!raw) {
-      return null
-    }
-    if (typeof raw.recalculate === 'function') {
-      return raw
-    }
-    if (typeof raw.getGrid === 'function') {
-      return raw.getGrid() || null
-    }
-    return raw
-  }
-
   function onPageChange(page: number) {
     pagination.setPage(page)
     emit('update:page', page)
     emit('pageChange', page, pagination.pageSize.value)
-    nextTick(() => resolveGridApi()?.scrollTo?.(0, 0))
+    nextTick(() => gridRef.value?.scrollTo?.(0, 0))
   }
 
   function onPageSizeChange(size: number) {
@@ -355,7 +343,7 @@
     emit('update:pageSize', size)
     emit('update:page', 1)
     emit('pageChange', 1, size)
-    nextTick(() => resolveGridApi()?.scrollTo?.(0, 0))
+    nextTick(() => gridRef.value?.scrollTo?.(0, 0))
   }
 
   const tableHeight = computed(() => {
@@ -621,7 +609,7 @@
   })
 
   function resolveCellDetail(cell: HTMLElement) {
-    const api = resolveGridApi()
+    const api = gridRef.value
     const tr = cell.closest('tr')
     if (!tr || !api) return null
     const field = api.getColumnNode(cell)?.item.field
@@ -816,7 +804,7 @@
   }
 
   const vxeColumns = computed(() => {
-    const cols = buildVxeColumns({
+    return buildVxeColumns({
       columnMode: props.columnMode,
       columns: props.columns,
       displayedColumns: props.displayedColumns,
@@ -835,8 +823,6 @@
       hasColumnSlot,
       renderColumnSlot,
     })
-    // Refresh header controls when toggling the timestamp format.
-    return tsViewStr.value ? cols : cols.map((col) => ({ ...col }))
   })
 
   function rowClassName({ row }: { row: TableData }) {
@@ -903,7 +889,7 @@
     readableCellText,
     fields: () =>
       vxeColumns.value.map((col) => (col as { field?: string }).field).filter((field): field is string => !!field),
-    scrollToRow: (row, field) => resolveGridApi()?.scrollToRow?.(row, field),
+    scrollToRow: (row, field) => gridRef.value?.scrollToRow?.(row, field),
     onNavigate: closeCellDetail,
     onActivate: openFocusedCell,
   })
@@ -952,56 +938,15 @@
 
   const loadMore = useLoadMore({
     rootEl,
-    rowHeight: () => rowHeight.value,
+    getScrollData: () => gridRef.value?.getScrollData(),
     hasMore: () => props.hasMore && !paginationEnabled.value,
     loadingMore: () => props.loadingMore,
     failed: () => props.loadMoreFailed,
-    wrapLine: () => props.wrapLine,
-    data: () => props.data,
     request: () => emit('reachEnd'),
     onScrollActivity: () => {
       closeCellDetail()
     },
   })
-
-  onMounted(() => {
-    loadMore.checkViewportFilled()
-  })
-
-  // Wrapped row heights can change after VXE chooses the virtual window.
-  // Observe the translated table, so normal scrolling needs no layout reads.
-  watch(
-    [gridRef, () => props.wrapLine && props.virtual !== false && displayData.value.length > props.virtualThreshold],
-    ([grid, enabled], _, onCleanup) => {
-      if (!grid || !enabled) return
-      const viewport = gridHostEl.value?.querySelector<HTMLElement>('.vxe-table--body-wrapper.body--wrapper')
-      const table = viewport?.querySelector<HTMLElement>('.vxe-table--body')
-      if (!viewport || !table) return
-
-      let frame = 0
-      const observer = new IntersectionObserver(
-        (entries) => {
-          cancelAnimationFrame(frame)
-          if (entries[entries.length - 1].isIntersecting) return
-          // Ignore a transient gap during a virtual window swap or a hidden tab.
-          frame = requestAnimationFrame(() => {
-            const body = viewport.getBoundingClientRect()
-            const rows = table.getBoundingClientRect()
-            if (body.height && body.width && (rows.bottom <= body.top || rows.top >= body.bottom)) {
-              resolveGridApi()?.recalculate?.(true)
-            }
-          })
-        },
-        { root: viewport }
-      )
-      observer.observe(table)
-      onCleanup(() => {
-        observer.disconnect()
-        cancelAnimationFrame(frame)
-      })
-    },
-    { flush: 'post' }
-  )
 
   // ── User column resize ──────────────────────────────────────────────────────
   // VXE emits `column-resizable-change` continuously while dragging. Rebuilding the
@@ -1042,21 +987,6 @@
       resizeCommitTimer = null
     }
   })
-
-  watch(
-    () => props.data.length,
-    () => {
-      loadMore.checkViewportFilled()
-    }
-  )
-
-  watch(
-    () => [props.hasMore, props.loadingMore] as const,
-    () => {
-      loadMore.checkViewportFilled()
-    },
-    { immediate: true }
-  )
 
   watch(
     () =>

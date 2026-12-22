@@ -9,12 +9,10 @@ it('only prefetches for fresh downward intent, with a manual retry after failure
   let loadingMore = false
   const grid = useLoadMore({
     rootEl: ref(null),
-    rowHeight: () => 28,
+    getScrollData: () => undefined,
     hasMore: () => hasMore,
     loadingMore: () => loadingMore,
     failed: () => failed,
-    wrapLine: () => false,
-    data: () => [],
     request,
     onScrollActivity: () => undefined,
   })
@@ -48,12 +46,10 @@ it('continues at the scroll limit without another VXE scroll event', () => {
   const request = vi.fn()
   const grid = useLoadMore({
     rootEl: ref(null),
-    rowHeight: () => 28,
+    getScrollData: () => undefined,
     hasMore: () => true,
     loadingMore: () => false,
     failed: () => false,
-    wrapLine: () => false,
-    data: () => [],
     request,
     onScrollActivity: () => undefined,
   })
@@ -73,4 +69,25 @@ it('continues at the scroll limit without another VXE scroll event', () => {
   expect(request).toHaveBeenCalledTimes(1)
   grid.onTouchMove(touch(50, 50))
   expect(request).toHaveBeenCalledTimes(2)
+})
+
+it('updates the footer from the rendered scroll range without requesting another page', () => {
+  const request = vi.fn()
+  const scroll = { scrollTop: 800, scrollHeight: 1000, clientHeight: 200 }
+  const grid = useLoadMore({
+    rootEl: ref(null),
+    getScrollData: () => scroll,
+    hasMore: () => true,
+    loadingMore: () => false,
+    failed: () => false,
+    request,
+    onScrollActivity: () => undefined,
+  })
+
+  grid.checkViewportFilled()
+  expect(grid.showLoadMoreBar.value).toBe(true)
+  scroll.scrollHeight = 2000
+  grid.checkViewportFilled()
+  expect(grid.showLoadMoreBar.value).toBe(false)
+  expect(request).not.toHaveBeenCalled()
 })

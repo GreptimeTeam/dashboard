@@ -148,7 +148,7 @@ test.describe('table query', () => {
     await expect(app.locator(`${ACTIVE_RESULT} .result-row-count`).last()).toHaveText(/^0\s/)
   })
 
-  test('wrapped rows fit on first paint and recover from a missed virtual scroll update', async ({ app }) => {
+  test('wrapped cells fit their content on the first visible frame during virtual scrolling', async ({ app }) => {
     const sql = 'SELECT message FROM wrapped_rows'
     const pattern = '**/v1/sql*'
     await app.route(pattern, (route) => {
@@ -188,26 +188,6 @@ test.describe('table query', () => {
       })
       expect(measured.checked).toBeGreaterThan(0)
       expect(measured.clipped).toBe(0)
-
-      // Simulate a missed final scroll sync: the browser moves the viewport,
-      // but VXE still renders the previous virtual window.
-      const table = grid.locator('.body--wrapper .vxe-table--body')
-      await expect(table).toBeInViewport()
-      const displaced = await grid.evaluate((root) => {
-        const body = root.querySelector<HTMLElement>('.body--wrapper .vxe-table--body-inner-wrapper')
-        const handle = root.querySelector<HTMLElement>('.vxe-table--scroll-y-handle')
-        const rows = body?.querySelector('table')
-        if (!body || !handle || !rows) throw new Error('Missing virtual scroll elements')
-        const targets = [body, handle]
-        targets.forEach((el) => {
-          el.addEventListener('scroll', (event) => event.stopImmediatePropagation(), { capture: true, once: true })
-          el.scrollTop = 18000
-        })
-        return rows.getBoundingClientRect().bottom < body.getBoundingClientRect().top
-      })
-      expect(displaced).toBe(true)
-      await expect(table).toBeInViewport()
-      await expect(scrollbar).toHaveJSProperty('scrollTop', 18000)
       await wrap.click()
     } finally {
       await app.unroute(pattern)
