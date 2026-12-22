@@ -22,27 +22,13 @@ a-layout.new-layout.new-layout--workspace
 
     a-card.metrics-result-card.gpt-results-pane(:bordered="false")
       .metrics-result-toolbar.gpt-results-toolbar
-        .view-switch
-          a-button-group
-            a-button(
-              size="small"
-              type="outline"
-              :title="$t('dashboard.table')"
-              :class="{ active: activeTab === 'table' }"
-              @click="setActiveTab('table')"
-            )
-              svg.icon-16
-                use(href="#tableview")
-            a-button(
-              size="small"
-              type="outline"
-              :title="$t('dashboard.chart')"
-              :class="{ active: activeTab === 'graph' }"
-              @click="setActiveTab('graph')"
-            )
-              svg.icon-16
-                use(href="#chart")
-          span.gpt-text-toolbar-meta(v-if="activeTab === 'graph' && seriesCount > 0") {{ seriesMetaLabel }}
+        ResultViewSwitch(
+          :model-value="activeTab === 'graph' ? 'chart' : 'table'"
+          @update:model-value="setActiveTab($event === 'chart' ? 'graph' : 'table')"
+        )
+        a-space
+          ResultCount(series :count="seriesCount" :step="activeTab === 'graph' ? currentStep : undefined")
+          TableDisplayOptions(v-if="activeTab === 'table'" v-model:compact="compactRows" v-model:wrap="wrap")
 
       .metrics-result-content
         .metrics-table-view(v-show="activeTab === 'table'")
@@ -60,6 +46,8 @@ a-layout.new-layout.new-layout--workspace
           .table-section.gpt-table-panel
             DataGrid(
               :data="tableData"
+              :size="compactRows ? 'mini' : 'medium'"
+              :wrap-line="wrap"
               :columns="tableColumns"
               :loading="queryLoading"
               :show-context-menu="false"
@@ -83,6 +71,9 @@ a-layout.new-layout.new-layout--workspace
 </template>
 
 <script setup lang="ts">
+  import ResultCount from '@/components/result-toolbar/ResultCount.vue'
+  import TableDisplayOptions from '@/components/result-toolbar/TableDisplayOptions.vue'
+  import ResultViewSwitch from '@/components/result-toolbar/ResultViewSwitch.vue'
   import { ref, computed, onMounted, watch, nextTick, provide } from 'vue'
   import { useI18n } from 'vue-i18n'
   import { useRoute, useRouter } from 'vue-router'
@@ -287,7 +278,8 @@ a-layout.new-layout.new-layout--workspace
     return tableResults.value?.length || 0
   })
 
-  const seriesMetaLabel = computed(() => t('metrics.resultMeta', { count: seriesCount.value, step: currentStep.value }))
+  const compactRows = useUiPref('metricsTableCompactRows', false)
+  const wrap = useUiPref('metricsTableWrapLines', false)
 
   /** Execute whatever the controls currently ask for. */
   async function executeCurrent() {
@@ -393,10 +385,6 @@ a-layout.new-layout.new-layout--workspace
     }
   }
 
-  :deep(.arco-table-th) {
-    background-color: var(--gpt-bg-panel);
-  }
-
   .table-controls {
     margin-bottom: var(--gpt-gap-xl);
     border-bottom: 1px solid var(--gpt-border-default);
@@ -405,11 +393,6 @@ a-layout.new-layout.new-layout--workspace
       align-items: center;
     }
   }
-  .metrics-result-toolbar .view-switch {
-    align-items: center;
-    gap: var(--gpt-gap-md);
-  }
-
   .metrics-result-content {
     flex: 1;
     min-height: 0;
@@ -437,8 +420,8 @@ a-layout.new-layout.new-layout--workspace
     min-height: 0;
   }
 
-  .series-cell,
-  .values-cell {
+  .data-grid:not(.data-grid--wrap) .series-cell,
+  .data-grid:not(.data-grid--wrap) .values-cell {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

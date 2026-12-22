@@ -1,10 +1,15 @@
 <template lang="pug">
 a-card(:bordered="false")
   template(#title)
-    .results-header
+    .gpt-result-heading
       span {{ $t('logsQuery.results') }}
-      span.results-count.gpt-text-secondary(v-if="data.length || totalRowCount != null")
-        | ({{ data.length }}{{ totalRowCount != null ? '/' + totalRowCount : '' }} {{ $t('logsQuery.rowsInCurrentRange') }})
+      ResultCount.results-count(
+        :count="data.length"
+        :total="totalRowCount"
+        :partial="hasMore"
+        :preview="preview"
+      )
+      TableDisplayOptions(v-model:compact="compactRows" v-model:wrap="wrap")
   template(#extra)
     a-space
       a-trigger(v-if="columns.length" trigger="click" :unmount-on-close="false")
@@ -22,6 +27,8 @@ a-card(:bordered="false")
 
   slot(name="notice")
   DataGrid(
+    :size="compactRows ? 'mini' : 'medium'"
+    :wrap-line="wrap"
     :has-more="hasMore"
     :loading-more="loadingMore"
     :load-more-failed="loadMoreFailed"
@@ -31,11 +38,14 @@ a-card(:bordered="false")
     :column-mode="'separate'"
     :displayed-columns="visibleColumnNames"
     :ts-column="tsColumn"
+    :ts-cell-detail="true"
+    :active-row-key="detailVisible ? selectedRowKey : null"
     :column-drag="true"
     :pinned-column-fields="pinnedColumnFields"
     :enable-cell-copy="true"
     :show-context-menu="queryState.editorType === 'builder'"
     :class="{ builder_type: queryState.editorType === 'builder', trace_table: true }"
+    @ts-cell-click="handleTsClick"
     @reach-end="emit('reachEnd')"
     @filter-condition-add="$emit('filterConditionAdd', $event)"
     @column-order-change="handleColumnOrderChange"
@@ -57,10 +67,23 @@ a-card(:bordered="false")
                 span.logs-menu-target(v-if="logsTargetLabel(record)" :title="logsTargetLabel(record)") {{ logsTargetLabel(record) }}
             a-doption(v-if="logsAmbiguousService(record)" value="mapping")
               | {{ $t('drilldown.traces.logsMappingAmbiguous') }}
+  LogDetail(
+    v-model:visible="detailVisible"
+    :selected-row-key="selectedRowKey"
+    :curr-row="selectedRowKey === null ? null : data[selectedRowKey]"
+    :rows="data"
+    :columns="columns"
+    :popup-container="embedMode ? 'body' : '.trace-query-container'"
+    @update:selected-row-key="selectedRowKey = $event"
+  )
 </template>
 
 <script setup lang="ts">
-  import { computed } from 'vue'
+  import ResultCount from '@/components/result-toolbar/ResultCount.vue'
+  import TableDisplayOptions from '@/components/result-toolbar/TableDisplayOptions.vue'
+  import useUiPref from '@/composables/use-ui-pref'
+  import { computed, ref } from 'vue'
+  import LogDetail from '@/views/dashboard/logs/query/LogDetail.vue'
   import { IconDown } from '@arco-design/web-vue/es/icon'
   import type { PropType } from 'vue'
   import type { ColumnType, QueryState } from '@/types/query'
@@ -86,6 +109,8 @@ a-card(:bordered="false")
     [key: string]: any
   }
 
+  const compactRows = useUiPref('traceTableCompactRows', false)
+  const wrap = useUiPref('traceTableWrapLines', false)
   const props = defineProps({
     data: {
       type: Array as PropType<TableData[]>,
@@ -98,6 +123,7 @@ a-card(:bordered="false")
     hasMore: Boolean,
     loadingMore: Boolean,
     loadMoreFailed: Boolean,
+    preview: Boolean,
     totalRowCount: String,
     loading: {
       type: Boolean,
@@ -223,6 +249,14 @@ a-card(:bordered="false")
     }
   }
 
+  const detailVisible = ref(false)
+  const selectedRowKey = ref<number | null>(null)
+
+  function handleTsClick(_row: TableData, rowIndex: number) {
+    selectedRowKey.value = rowIndex
+    detailVisible.value = true
+  }
+
   function handleTraceClick(record: TableData) {
     const traceId = String(record?.trace_id ?? '')
     // The parent decides where the detail opens (drawer on the list page, no URL change).
@@ -231,13 +265,6 @@ a-card(:bordered="false")
 </script>
 
 <style lang="less" scoped>
-  .results-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: normal;
-  }
-
   .trace-id-actions {
     display: inline-flex;
     align-items: center;

@@ -1,33 +1,20 @@
+import { isJsonDataType } from '@/utils/json-display'
 import type { ColumnType, TSColumn } from '@/types/query'
 import { resolveColumnWidthRule } from './column-widths'
 import { getSeparateFields } from './table-data'
-import type { ColumnWidthRule, LogsColumnMode, SeparateField } from '../types'
+import type { ColumnWidthRule, LogsColumnMode, SeparateField, TableData } from '../types'
 
-/** Class names for time columns — reuse global timestamp-cell styles. */
-export function getTimeColumnClassNames(
-  isPrimaryTs: boolean,
-  isTime: boolean,
-  options: { tsCellDetail?: boolean; tsToggle?: boolean } | boolean = {}
-): string {
-  if (!isPrimaryTs && !isTime) {
-    return ''
-  }
-  // Legacy call sites passed `tsCellDetail` as the 3rd boolean.
-  const opts = typeof options === 'boolean' ? { tsCellDetail: options } : options
-  const tsCellDetail = opts.tsCellDetail ?? false
-  const tsToggle = opts.tsToggle ?? true
-  const classes = ['timestamp-cell']
-  if (!tsToggle) {
-    return classes.join(' ')
-  }
-  if (isPrimaryTs) {
-    classes.push(tsCellDetail ? 'ts-cell-detail-link' : 'timestamp-cell--toggle')
-  } else {
-    // Secondary time columns only toggle their format; tsCellDetail applies
-    // to the primary timestamp column's row-detail action.
-    classes.push('timestamp-cell--toggle')
-  }
-  return classes.join(' ')
+export function getTimeColumnClassNames(isPrimaryTs: boolean, isTime: boolean, tsCellDetail: boolean): string {
+  if (isPrimaryTs && tsCellDetail) return 'timestamp-cell ts-cell-detail-link'
+  return isPrimaryTs || isTime ? 'timestamp-cell' : ''
+}
+
+export interface CellRenderOptions {
+  meta: ColumnType
+  isLink: boolean
+  isJson: boolean
+  showFilter: boolean
+  slotName?: string
 }
 
 type CellRenderer = (params: { row: Record<string, unknown>; column: { field?: string } }) => unknown
@@ -45,17 +32,15 @@ export function buildVxeColumns(options: {
   tsColumn: TSColumn | null
   linkColumn: string
   tsCellDetail: boolean
-  /** When false: keep timestamp color, but no toggle cursor / click affordance. */
-  tsToggle?: boolean
   wrapLine: boolean
   widthRules: Record<string, ColumnWidthRule>
   /** Column fields frozen to the left (`fixed: 'left'`). */
   frozenFields?: string[]
-  renderSeparateCell: CellRenderer
+  showFilterMenu: boolean
+  renderSeparateCell: (row: TableData, cell: CellRenderOptions) => unknown
   renderMergedCell: CellRenderer
   renderHeader: HeaderRenderer
-  hasColumnSlot?: (field: string) => boolean
-  renderColumnSlot?: CellRenderer
+  columnSlotName?: (field: string) => string | undefined
 }): Record<string, unknown>[] {
   const {
     columnMode,
@@ -64,22 +49,25 @@ export function buildVxeColumns(options: {
     tsColumn,
     linkColumn,
     tsCellDetail,
-    tsToggle = true,
     wrapLine,
     widthRules,
     frozenFields = [],
+    showFilterMenu,
     renderSeparateCell,
     renderMergedCell,
     renderHeader,
-    hasColumnSlot,
-    renderColumnSlot,
+    columnSlotName,
   } = options
-  const frozenSet = new Set(frozenFields.filter(Boolean))
-  const timeClassOpts = { tsCellDetail, tsToggle }
+  // VXE's separate fixed pane can lag behind wrapped row heights.
+  // Keep all cells in one pane without changing the drag restrictions.
+  const frozenSet = new Set(wrapLine ? [] : frozenFields.filter(Boolean))
 
   const cols: Record<string, unknown>[] = []
   const tsName = tsColumn?.name
   const merge = columnMode !== 'separate'
+  // Keep ellipsis as the grid default and opt in to auto height per column.
+  // With grid-wide showOverflow=false VXE 4.21 also schedules height passes at
+  // 2s and 5s, which can move the rendered rows outside the viewport mid-scroll.
   const showOverflow = wrapLine ? false : 'ellipsis'
   const contentColumn = (field: string, title: string, extra: Record<string, unknown> = {}) => ({
     field,
@@ -90,24 +78,31 @@ export function buildVxeColumns(options: {
   const edgeClass = (index: number, total: number) =>
     [index === 0 ? 'dg-edge-left' : '', index === total - 1 ? 'dg-edge-right' : ''].filter(Boolean).join(' ')
 
-  const cellForField = (field: string): CellRenderer => {
-    if (hasColumnSlot?.(field) && renderColumnSlot) {
-      return renderColumnSlot
-    }
-    return renderSeparateCell
+  const metaByName = new Map(columns.map((column) => [column.name, column]))
+  // Resolve body behavior once per column. Plain text stays on VXE's native path.
+  const cellForField = (meta: ColumnType, isTime: boolean, isLink: boolean) => {
+    const field = meta.name
+    const isJson = isJsonDataType(meta.data_type)
+    const showFilter = showFilterMenu && !isTime
+    const slotName = columnSlotName?.(field)
+    // VXE interprets dotted and bracketed SQL aliases as nested paths.
+    const literalKey = field.includes('.') || field.includes('[')
+    if (!slotName && !isLink && !showFilter && !isJson && !literalKey) return {}
+    const cell = { meta, isLink, isJson, showFilter, slotName }
+    return { default: ({ row }: { row: TableData }) => renderSeparateCell(row, cell) }
   }
 
   if (merge) {
     if (tsName) {
-      const tsMeta = (tsColumn || { name: tsName, data_type: 'TimestampNanosecond' }) as ColumnType
+      const tsMeta = metaByName.get(tsName) ?? { name: tsName, title: tsName, data_type: tsColumn?.data_type ?? '' }
       cols.push(
         contentColumn(tsName, tsName, {
-          className: [getTimeColumnClassNames(true, true, timeClassOpts), 'dg-edge-left'].filter(Boolean).join(' '),
+          className: [getTimeColumnClassNames(true, true, tsCellDetail), 'dg-edge-left'].filter(Boolean).join(' '),
           headerClassName: 'dg-edge-left',
           ...(frozenSet.has(tsName) ? { fixed: 'left' } : {}),
           ...(widthRules[tsName] || { width: 'auto' }),
           slots: {
-            default: cellForField(tsName),
+            ...cellForField(tsMeta, true, false),
             header: () => renderHeader(tsMeta, tsName, tsName),
           },
         })
@@ -125,7 +120,6 @@ export function buildVxeColumns(options: {
   }
 
   const fields = getSeparateFields({ columns, displayedColumns, tsColumn, linkColumn })
-  const metaByName = new Map(columns.map((column) => [column.name, column]))
   fields.forEach((item: SeparateField, index: number) => {
     const meta =
       metaByName.get(item.field) ||
@@ -133,7 +127,7 @@ export function buildVxeColumns(options: {
         ? ({ name: item.field, data_type: tsColumn.data_type || 'timestamp', title: item.title } as ColumnType)
         : ({ name: item.field, title: item.title, data_type: '' } as ColumnType))
     const classNames = [
-      getTimeColumnClassNames(item.isTs, item.isTime, timeClassOpts),
+      getTimeColumnClassNames(item.isTs, item.isTime, tsCellDetail),
       item.isLink ? 'dg-link-col' : '',
       !item.isTs && !item.isTime && !item.isLink ? 'dg-detail-cell' : '',
     ]
@@ -161,7 +155,7 @@ export function buildVxeColumns(options: {
         ...(frozenSet.has(item.field) ? { fixed: 'left' } : {}),
         ...rule,
         slots: {
-          default: cellForField(item.field),
+          ...cellForField(meta, item.isTime, item.isLink),
           header: () => renderHeader(meta, item.field, item.title),
         },
       })

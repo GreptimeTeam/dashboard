@@ -16,9 +16,9 @@
       border="default"
       fit
       size="mini"
+      show-overflow="ellipsis"
+      show-header-overflow="ellipsis"
       :is="VxeGrid"
-      :show-overflow="tableShowOverflow"
-      :show-header-overflow="tableHeaderOverflow"
       :height="gridHeight"
       :data="displayData"
       :columns="vxeColumns"
@@ -35,8 +35,9 @@
       :row-class-name="rowClassName"
       :cell-class-name="cellClassName"
       @scroll="loadMore.onScroll"
+      @init-rendered="loadMore.checkViewportFilled"
+      @data-rendered="loadMore.checkViewportFilled"
       @cell-click="onCellClick"
-      @data-rendered="onDataRendered"
       @column-resizable-change="onColumnResizeChange"
       @column-dragend="onColumnDragEnd"
     )
@@ -46,9 +47,7 @@
         .dg-loading
           a-spin
       template(#empty)
-        a-empty.dg-empty(description="No data")
-          template(#image)
-            img.dg-empty-icon(alt="" :src="tableEmptyIcon")
+        ResultState.dg-empty(table :description="emptyDescription")
   button.dg-load-more(
     v-if="loadMore.showLoadMoreBar.value"
     type="button"
@@ -122,15 +121,15 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
+  import ResultState from '@/components/result-toolbar/ResultState.vue'
+  import { computed, h, nextTick, onBeforeUnmount, ref, useSlots, watch } from 'vue'
   import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
-  import { useDebounceFn, useElementSize } from '@vueuse/core'
+  import { useElementSize } from '@vueuse/core'
   import { VxeGrid } from 'vxe-table'
   import 'vxe-table/lib/style.css'
   import type { ColumnType, TSColumn } from '@/types/query'
-  import { isJsonDataType } from '@/utils/json-display'
-  import tableEmptyIcon from '@/assets/images/table-empty.svg?url'
+  import { isJsonDataType, stringifyJsonForDisplay } from '@/utils/json-display'
   import useColumnWidths from './composables/use-column-widths'
   import useCellSelection from './composables/use-cell-selection'
   import useDisplayRows from './composables/use-display-rows'
@@ -144,18 +143,20 @@
     type PaginationOptions,
   } from './composables/use-pagination'
   import DataGridPager from './DataGridPager.vue'
-  import { formatCellText, renderJsonHeader, renderSemanticHeader, withColumnMetadata } from './renderers'
+  import { renderJsonHeader, renderSemanticHeader, withColumnMetadata } from './renderers'
   import { COLUMN_RESIZE_MIN_WIDTH, type LeftoverStrategy } from './utils/column-widths'
   import { getSeparateFields, isTimeColumn } from './utils/table-data'
-  import { buildVxeColumns } from './utils/vxe-columns'
+  import { buildVxeColumns, type CellRenderOptions } from './utils/vxe-columns'
   import getCellString from './utils/cell-text'
   import type { TableData } from './types'
 
   type VxeColumnInfo = { field?: string; renderWidth: number; renderAutoWidth: number }
 
   type VxeGridInstance = {
-    recalculate?: (refull?: boolean) => Promise<void> | void
-    recalcRowHeight?: (rowOrId: unknown) => Promise<void> | void
+    getScrollData: () => { scrollTop: number; scrollHeight: number; clientHeight: number }
+    getCellElement: (row: TableData, field: string) => HTMLElement | null
+    getRowNode: (tr: HTMLElement) => { item: TableData } | null
+    getColumnNode: (cell: HTMLElement) => { item: VxeColumnInfo } | null
     getTableColumn?: () => {
       visibleColumn: VxeColumnInfo[]
       /** Already reordered at column-dragend time (visibleColumn may still be stale). */
@@ -176,15 +177,12 @@
       tsColumn?: TSColumn | null
       /** Row-detail mode: the timestamp cell is a link (parity with tsCellDetail). */
       tsCellDetail?: boolean
-      /**
-       * When false: keep timestamp accent styling, but disable format/raw toggle
-       * (no header tooltip, no pointer cursor, cell click does not flip format).
-       * Use for APIs that already return readable timestamps (e.g. slow-query).
-       */
+      /** Enable formatted time values and the format toggle in time column headers. */
       tsToggle?: boolean
       columnMode?: 'separate' | 'merged' | 'merged-with-keys'
       loading?: boolean
       size?: 'small' | 'mini' | 'medium' | 'large'
+      emptyDescription?: string
       showHeader?: boolean
       activeRowKey?: number | null
       linkColumn?: string
@@ -283,7 +281,7 @@
 
   const { t } = useI18n()
   const slots = useSlots()
-  const { tsViewStr, formatTsDisplay, changeTsView, renderTsHeader } = useTimeFormat()
+  const { formatKey, formatTsDisplay, renderTsHeader } = useTimeFormat(() => props.tsToggle)
 
   const rootEl = ref<HTMLElement | null>(null)
   const gridHostEl = ref<HTMLElement | null>(null)
@@ -329,25 +327,11 @@
     { immediate: true }
   )
 
-  function resolveGridApi(): VxeGridInstance | null {
-    const raw = gridRef.value as (VxeGridInstance & { getGrid?: () => VxeGridInstance }) | null
-    if (!raw) {
-      return null
-    }
-    if (typeof raw.recalculate === 'function') {
-      return raw
-    }
-    if (typeof raw.getGrid === 'function') {
-      return raw.getGrid() || null
-    }
-    return raw
-  }
-
   function onPageChange(page: number) {
     pagination.setPage(page)
     emit('update:page', page)
     emit('pageChange', page, pagination.pageSize.value)
-    nextTick(() => resolveGridApi()?.scrollTo?.(0, 0))
+    nextTick(() => gridRef.value?.scrollTo?.(0, 0))
   }
 
   function onPageSizeChange(size: number) {
@@ -355,7 +339,7 @@
     emit('update:pageSize', size)
     emit('update:page', 1)
     emit('pageChange', 1, size)
-    nextTick(() => resolveGridApi()?.scrollTo?.(0, 0))
+    nextTick(() => gridRef.value?.scrollTo?.(0, 0))
   }
 
   const tableHeight = computed(() => {
@@ -372,11 +356,6 @@
     }
     return tableHeight.value > 0 ? tableHeight.value : '100%'
   })
-
-  /** false = allow wrap + dynamic row height; 'ellipsis' = truncate without a native title. */
-  const tableShowOverflow = computed(() => (props.wrapLine ? false : 'ellipsis'))
-  /** Headers always ellipsis — wrapLine only applies to the body. */
-  const tableHeaderOverflow = 'ellipsis'
 
   const rowHeight = computed(() => {
     switch (props.size) {
@@ -489,6 +468,8 @@
   const virtualYConfig = computed(() => ({
     enabled: props.virtual !== false,
     gt: props.virtualThreshold,
+    // Use native scrolling on both axes for variable-height rows.
+    ...(props.wrapLine ? { mode: 'scroll' as const } : {}),
   }))
 
   /**
@@ -533,7 +514,7 @@
     columnMode: () => props.columnMode,
     paginated: () => paginationEnabled.value,
     hasMore: () => props.hasMore,
-    formatted: () => props.tsToggle && tsViewStr.value,
+    formatKey,
     formatTsDisplay,
   })
 
@@ -620,12 +601,11 @@
   })
 
   function resolveCellDetail(cell: HTMLElement) {
-    const marked = cell.querySelector('[data-dg-field]') as HTMLElement | null
-    if (!marked) {
-      return null
-    }
-    const field = marked.dataset.dgField || ''
-    const rowIndex = Number(marked.dataset.dgRow)
+    const api = gridRef.value
+    const tr = cell.closest('tr')
+    if (!tr || !api) return null
+    const field = api.getColumnNode(cell)?.item.field
+    const rowIndex = api.getRowNode(tr)?.item.__rowIndex
     if (!field || !Number.isFinite(rowIndex) || rowIndex < 0) {
       return null
     }
@@ -638,9 +618,7 @@
       return content ? { title: 'message', content } : null
     }
     const meta = resolveColumn(field)
-    const content = isTimeField(field)
-      ? formatTsDisplay(row[field], meta, props.tsToggle ? undefined : false)
-      : getCellString(row[field])
+    const content = isTimeField(field) ? formatTsDisplay(row[field], meta) : getCellString(row[field])
     return content ? { title: field, content } : null
   }
 
@@ -675,9 +653,6 @@
   }
 
   function renderActionIcon(row: TableData, field: string) {
-    if (!showFilterMenu.value || isTimeField(field)) {
-      return null
-    }
     // Same glyph as table-query sidebar (`table-menu`: #extra + rotate-90).
     return h(
       'span',
@@ -692,7 +667,7 @@
 
   function renderHeader(column: ColumnType, _field: string, title: string) {
     if (isTimeColumn(column) || props.tsColumn?.name === column.name) {
-      return renderTsHeader(title, { toggle: props.tsToggle, metadata: props.showColumnMetadata ? column : undefined })
+      return renderTsHeader(title, props.showColumnMetadata ? column : undefined)
     }
     if (isJsonDataType(column.data_type)) {
       const header = renderJsonHeader(column, {
@@ -712,41 +687,38 @@
     return h('span', { class: 'dg-header-title' }, title)
   }
 
-  function renderSeparateCell(params: { row: TableData; column: { field?: string } }) {
-    const { row, column } = params
-    const field = column?.field || ''
-    const meta = resolveColumn(field)
-    // Time columns: format from the original row so the header toggle is visible
-    // even when the grid slot does not re-run through displayData alone.
-    const text = isTimeField(field)
-      ? formatTsDisplay(getOriginalRow(row)[field], meta, props.tsToggle ? undefined : false)
-      : formatCellText(row[field], meta, isHideJsonNulls(field))
-    const isLink = Boolean(props.linkColumn && field === props.linkColumn)
-
-    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : ''
-    const textNode = isLink
-      ? h(
-          'button',
-          {
-            'type': 'button',
-            'class': 'dg-link',
-            'data-dg-field': field,
-            'data-dg-row': String(rowIndex),
-            'onClick': (event: MouseEvent) => onLinkClick(field, text, event, row),
-          },
-          text
-        )
-      : h(
-          'span',
-          {
-            'class': 'dg-cell-text',
-            'data-dg-field': field,
-            'data-dg-row': String(rowIndex),
-          },
-          text
-        )
-
-    return h('div', { class: 'dg-cell-inner' }, [textNode, renderActionIcon(row, field)])
+  function renderSeparateCell(row: TableData, cell: CellRenderOptions) {
+    const { meta, isLink, isJson, showFilter, slotName } = cell
+    const field = meta.name
+    const text = isJson
+      ? stringifyJsonForDisplay(row[field], { hideEmpty: isHideJsonNulls(field) })
+      : getCellString(row[field])
+    const slot = slotName && slots[slotName]
+    let content
+    if (slot) {
+      content = slot({
+        record: getOriginalRow(row),
+        rowIndex: row.__rowIndex ?? 0,
+        column: meta,
+        renderedValue: text,
+        showContextMenu: showFilter,
+        handleContextMenu: (record: TableData, columnName: string, event: Event) =>
+          contextMenu.openContextMenu(record, columnName, event),
+      })
+    } else if (isLink) {
+      content = h(
+        'button',
+        {
+          type: 'button',
+          class: 'dg-link',
+          onClick: (event: MouseEvent) => onLinkClick(field, text, event, row),
+        },
+        text
+      )
+    } else {
+      content = h('span', { class: 'dg-cell-text' }, text)
+    }
+    return h('div', { class: 'dg-cell-inner' }, [content, showFilter ? renderActionIcon(row, field) : null])
   }
 
   function renderMergedCell(params: { row: TableData }) {
@@ -779,77 +751,39 @@
     })
     // Wrap in `.dg-cell-text` so nowrap + ellipsis apply — bare spans inside the
     // flex slot are hard-clipped by VXE with no `...`.
-    const rowIndex = typeof params.row.__rowIndex === 'number' ? params.row.__rowIndex : ''
     return h('div', { class: 'dg-cell-inner dg-merged-cell' }, [
       h(
         'span',
         {
-          'class': 'dg-cell-text',
-          'data-dg-field': '__merged_message',
-          'data-dg-row': String(rowIndex),
+          class: 'dg-cell-text',
         },
         nodes
       ),
     ])
   }
 
-  function hasColumnSlot(field: string) {
-    return Boolean(slots[`column-${field}`])
-  }
-
-  function renderColumnSlot(params: { row: TableData; column: { field?: string } }) {
-    const { row, column } = params
-    const field = column?.field || ''
-    const slot = slots[`column-${field}`]
-    if (!slot) {
-      return renderSeparateCell(params)
-    }
-    const meta = resolveColumn(field) || ({ name: field, data_type: '', title: field } as ColumnType)
-    const original = getOriginalRow(row)
-    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : 0
-    return h(
-      'div',
-      {
-        'class': 'dg-cell-inner',
-        'data-dg-field': field,
-        'data-dg-row': String(rowIndex),
-      },
-      [
-        slot({
-          record: original,
-          rowIndex,
-          column: meta,
-          renderedValue: formatCellText(row[field], meta, isHideJsonNulls(field)),
-          showContextMenu: showFilterMenu.value,
-          handleContextMenu: (record: TableData, columnName: string, event: Event) =>
-            contextMenu.openContextMenu(record, columnName, event),
-        }),
-        renderActionIcon(row, field),
-      ]
-    )
+  function columnSlotName(field: string) {
+    const name = `column-${field}`
+    return slots[name] ? name : undefined
   }
 
   const vxeColumns = computed(() => {
-    const cols = buildVxeColumns({
+    return buildVxeColumns({
       columnMode: props.columnMode,
       columns: props.columns,
       displayedColumns: props.displayedColumns,
       tsColumn: props.tsColumn,
       linkColumn: props.linkColumn,
       tsCellDetail: props.tsCellDetail,
-      tsToggle: props.tsToggle,
       wrapLine: props.wrapLine,
       widthRules: columnWidthRules.value,
-      // Only explicit pins get `fixed: 'left'` (ts is drag-pinned separately).
-      frozenFields: props.pinnedColumnFields.filter(Boolean),
+      frozenFields: props.pinnedColumnFields,
+      showFilterMenu: showFilterMenu.value,
       renderSeparateCell,
       renderMergedCell,
       renderHeader,
-      hasColumnSlot,
-      renderColumnSlot,
+      columnSlotName,
     })
-    // New array when format toggles so VXE refreshes header + time cell slots.
-    return tsViewStr.value ? cols : cols.map((col) => ({ ...col }))
   })
 
   function rowClassName({ row }: { row: TableData }) {
@@ -870,44 +804,24 @@
     }
     const meta = resolveColumn(field)
     if (isTimeField(field)) {
-      return formatTsDisplay(row[field], meta, props.tsToggle ? undefined : false)
+      return formatTsDisplay(row[field], meta)
     }
     return getCellString(row[field])
   }
 
-  function openFocusedCell() {
-    const focus = focusedCell.value
-    if (!focus) {
-      return
-    }
-    const row = props.data[focus.rowIndex]
-    if (!row) {
-      return
-    }
-    if (focus.field === props.tsColumn?.name) {
-      if (props.tsCellDetail) {
-        closeCellDetail()
-        emit('tsCellClick', getOriginalRow(row), focus.rowIndex)
-        return
-      }
-      if (props.tsToggle) {
-        changeTsView()
-        return
-      }
-    }
-    if (isTimeField(focus.field) && props.tsToggle) {
-      changeTsView()
-      return
-    }
-    const marked = Array.from(rootEl.value?.querySelectorAll<HTMLElement>('[data-dg-field]') ?? []).find(
-      (element) => element.dataset.dgField === focus.field && Number(element.dataset.dgRow) === focus.rowIndex
-    )
-    const cell = marked?.closest<HTMLElement>('.vxe-body--column')
-    if (!marked || !cell) {
-      return
-    }
-    const interactiveSelector = 'button, a, [role="button"], [role="link"]'
-    const target = marked.matches(interactiveSelector) ? marked : marked.querySelector<HTMLElement>(interactiveSelector)
+  function openRowDetail(row: TableData, field?: string) {
+    if (!props.tsCellDetail || !field || field !== props.tsColumn?.name) return false
+    closeCellDetail()
+    emit('tsCellClick', getOriginalRow(row), row.__rowIndex)
+    return true
+  }
+
+  function openFocusedCell(focus: { rowIndex: number; field: string }) {
+    const row = displayData.value.find((item) => item.__rowIndex === focus.rowIndex)
+    if (!row || openRowDetail(row, focus.field)) return
+    const cell = gridRef.value?.getCellElement(row, focus.field)
+    if (!cell) return
+    const target = cell.querySelector<HTMLElement>('button, a, [role="button"], [role="link"]')
     if (target) {
       // Enter/Space on a focused cell activates the same control as a click
       // (trace links, row actions, custom link slots, ...).
@@ -919,14 +833,14 @@
     }
   }
 
-  const { focusedCell, cellClassName, setFocusedCell, clearFocusedCell, onGridKeydown } = useCellSelection({
+  const { cellClassName, setFocusedCell, clearFocusedCell, onGridKeydown } = useCellSelection({
     enabled: () => props.enableCellCopy,
     rootEl,
     displayData,
     readableCellText,
     fields: () =>
       vxeColumns.value.map((col) => (col as { field?: string }).field).filter((field): field is string => !!field),
-    scrollToRow: (row, field) => resolveGridApi()?.scrollToRow?.(row, field),
+    scrollToRow: (row, field) => gridRef.value?.scrollToRow?.(row, field),
     onNavigate: closeCellDetail,
     onActivate: openFocusedCell,
   })
@@ -949,60 +863,21 @@
     }
   )
 
-  function onCellClick({ row, column }: { row: TableData; column: { field?: string }; $event?: MouseEvent }) {
-    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : -1
-    const original = getOriginalRow(row)
-    const field = column?.field
-    const isTimestampCell = Boolean(field && props.tsColumn?.name && field === props.tsColumn.name)
-    setFocusedCell(row, field)
-    if (isTimestampCell && props.tsCellDetail) {
-      // Timestamp click both selects the cell (copy / keyboard nav) and
-      // opens the row detail.
-      closeCellDetail()
-      emit('tsCellClick', original, rowIndex)
-      return
-    }
-    if (isTimestampCell) {
-      if (props.tsToggle) {
-        changeTsView()
-      }
-      return
-    }
-    if (field && isTimeColumn(props.columns.find((c) => c.name === field)) && props.tsToggle) {
-      changeTsView()
-    }
-  }
-
-  /** Wrapped rows need real heights; virtual scroll estimates the rest. */
-  async function recalcRowHeights() {
-    if (!props.wrapLine || displayData.value.length === 0) {
-      return
-    }
-    const api = resolveGridApi()
-    if (!api || typeof api.recalcRowHeight !== 'function') {
-      return
-    }
-    await nextTick()
-    const sample = displayData.value.slice(0, Math.min(displayData.value.length, 100))
-    await Promise.resolve(api.recalcRowHeight(sample))
+  function onCellClick({ row, column }: { row: TableData; column: { field?: string } }) {
+    setFocusedCell(row, column.field)
+    openRowDetail(row, column.field)
   }
 
   const loadMore = useLoadMore({
     rootEl,
-    rowHeight: () => rowHeight.value,
+    getScrollData: () => gridRef.value?.getScrollData(),
     hasMore: () => props.hasMore && !paginationEnabled.value,
     loadingMore: () => props.loadingMore,
     failed: () => props.loadMoreFailed,
-    wrapLine: () => props.wrapLine,
-    data: () => props.data,
     request: () => emit('reachEnd'),
     onScrollActivity: () => {
       closeCellDetail()
     },
-  })
-
-  onMounted(() => {
-    loadMore.checkViewportFilled()
   })
 
   // ── User column resize ──────────────────────────────────────────────────────
@@ -1044,37 +919,6 @@
       resizeCommitTimer = null
     }
   })
-
-  watch(
-    () => props.data.length,
-    () => {
-      loadMore.checkViewportFilled()
-    }
-  )
-
-  watch(
-    () => [props.hasMore, props.loadingMore] as const,
-    () => {
-      loadMore.checkViewportFilled()
-    },
-    { immediate: true }
-  )
-
-  // Columns get their widths from the data (no DOM measurement), so a result set
-  // change only needs to re-run the row-height pass for wrapped rows.
-  function onDataRendered() {
-    recalcRowHeights()
-  }
-
-  watch(
-    () => [props.data[0], props.wrapLine] as const,
-    () => {
-      if (props.wrapLine) {
-        nextTick(recalcRowHeights)
-      }
-    },
-    { immediate: true }
-  )
 
   watch(
     () =>
@@ -1127,16 +971,6 @@
       width: 100%;
       height: 100%;
       background: rgba(255, 255, 255, 0.6);
-    }
-
-    .dg-empty-icon {
-      width: 52px;
-      height: 52px;
-    }
-
-    :deep(.dg-empty .arco-empty-description) {
-      font-family: var(--font-mono);
-      font-size: var(--gpt-font-lg, 14px);
     }
 
     :deep(.vxe-table),
@@ -1404,7 +1238,6 @@
 
       // Timestamp and link cells keep their action cursor; copy mode only
       // applies to plain data cells.
-      :deep(.vxe-body--column.timestamp-cell--toggle),
       :deep(.vxe-body--column.ts-cell-detail-link),
       :deep(.vxe-body--column.dg-link-col) {
         cursor: pointer;
@@ -1412,6 +1245,12 @@
     }
 
     &--wrap {
+      // VXE sets an estimated inline height until it measures newly virtualized
+      // rows. Let wrapped content grow on first paint without discarding that height.
+      :deep(.vxe-body--column.col--auto-height > .vxe-cell) {
+        min-height: min-content;
+      }
+
       :deep(.vxe-body--column .vxe-cell),
       :deep(.dg-cell-text) {
         white-space: pre-wrap;

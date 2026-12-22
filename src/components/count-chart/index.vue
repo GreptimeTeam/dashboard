@@ -7,15 +7,15 @@
     :bar-width-ms="result.stepMs / 2"
     @time-range-change="emit('timeRangeUpdate', $event)"
   )
-  .count-placeholder(v-else)
-    a-spin(v-if="loading")
-    a-empty(v-else :description="$t('common.noData')")
+  ResultState.count-placeholder(v-if="!result || loading" :loading="loading" :overlay="!!result")
 </template>
 
 <script setup name="CountChart" lang="ts">
+  import ResultState from '@/components/result-toolbar/ResultState.vue'
   import { computed, ref, shallowRef } from 'vue'
   import { useElementSize, watchDebounced } from '@vueuse/core'
   import TimeSeriesChart from '@/components/time-series-chart/index.vue'
+  import { panelAxisLabel, panelSplitLine } from '@/components/time-series-chart/panel'
   import { timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
   import type { EChartsOption } from 'echarts'
   import editorAPI from '@/api/editor'
@@ -51,8 +51,11 @@
       yAxis: {
         type: 'value',
         axisLine: timeSeriesYAxisLine,
+        axisTick: { show: false },
+        splitLine: panelSplitLine,
         minInterval: 1,
         axisLabel: {
+          ...panelAxisLabel,
           formatter: (value: number) => {
             if (value >= 1000000) {
               return `${value / 1000000}M`
@@ -181,6 +184,9 @@
 </script>
 
 <style scoped>
+  .count-chart {
+    position: relative;
+  }
   .count-placeholder {
     display: grid;
     height: 120px;

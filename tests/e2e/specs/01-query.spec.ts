@@ -148,6 +148,52 @@ test.describe('table query', () => {
     await expect(app.locator(`${ACTIVE_RESULT} .result-row-count`).last()).toHaveText(/^0\s/)
   })
 
+  test('wrapped cells fit their content on the first visible frame during virtual scrolling', async ({ app }) => {
+    const sql = 'SELECT message FROM wrapped_rows'
+    const pattern = '**/v1/sql*'
+    await app.route(pattern, (route) => {
+      const statement = new URLSearchParams(route.request().postData() ?? '').get('sql') ?? ''
+      if (!statement.startsWith(sql)) return route.fallback()
+      const schema = { column_schemas: [{ name: 'message', data_type: 'String' }] }
+      const rows = Array.from({ length: 800 }, (_, i) => [i % 3 ? String(i) : `${i}\nsecond\nthird\nfourth`])
+      return route.fulfill({ json: { output: [{ records: { schema, rows } }] } })
+    })
+    const result = app.locator(ACTIVE_RESULT).last()
+    const wrap = result.locator('.table-display-options .arco-checkbox').last()
+    try {
+      await runTableSql(app, sql)
+      await expect(result.locator('.result-row-count')).toHaveText(/^800\s/)
+      await wrap.click()
+      const grid = result.locator('.data-grid--wrap')
+      const scrollbar = grid.locator('.vxe-table--scroll-y-handle')
+      await expect(scrollbar).toBeVisible()
+      const measured = await scrollbar.evaluate(async (handle) => {
+        const root = handle.closest('.data-grid')!
+        const viewport = handle.getBoundingClientRect()
+        let checked = 0
+        let clipped = 0
+        // Jump beyond the initial height sample and check during motion, before VXE settles.
+        for (let frame = 0; frame < 24; frame += 1) {
+          handle.scrollTop = 6200 + frame * 45
+          await new Promise(requestAnimationFrame)
+          for (const cell of root.querySelectorAll<HTMLElement>('.vxe-body--column > .vxe-cell')) {
+            const rect = cell.getBoundingClientRect()
+            if (rect.bottom <= viewport.top || rect.top >= viewport.bottom || !cell.innerText.includes('fourth'))
+              continue
+            checked += 1
+            if (cell.scrollHeight > cell.clientHeight + 1) clipped += 1
+          }
+        }
+        return { checked, clipped }
+      })
+      expect(measured.checked).toBeGreaterThan(0)
+      expect(measured.clipped).toBe(0)
+      await wrap.click()
+    } finally {
+      await app.unroute(pattern)
+    }
+  })
+
   test('keeps the scroll position and matching total as time pages are appended', async ({ app }) => {
     const select = 'SELECT greptime_timestamp, instance FROM e2e_cpu_usage'
     const sql = `${select} ORDER BY greptime_timestamp DESC, instance DESC`

@@ -1,4 +1,4 @@
-import { h, ref } from 'vue'
+import { computed, h, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Tooltip } from '@arco-design/web-vue'
 import { useDashboardTimezone, useDateTimeFormat } from '@/hooks'
@@ -10,13 +10,15 @@ import getCellString from '../utils/cell-text'
  * Timestamp display state: formatted (timezone-aware) vs raw value.
  * The toggle lives in the column header pill and applies to every time column.
  */
-export default function useTimeFormat() {
+export default function useTimeFormat(enabled: () => boolean) {
   const { t } = useI18n()
-  const { formatDateTimeWithMs } = useDateTimeFormat()
+  const { formatDateTimeWithMs, timezone } = useDateTimeFormat()
   const { timezoneLabel, timezoneFullLabel, showTimezoneLabel } = useDashboardTimezone()
 
   /** true = formatted timestamp, false = raw value (legacy `tsViewStr`). */
   const tsViewStr = ref(true)
+  // Raw values are independent of timezone. An empty timezone still means formatted browser time.
+  const formatKey = computed(() => (enabled() && tsViewStr.value ? timezone.value : null))
 
   /**
    * Time cell text. `formatted` follows the header toggle: raw value when off,
@@ -25,7 +27,7 @@ export default function useTimeFormat() {
   function formatTsDisplay(
     value: unknown,
     column: ColumnType | TSColumn | null | undefined,
-    formatted = tsViewStr.value
+    formatted = formatKey.value !== null
   ): string {
     if (value == null || value === '') {
       return ''
@@ -50,8 +52,8 @@ export default function useTimeFormat() {
    * Header pill for time columns.
    * `toggle: false` keeps the semantic timestamp look without click/tooltip.
    */
-  function renderTsHeader(title: string, options?: { toggle?: boolean; metadata?: ColumnType }) {
-    const toggle = options?.toggle !== false
+  function renderTsHeader(title: string, metadata?: ColumnType) {
+    const toggle = enabled()
     const pill = h(
       'span',
       {
@@ -64,7 +66,7 @@ export default function useTimeFormat() {
           : undefined,
       },
       [
-        !options?.metadata || options.metadata.semantic_type === 'TIMESTAMP'
+        !metadata || metadata.semantic_type === 'TIMESTAMP'
           ? h('svg', { class: 'icon-12' }, [h('use', { href: '#time-index' })])
           : null,
         h('span', { class: 'gpt-semantic-th-text' }, title),
@@ -77,10 +79,10 @@ export default function useTimeFormat() {
     const hint = tsViewStr.value
       ? `${timezoneFullLabel.value} · ${t('dashboard.showTimestamp')}`
       : t('dashboard.formatTimestamp')
-    if (options?.metadata) return withColumnMetadata(options.metadata, pill, toggle ? hint : undefined)
+    if (metadata) return withColumnMetadata(metadata, pill, toggle ? hint : undefined)
     if (!toggle) return pill
     return h(Tooltip, { position: 'top', content: hint }, { default: () => pill })
   }
 
-  return { tsViewStr, formatTsDisplay, changeTsView, renderTsHeader }
+  return { formatKey, formatTsDisplay, renderTsHeader }
 }

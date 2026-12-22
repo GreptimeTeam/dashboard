@@ -244,19 +244,7 @@
       height: 100%;
     }
 
-    /* Ensure headerless clip wins inside nested spin / panel layout. */
-    :deep(#log-table-container.hide-table-header .arco-table-header) {
-      height: 0 !important;
-      max-height: 0 !important;
-      overflow: hidden !important;
-      opacity: 0 !important;
-      visibility: hidden !important;
-      border: none !important;
-      pointer-events: none !important;
-    }
-
-    :deep(.data-table-container),
-    :deep(.arco-table-container) {
+    :deep(.data-grid) {
       border-radius: 0;
     }
 

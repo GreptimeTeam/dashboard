@@ -71,6 +71,7 @@
       :has-more="hasMore"
       :loading-more="loadingMore"
       :load-more-failed="loadMoreFailed"
+      :preview="limitNotice === 'preview'"
       :total-row-count="totalRowCount?.toString()"
       :columns="columns"
       :loading="loading"

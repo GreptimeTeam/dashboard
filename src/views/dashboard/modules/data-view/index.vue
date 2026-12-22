@@ -36,29 +36,19 @@ a-tabs.panel-tabs(
       span.result-tab-title {{ resultTabLabel(result) }}
     .result-container.gpt-table-panel
       .result-toolbar.gpt-results-toolbar(v-if="result.query")
-        .view-switch
-          a-button-group
-            a-button(
-              size="small"
-              type="outline"
-              :title="$t('dashboard.table')"
-              :class="{ active: getResultView(result) === 'table' }"
-              @click="setResultView(result.key, 'table')"
-            )
-              svg.icon-16
-                use(href="#tableview")
-            a-button(
-              size="small"
-              type="outline"
-              :title="$t('dashboard.chart')"
-              :disabled="!canChartResult(result)"
-              :class="{ active: getResultView(result) === 'chart' }"
-              @click="setResultView(result.key, 'chart')"
-            )
-              svg.icon-16
-                use(href="#chart")
+        ResultViewSwitch(
+          :model-value="getResultView(result)"
+          :chart-disabled="!canChartResult(result)"
+          @update:model-value="setResultView(result.key, $event)"
+        )
         .toolbar-spacer
-        span.result-row-count(:title="resultRowCountTitle(result)") {{ resultRowCountLabel(result) }}
+        ResultCount.result-row-count(
+          :count="result.records?.rows?.length ?? 0"
+          :preview="result.limitNotice === 'preview'"
+          :total="result.paging?.mode === 'time' ? result.paging.totalRows : null"
+          :pending="result.paging?.mode === 'time' && result.paging.totalRows === undefined"
+          :partial="result.paging?.mode === 'time'"
+        )
         .toolbar-actions
           a-space(:size="0")
             a-tooltip(mini position="tr" :content="$t('dashboard.showInEditor')")
@@ -92,15 +82,11 @@ a-tabs.panel-tabs(
                 template(#icon)
                   svg.icon-12
                     use(href="#derive14")
-            a-checkbox(
+            TableDisplayOptions(
               v-if="getResultView(result) === 'table'"
-              v-model="compactRows"
-              type="button"
-              size="small"
+              v-model:compact="compactRows"
+              v-model:wrap="wrapLines"
             )
-              | {{ $t('dashboard.compactRows') }}
-            a-checkbox(v-if="getResultView(result) === 'table'" v-model="wrapLines" size="small")
-              | {{ $t('dashboard.wrapLines') }}
 
       a-alert(v-if="result.limitNotice === 'boundary'" type="warning") {{ $t('dashboard.boundaryLimit', { count: result.records.rows.length }) }}
       .result-content
@@ -109,7 +95,6 @@ a-tabs.panel-tabs(
             :key="result.refreshCount || 0"
             column-resizable
             :show-column-metadata="result.type === 'sql'"
-            :result-key="result.key"
             :data="tableModelMap[result.key]?.rows || []"
             :columns="tableModelMap[result.key]?.columns || []"
             :displayed-columns="displayedColumnsFor(result.key)"
@@ -132,6 +117,9 @@ a-tabs.panel-tabs(
 </template>
 
 <script lang="ts" name="DataView" setup>
+  import ResultCount from '@/components/result-toolbar/ResultCount.vue'
+  import TableDisplayOptions from '@/components/result-toolbar/TableDisplayOptions.vue'
+  import ResultViewSwitch from '@/components/result-toolbar/ResultViewSwitch.vue'
   import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
   import { storeToRefs } from 'pinia'
@@ -256,23 +244,6 @@ a-tabs.panel-tabs(
     const tabNumber = resultTabNumber(result)
     return table ? `${table} · #${tabNumber}` : `${t('dashboard.result')} ${tabNumber}`
   }
-
-  const resultRowCountLabel = (result: ResultType) => {
-    const count = result.records?.rows?.length ?? 0
-    const unit = t('dashboard.matchingRows')
-    if (result.limitNotice === 'preview') return t('dashboard.firstRows', { count: count.toLocaleString() })
-    if (result.paging?.mode === 'time') {
-      const total = result.paging.totalRows
-      if (total === null) return t('dashboard.loadedRows', { count: count.toLocaleString() })
-      return `${count.toLocaleString()} / ${total?.toLocaleString() ?? '…'} ${unit}`
-    }
-    return `${count.toLocaleString()} ${unit}`
-  }
-
-  const resultRowCountTitle = (result: ResultType) =>
-    result.limitNotice === 'preview'
-      ? t('dashboard.previewLimit', { count: result.records.rows.length.toLocaleString() })
-      : resultRowCountLabel(result)
 
   const canRevealInEditor = (result: ResultType) =>
     result.type === 'sql' && (!!result.sourceRange || typeof result.statementIndex === 'number')
@@ -422,15 +393,6 @@ a-tabs.panel-tabs(
       min-width: 0;
     }
 
-    .result-row-count {
-      flex-shrink: 0;
-      margin-right: 8px;
-      font-size: var(--gpt-font-sm);
-      color: var(--gpt-text-secondary);
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
-    }
-
     .toolbar-actions {
       flex-shrink: 0;
       :deep(.arco-checkbox) {
@@ -489,14 +451,6 @@ a-tabs.panel-tabs(
             font-weight: 600;
           }
         }
-      }
-      .arco-table-th {
-        background: var(--gpt-table-head-bg);
-        color: var(--gpt-text-primary);
-      }
-      .arco-table-td {
-        border-bottom: 1px solid var(--gpt-border-subtle);
-        color: var(--gpt-text-primary);
       }
     }
   }

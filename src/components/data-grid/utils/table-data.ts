@@ -66,12 +66,13 @@ export function buildDisplayRows(
   // was O(rows × fields × columns) on every result-set change.
   const metaByName = new Map(columns.map((c) => [c.name, c]))
 
+  const tsMeta = tsColumn?.data_type ? tsColumn : metaByName.get(tsName ?? '') ?? tsColumn
+
   return data.map((record, index) => {
     const rowIndex = typeof record.__rowIndex === 'number' ? record.__rowIndex : (input.startIndex ?? 0) + index
     const out: TableData = { __rowIndex: rowIndex }
 
     if (tsName) {
-      const tsMeta = tsColumn || metaByName.get(tsName)
       out[tsName] = textOf(record[tsName], tsMeta)
     }
 

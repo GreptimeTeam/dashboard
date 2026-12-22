@@ -252,6 +252,10 @@ const useAppStore = defineStore('app', () => {
     'logsTableCompactRows',
     'logsTableWrapLines',
     'logsTableColumns',
+    'metricsTableCompactRows',
+    'metricsTableWrapLines',
+    'traceTableCompactRows',
+    'traceTableWrapLines',
     'traceTableColumns',
     // Released global deny lists: read as a fallback and drained per table until empty.
     'logsTableHiddenColumns',

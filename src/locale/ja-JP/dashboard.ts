@@ -139,7 +139,12 @@ export default {
     'API から読み込まれています(最大 {limit} 件)。メトリクスカタログの全件とは限りません。',
   'metrics.sidebar.insert': '挿入',
   'metrics.sidebar.copy': 'コピー',
-  'metrics.resultMeta': '結果系列: {count}  ステップ: {step}s',
+  'dashboard.chartLines': '折れ線',
+  'dashboard.chartBars': '棒',
+  'dashboard.chartPoints': '散布図',
+  'dashboard.chartSmooth': '滑らかな折れ線',
+  'dashboard.chartStacked': '積み上げ折れ線',
+  'metrics.resultMeta': '{count} 系列 · ステップ {step}s',
   'tables.sidebar.title': 'テーブル',
   'tables.sidebar.countTotal': '{count} 件のテーブル',
   'tables.sidebar.countFilteredTooltip':

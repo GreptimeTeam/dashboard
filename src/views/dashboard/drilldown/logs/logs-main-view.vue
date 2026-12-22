@@ -5,27 +5,19 @@
 
   .drilldown-toolbar.logs-results-toolbar
     .drilldown-toolbar__left
-      span.results-header
+      span.gpt-result-heading
         span {{ t('drilldown.logs.logsSectionTitle') }}
-        span.results-count(v-if="tableData.length || totalRows !== null")
-          |
-          | (
-          | {{ tableData.length }}{{ totalRows !== null ? '/' + totalRows : '' }}
-          | &nbsp; {{ t('logsQuery.rowsInCurrentRange') }}
-          | )
-      a-checkbox(v-model="mergeColumn" type="button" size="small")
-        | {{ t('logsQuery.singleColumn') }}
-      a-checkbox(
-        v-if="mergeColumn"
-        v-model="showKeys"
-        type="button"
-        size="small"
-      )
-        | {{ t('logsQuery.showKeys') }}
-      a-checkbox(v-model="compactRows" type="button" size="small")
-        | {{ t('logsQuery.compactRows') }}
-      a-checkbox(v-model="wrap" size="small")
-        span {{ t('logsQuery.wrapLines') }}
+        ResultCount.results-count(:count="tableData.length" :total="totalRows" :partial="hasMore")
+      TableDisplayOptions(v-model:compact="compactRows" v-model:wrap="wrap")
+        a-checkbox(v-model="mergeColumn" type="button" size="small")
+          | {{ t('logsQuery.singleColumn') }}
+        a-checkbox(
+          v-if="mergeColumn"
+          v-model="showKeys"
+          type="button"
+          size="small"
+        )
+          | {{ t('logsQuery.showKeys') }}
 
     .drilldown-toolbar__right
       a-trigger(
@@ -75,6 +67,8 @@
 </template>
 
 <script setup lang="ts">
+  import ResultCount from '@/components/result-toolbar/ResultCount.vue'
+  import TableDisplayOptions from '@/components/result-toolbar/TableDisplayOptions.vue'
   import { Message } from '@arco-design/web-vue'
   import { computed } from 'vue'
   import { useI18n } from 'vue-i18n'
@@ -243,22 +237,6 @@
     border: 1px solid var(--gpt-border-default);
     border-radius: var(--gpt-radius-md);
     background: var(--gpt-bg-panel);
-  }
-
-  .results-header {
-    display: inline-flex;
-    align-items: baseline;
-    gap: var(--gpt-gap-xs);
-    font-size: var(--gpt-font-md);
-    font-weight: var(--gpt-font-weight-control);
-    color: var(--gpt-text-primary);
-    white-space: nowrap;
-  }
-
-  .results-count {
-    color: var(--gpt-text-muted);
-    font-size: var(--gpt-font-base);
-    font-weight: normal;
   }
 
   .logs-main-table {

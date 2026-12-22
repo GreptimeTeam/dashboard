@@ -1,5 +1,5 @@
 <template lang="pug">
-.query-result-table-container(ref="tableContainer" :id="containerId")
+.query-result-table-container
   DataGrid(
     v-bind="$attrs"
     :data="data"
@@ -24,7 +24,7 @@
 
   LogDetail(
     v-model:visible="detailVisible"
-    :popup-container="popupContainerSelector"
+    popup-container=".table-query-container"
     :selected-row-key="selectedRowKey"
     :curr-row="selectedRecord"
     :rows="data"
@@ -45,7 +45,6 @@
 
   const props = withDefaults(
     defineProps<{
-      resultKey: string | number
       data: Record<string, unknown>[]
       columns: ColumnType[]
       displayedColumns?: string[] | null
@@ -80,9 +79,6 @@
   const detailVisible = ref(false)
   const selectedRowKey = ref<number | null>(null)
 
-  const containerId = computed(() => `query-result-table-${props.resultKey}`)
-  const popupContainerSelector = computed(() => `#${containerId.value}`)
-
   const selectedRecord = computed(() => {
     if (selectedRowKey.value === null) return null
     return props.data[selectedRowKey.value] ?? null
@@ -107,11 +103,5 @@
       flex: 1;
       min-height: 0;
     }
-  }
-</style>
-
-<style lang="less">
-  .query-result-table-container .arco-drawer {
-    border: 1px solid var(--gpt-border-default) !important;
   }
 </style>

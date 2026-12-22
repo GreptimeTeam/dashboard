@@ -18,13 +18,11 @@
       </a-space>
     </div>
     <TimeSeriesChart v-else-if="chartOptions" :options="chartOptions" height="280px" :interaction="false" />
-    <div v-else class="chart-message"><a-empty :description="$t('dashboard.noChartPoints')" /></div>
+    <ResultState v-else class="chart-message" :description="$t('dashboard.noChartPoints')" />
     <a-row class="chart-toolbar">
       <a-form class="chart-form" layout="inline" :model="chartForm">
         <a-form-item :label="$t('dashboard.chartType')">
-          <a-select v-model="chartForm.chartType" :trigger-props="triggerProps">
-            <a-option v-for="item of chartTypeOptions" :key="item.key" :value="item.value" :label="item.value" />
-          </a-select>
+          <ChartTypeSelector v-model="chartForm.chartType" dropdown smooth />
         </a-form-item>
         <a-form-item :label="$t('dashboard.yType')">
           <a-select
@@ -71,11 +69,12 @@
 </template>
 
 <script lang="ts" setup>
+  import ResultState from '@/components/result-toolbar/ResultState.vue'
   import { computed, ref, watch, type PropType } from 'vue'
   import type { ResultType, ChartFormType } from '@/store/modules/code-run/types'
   import useDataChart from '@/hooks/data-chart'
   import TimeSeriesChart from '@/components/time-series-chart/index.vue'
-  import { chartTypeOptions } from '../../../config'
+  import ChartTypeSelector from '@/components/time-series-chart/ChartTypeSelector.vue'
   import { querySeries, queryChartOption } from './query-chart'
 
   const props = defineProps({

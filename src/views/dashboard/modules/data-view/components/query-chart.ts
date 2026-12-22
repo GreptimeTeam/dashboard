@@ -2,7 +2,15 @@ import type { EChartsOption, SeriesOption } from 'echarts'
 import type { ChartFormType, SchemaType } from '@/store/modules/code-run/types'
 import { fillPromPoints, type PromRange } from '@/utils/promql-range'
 import { convertTimestampToMilliseconds } from '@/utils/date-time'
-import { lineMarkers, timeAxis, timeSeriesYAxisLine, timeTooltip } from '@/components/time-series-chart/option'
+import { panelAxisLabel, panelSplitLine } from '@/components/time-series-chart/panel'
+import {
+  timeSeriesLegend,
+  scatterMarker,
+  lineMarkers,
+  timeAxis,
+  timeSeriesYAxisLine,
+  timeTooltip,
+} from '@/components/time-series-chart/option'
 import chartTheme from '@/components/chart/chartTheme.json'
 
 type Point = [number, number | null]
@@ -75,7 +83,7 @@ export function queryChartOption(items: QuerySeries[], type: string, range?: Pro
     min = Math.min(min, data[0][0])
     max = Math.max(max, data[data.length - 1][0])
     if (type === 'bar') return { type: 'bar', name, data, barMaxWidth: 25 }
-    if (type === 'scatter') return { type: 'scatter', name, data, symbolSize: 4 }
+    if (type === 'scatter') return { type: 'scatter', name, data, ...scatterMarker }
     return {
       type: 'line',
       name,
@@ -93,17 +101,25 @@ export function queryChartOption(items: QuerySeries[], type: string, range?: Pro
     animation: false,
     color: chartTheme.color,
     legend: {
+      ...timeSeriesLegend,
       type: 'scroll',
       bottom: 2,
       left: 12,
       right: 12,
       formatter: (id: string) => names[Number(id)],
-      textStyle: { width: 200, overflow: 'truncate' },
+      textStyle: { ...timeSeriesLegend.textStyle, width: 200, overflow: 'truncate' },
     },
     grid: { containLabel: true, left: 12, right: 12, top: 12, bottom: 38 },
     tooltip: timeTooltip({ bar: type === 'bar', names }),
     xAxis: max > min ? timeAxis(min, max) : { type: 'time' },
-    yAxis: { type: 'value', axisLine: timeSeriesYAxisLine, scale: type !== 'bar' },
+    yAxis: {
+      type: 'value',
+      axisLine: timeSeriesYAxisLine,
+      axisTick: { show: false },
+      axisLabel: panelAxisLabel,
+      splitLine: panelSplitLine,
+      scale: type !== 'bar',
+    },
     series,
   }
 }

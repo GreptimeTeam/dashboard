@@ -1,10 +1,16 @@
 <template>
   <div class="query-results-panel">
     <a-alert v-if="error" type="error" show-icon :title="error" />
-    <a-empty v-else-if="isEmpty" :description="emptyDescription" />
-    <div v-else class="query-results-table">
+    <div v-else class="gpt-results-toolbar">
+      <ResultCount series :count="rows.length" />
+      <TableDisplayOptions v-model:compact="compactRows" v-model:wrap="wrap" />
+    </div>
+    <div v-if="!error" class="query-results-table">
       <DataGrid
         :data="rows"
+        :empty-description="emptyDescription"
+        :size="compactRows ? 'mini' : 'medium'"
+        :wrap-line="wrap"
         :columns="tableColumns"
         :loading="loading"
         :show-context-menu="false"
@@ -16,6 +22,9 @@
 </template>
 
 <script setup lang="ts">
+  import ResultCount from '@/components/result-toolbar/ResultCount.vue'
+  import TableDisplayOptions from '@/components/result-toolbar/TableDisplayOptions.vue'
+  import useUiPref from '@/composables/use-ui-pref'
   import { computed } from 'vue'
   import { useI18n } from 'vue-i18n'
   import DataGrid from '@/components/data-grid/DataGrid.vue'
@@ -49,7 +58,8 @@
     }
   })
 
-  const isEmpty = computed(() => !loading.value && !error.value && rows.value.length === 0)
+  const compactRows = useUiPref('metricsTableCompactRows', false)
+  const wrap = useUiPref('metricsTableWrapLines', false)
 
   const tableColumns = computed(() => [
     { name: 'series', data_type: 'string', title: t('drilldown.queryResults.columnSeries') },

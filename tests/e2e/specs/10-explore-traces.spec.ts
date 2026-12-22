@@ -81,7 +81,7 @@ test.describe('explore traces (opentelemetry_traces_v2)', () => {
     await visit(explore, exploreUrl('&tracesTab=traces&redMetric=duration'))
     await first
     const panel = explore.locator('.traces-embed-table')
-    await expect(panel.locator('.results-count')).toContainText(`(100/${facts.roots} `)
+    await expect(panel.locator('.results-count')).toContainText(`100 / ${facts.roots.toLocaleString('en-US')} `)
     await expect(panel.locator('.arco-pagination')).toHaveCount(0)
     await expect(panel.locator('.trace-id-link').first()).toBeVisible()
     await expect(panel.locator('.vxe-loading.is--visible')).toHaveCount(0)
@@ -104,7 +104,9 @@ test.describe('explore traces (opentelemetry_traces_v2)', () => {
     await more.hover()
     await explore.mouse.wheel(0, 130)
     expect((await next).status()).toBe(200)
-    await expect(panel.locator('.results-count')).toContainText(`(${Math.min(facts.roots, 200)}/${facts.roots} `)
+    await expect(panel.locator('.results-count')).toContainText(
+      `${Math.min(facts.roots, 200).toLocaleString('en-US')} / ${facts.roots.toLocaleString('en-US')} `
+    )
     await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeCloseTo(before, 0)
   })
 

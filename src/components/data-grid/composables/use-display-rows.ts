@@ -8,34 +8,33 @@ export default function useDisplayRows(options: {
   columnMode: () => LogsColumnMode
   paginated: () => boolean
   hasMore: () => boolean
-  formatted: () => boolean
-  formatTsDisplay: (...args: [...Parameters<CellTextOf>, boolean]) => string
+  formatKey: Readonly<Ref<string | null>>
+  formatTsDisplay: CellTextOf
 }) {
   const displayData = shallowRef<TableData[]>([])
   const displayDataAppended = shallowRef(false)
   watch(
-    () =>
-      [
-        options.source.value,
-        options.hasMore(),
-        options.paginated(),
-        options.fields.value,
-        options.columnMode(),
-        options.formatted(),
-      ] as const,
-    ([source, hasMore, paginated, fields, columnMode, formatted], previous) => {
+    () => ({
+      source: options.source.value,
+      hasMore: options.hasMore(),
+      paginated: options.paginated(),
+      fields: options.fields.value,
+      columnMode: options.columnMode(),
+      formatKey: options.formatKey.value,
+    }),
+    ({ source, hasMore, paginated, fields, columnMode, formatKey }, previous) => {
       let from = 0
       if (
         previous &&
         !paginated &&
-        !previous[2] &&
-        (hasMore || previous[1]) &&
-        fields === previous[3] &&
-        columnMode === previous[4] &&
-        formatted === previous[5] &&
-        source.length > previous[0].length
+        !previous.paginated &&
+        (hasMore || previous.hasMore) &&
+        fields === previous.fields &&
+        columnMode === previous.columnMode &&
+        formatKey === previous.formatKey &&
+        source.length > previous.source.length
       ) {
-        const old = previous[0]
+        const old = previous.source
         while (from < old.length && old[from] === source[from]) from += 1
       }
       const tail = buildDisplayRows({
@@ -43,7 +42,7 @@ export default function useDisplayRows(options: {
         data: from ? source.slice(from) : source,
         columnMode,
         startIndex: from,
-        textOf: (value, column) => options.formatTsDisplay(value, column, formatted),
+        textOf: options.formatTsDisplay,
       })
       displayDataAppended.value = from > 0
       displayData.value = from ? displayData.value.slice(0, from).concat(tail) : tail

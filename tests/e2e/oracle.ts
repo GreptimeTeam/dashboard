@@ -15,13 +15,13 @@ import { queryRows } from './data/sql'
 
 /**
  * Counts reported by a results header. Handles both shapes used in the app:
- *   logs query     " (60/60 rows )"   -> shown / total
- *   drilldown logs " ( 6 rows )"      -> total only (shown = total)
+ *   logs query     "60 / 60 rows"   -> shown / total
+ *   drilldown logs "6 rows"      -> total only (shown = total)
  */
 export async function resultCounts(page: Page, scope?: string): Promise<{ shown: number; total: number }> {
   const locator = scope ? page.locator(`${scope} .results-count`) : page.locator('.results-count')
   const text = await locator.last().innerText()
-  const match = /\(\s*(\d+)(?:\s*\/\s*(\d+))?/.exec(text)
+  const match = /^(\d+)(?:\s*\/\s*(\d+))?/.exec(text.replace(/,/g, '').trim())
   if (!match) throw new Error(`results-count does not look like a count: ${JSON.stringify(text)}`)
   const shown = Number(match[1])
   return { shown, total: Number(match[2] ?? match[1]) }

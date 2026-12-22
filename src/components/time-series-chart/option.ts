@@ -20,6 +20,15 @@ const axisLine = { show: true, lineStyle: { color: 'rgba(71,52,96,0.12)' } }
 // Keep a fixed left edge even when the first time tick moves inside the plot.
 export const timeSeriesYAxisLine = { ...axisLine, onZero: false }
 
+export const timeSeriesLegend = {
+  itemWidth: 14,
+  itemHeight: 14,
+  itemGap: 6,
+  textStyle: { fontSize: 11, lineHeight: 14, color: 'rgba(71, 52, 96, 0.65)' },
+}
+
+export const scatterMarker = { symbol: 'circle', symbolSize: 4 }
+
 export function timeAxis(startMs: number, endMs: number, width?: number, phaseMs = startMs) {
   const span = endMs - startMs
   const { intervalMs, ticks } = calculateTimeAxisTicks(startMs, endMs, width, phaseMs)

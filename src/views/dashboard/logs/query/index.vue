@@ -79,30 +79,24 @@
     a-card(:bordered="false")
       template(#title)
         a-space
-          span.results-header
+          span.gpt-result-heading
             span {{ $t('logsQuery.results') }}
-            span.results-count(v-if="rows.length > 0 || totalRowCount !== null")
-              |
-              | (
-              template(v-if="totalRowCount !== null")
-                | {{ rows.length }}/{{ totalRowCount }}
-              template(v-else)
-                | {{ rows.length }}
-              | &nbsp; {{ $t('logsQuery.rowsInCurrentRange') }}
-              | )
-          a-checkbox(v-model="mergeColumn" type="button" size="small")
-            | {{ $t('logsQuery.singleColumn') }}
-          a-checkbox(
-            v-if="mergeColumn"
-            v-model="showKeys"
-            type="button"
-            size="small"
-          )
-            | {{ $t('logsQuery.showKeys') }}
-          a-checkbox(v-model="compactRows" type="button" size="small")
-            | {{ $t('logsQuery.compactRows') }}
-          a-checkbox(v-model="wrap" size="small")
-            span {{ $t('logsQuery.wrapLines') }}
+            ResultCount.results-count(
+              :count="rows.length"
+              :total="totalRowCount"
+              :preview="limitNotice === 'preview'"
+              :partial="hasMore"
+            )
+          TableDisplayOptions(v-model:compact="compactRows" v-model:wrap="wrap")
+            a-checkbox(v-model="mergeColumn" type="button" size="small")
+              | {{ $t('logsQuery.singleColumn') }}
+            a-checkbox(
+              v-if="mergeColumn"
+              v-model="showKeys"
+              type="button"
+              size="small"
+            )
+              | {{ $t('logsQuery.showKeys') }}
 
       template(#extra)
         a-space
@@ -126,6 +120,7 @@
       a-alert(v-if="limitNotice" type="warning") {{ $t(limitNotice === 'boundary' ? 'dashboard.boundaryLimit' : 'dashboard.previewLimit', { count: returnedCount }) }}
       LogTableData(
         :key="`${queryState.table}-${columnModeKey}`"
+        detail-popup-container=".logs-query-container"
         :wrap-line="wrap"
         :size="size"
         :data="rows"
@@ -135,7 +130,7 @@
         :loading-more="loadingMore"
         :load-more-failed="loadMoreFailed"
         :sql-mode="queryState.editorType"
-        :ts-column="queryState.tsColumn"
+        :ts-column="timestampColumn"
         :column-mode="columnMode"
         :displayed-columns="visibleColumnNames"
         :pinned-column-fields="pinnedColumnFields"
@@ -159,6 +154,8 @@
 </template>
 
 <script setup lang="ts">
+  import ResultCount from '@/components/result-toolbar/ResultCount.vue'
+  import TableDisplayOptions from '@/components/result-toolbar/TableDisplayOptions.vue'
   import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue'
   import { useRoute, useRouter } from 'vue-router'
   import { Message } from '@arco-design/web-vue'
@@ -253,13 +250,13 @@
   } = useLogsTablePrefs(() => queryState.table || '')
 
   const columnNames = computed(() => columns.value.map((column) => column.name))
-  // The logs table pins the timestamp column first; it is not a configurable column.
-  const timestampColumnName = computed(
-    () =>
-      queryState.tsColumn?.name ||
-      columns.value.find((column) => column.data_type?.toLowerCase().includes('timestamp'))?.name ||
-      ''
-  )
+  // Use the same time index for the pinned column and the row detail action.
+  const timestampColumn = computed(() => {
+    const ts = queryState.tsColumn
+    if (ts?.name) return columns.value.find((column) => column.name === ts.name) ?? ts
+    return columns.value.find((column) => column.data_type?.toLowerCase().includes('timestamp')) ?? null
+  })
+  const timestampColumnName = computed(() => timestampColumn.value?.name || '')
   // VXE resets the scroll position when the column definitions are rebuilt on append.
   const pinnedColumnFields = computed(() => (timestampColumnName.value ? [timestampColumnName.value] : []))
   // A `trace_id` column makes every value a link to the Trace detail page. The log row only
@@ -440,10 +437,4 @@
 
 <style lang="less">
   @import '@/assets/style/query-layout.less';
-
-  .results-count {
-    color: var(--gpt-text-muted);
-    font-size: var(--gpt-font-base);
-    font-weight: normal;
-  }
 </style>

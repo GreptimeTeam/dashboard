@@ -62,6 +62,21 @@ describe('getSeparateFields', () => {
 describe('buildDisplayRows', () => {
   const textOf = (value: unknown) => (value == null ? '' : String(value))
 
+  it.each(['separate', 'merged', 'merged-with-keys'] as const)(
+    'resolves missing timestamp metadata in %s mode',
+    (columnMode) => {
+      const input = {
+        ...fieldsInput,
+        columnMode,
+        data: [{ time: 1 }],
+        columns: [{ name: 'time', title: 'time', data_type: 'TimestampMillisecond' }],
+        textOf: (value: unknown, column?: TSColumn | null) => `${column?.data_type}/${value}`,
+      }
+      expect(buildDisplayRows({ ...input, tsColumn: { name: 'time' } })[0].time).toBe('TimestampMillisecond/1')
+      expect(buildDisplayRows(input)[0].time).toBe('TimestampNanosecond/1')
+    }
+  )
+
   it('formats the timestamp and stringifies content cells', () => {
     const rows = buildDisplayRows({
       ...fieldsInput,

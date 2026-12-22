@@ -79,13 +79,6 @@ export function renderJsonHeader(
   ])
 }
 
-export function formatCellText(value: unknown, column: ColumnType | null | undefined, hideJsonNulls = true): string {
-  if (column && isJsonDataType(column.data_type)) {
-    return stringifyJsonForDisplay(value, { hideEmpty: hideJsonNulls })
-  }
-  return getCellString(value)
-}
-
 export function formatCellTextForCopy(
   value: unknown,
   column: ColumnType | null | undefined,

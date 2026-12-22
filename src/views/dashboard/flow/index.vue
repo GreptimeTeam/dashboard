@@ -22,7 +22,7 @@
     a-card.flow-results-card.gpt-surface-card(:bordered="false")
       template(#title)
         span.gpt-surface-card__title {{ $t('logsQuery.results') }}
-        span.gpt-surface-card__badge(v-if="totalResults > 0") {{ totalResults }}
+        ResultCount(:count="totalResults")
       .flow-filter-toolbar.gpt-results-toolbar
         a-space.flow-filter-controls(:size="12")
           a-input.flow-filter-search(
@@ -81,6 +81,7 @@
 </template>
 
 <script setup name="FlowList" lang="ts">
+  import ResultCount from '@/components/result-toolbar/ResultCount.vue'
   import { Message } from '@arco-design/web-vue'
   import { useI18n } from 'vue-i18n'
   import type { ColumnType } from '@/types/query'
@@ -371,8 +372,7 @@
       }
     }
 
-    :deep(.flow-sink-cell .cell-content),
-    :deep(.flow-sink-cell .arco-table-td-content) {
+    :deep(.flow-sink-cell .cell-content) {
       color: var(--gpt-brand-600);
       font-weight: 600;
     }

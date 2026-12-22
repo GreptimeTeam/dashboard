@@ -1,9 +1,11 @@
 <template lang="pug">
 .drilldown-chart-panel(ref="rootRef")
-  a-spin.drilldown-chart-panel__loading(v-if="showLoading" :loading="true")
-  .drilldown-chart-panel__state.drilldown-chart-panel__state--error(v-else-if="showError") {{ error }}
-  .drilldown-chart-panel__state(v-else-if="unsupportedMessage") {{ unsupportedMessage }}
-  .drilldown-chart-panel__state(v-else-if="emptyMessage") {{ emptyMessage }}
+  ResultState.drilldown-chart-panel__state(
+    v-if="showLoading || showError || unsupportedMessage || emptyMessage"
+    :loading="showLoading"
+    :error="showError ? error : null"
+    :description="unsupportedMessage || emptyMessage || undefined"
+  )
   .drilldown-chart-panel__chart(
     v-else-if="canRender"
     ref="plotRef"
@@ -16,14 +18,14 @@
       :options="option"
       @time-range-change="onTimeRangeChange"
     )
-    .drilldown-chart-panel__mask(v-if="loading")
-      a-spin(:loading="true")
+    ResultState(v-if="loading" loading overlay)
     slot(name="aside")
   .drilldown-chart-panel__footer(v-if="canRender && hasFooter")
     slot(name="footer")
 </template>
 
 <script setup lang="ts">
+  import ResultState from '@/components/result-toolbar/ResultState.vue'
   import { computed, ref, useSlots } from 'vue'
   import type { EChartsOption } from 'echarts'
   import Chart from '@/components/time-series-chart/index.vue'
@@ -81,24 +83,8 @@
     min-height: 0;
   }
 
-  .drilldown-chart-panel__loading,
   .drilldown-chart-panel__state {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    justify-content: center;
     min-height: v-bind(heightStyle);
-  }
-
-  .drilldown-chart-panel__state {
-    border: 1px dashed var(--gpt-border-default);
-    border-radius: var(--gpt-radius-md);
-    color: var(--gpt-text-secondary);
-    font-size: var(--gpt-font-base);
-  }
-
-  .drilldown-chart-panel__state--error {
-    color: var(--gpt-danger);
   }
 
   .drilldown-chart-panel__chart {
@@ -115,17 +101,6 @@
       flex: 1 1 auto;
       min-width: 0;
     }
-  }
-
-  .drilldown-chart-panel__mask {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
-    background: color-mix(in srgb, var(--gpt-bg-panel) 55%, transparent);
   }
 
   .drilldown-chart-panel__footer {
