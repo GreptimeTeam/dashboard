@@ -6,7 +6,6 @@
     :columns="columns"
     :displayed-columns="visibleFields"
     :ts-column="tsColumn"
-    :wrap-line="wrapLine"
     :pagination="false"
     :has-more="hasMore"
     :loading-more="loadingMore"
@@ -51,7 +50,6 @@
       columns: ColumnType[]
       displayedColumns?: string[] | null
       tsColumn?: TSColumn | null
-      wrapLine?: boolean
       hasMore?: boolean
       loadingMore?: boolean
       loadMoreFailed?: boolean
@@ -76,8 +74,8 @@
     return fields
   })
 
-  // Wrapped rows can grow before VXE syncs its fixed pane. DataGrid still locks the timestamp's order.
-  const pinnedColumnFields = computed(() => (!props.wrapLine && props.tsColumn?.name ? [props.tsColumn.name] : []))
+  /** Freeze timestamp on the left; also keeps it out of drag reorder. */
+  const pinnedColumnFields = computed(() => (props.tsColumn?.name ? [props.tsColumn.name] : []))
 
   const detailVisible = ref(false)
   const selectedRowKey = ref<number | null>(null)

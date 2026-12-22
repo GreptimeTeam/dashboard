@@ -472,10 +472,8 @@
   const virtualYConfig = computed(() => ({
     enabled: props.virtual !== false,
     gt: props.virtualThreshold,
-    // Keep wrapped rows and the fixed pane on the same native scroll event path.
+    // Use native scrolling on both axes for variable-height rows.
     ...(props.wrapLine ? { mode: 'scroll' as const } : {}),
-    // Render the full virtual window before VXE measures wrapped cells.
-    immediate: props.wrapLine,
   }))
 
   /**
@@ -814,8 +812,7 @@
       tsToggle: props.tsToggle,
       wrapLine: props.wrapLine,
       widthRules: columnWidthRules.value,
-      // Only explicit pins get `fixed: 'left'` (ts is drag-pinned separately).
-      frozenFields: props.pinnedColumnFields.filter(Boolean),
+      frozenFields: props.pinnedColumnFields,
       showFilterMenu: showFilterMenu.value,
       renderSeparateCell,
       renderMergedCell,

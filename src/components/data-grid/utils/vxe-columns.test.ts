@@ -68,9 +68,27 @@ describe('buildVxeColumns', () => {
     expect(columns[7].slots).toHaveProperty('default', renderColumnSlot)
   })
 
+  it('keeps timestamp and trace ID in the main pane only while wrapped', () => {
+    const fields = ['ts', 'trace_id']
+    const trace = {
+      ...options,
+      columns: fields.map((name) => ({
+        name,
+        title: name,
+        data_type: name === 'ts' ? 'TimestampNanosecond' : 'String',
+      })),
+      frozenFields: fields,
+    }
+    const wrapped = buildVxeColumns({ ...trace, wrapLine: true })
+    expect(wrapped.map((col) => col.field)).toEqual(fields)
+    expect(wrapped.some((col) => col.fixed)).toBe(false)
+    expect(buildVxeColumns(trace).map((col) => col.fixed)).toEqual(['left', 'left'])
+  })
+
   it('keeps merged logs on their own renderer', () => {
     const columns = buildVxeColumns({ ...options, columnMode: 'merged-with-keys', wrapLine: true })
     expect(columns).toHaveLength(2)
+    expect(columns[0]).not.toHaveProperty('fixed')
     expect(columns[1]).toMatchObject({
       field: '__merged_message',
       slots: { default: renderMergedCell },

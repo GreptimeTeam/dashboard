@@ -77,7 +77,9 @@ export function buildVxeColumns(options: {
     hasColumnSlot,
     renderColumnSlot,
   } = options
-  const frozenSet = new Set(frozenFields.filter(Boolean))
+  // VXE's separate fixed pane can lag behind wrapped row heights.
+  // Keep all cells in one pane without changing the drag restrictions.
+  const frozenSet = new Set(wrapLine ? [] : frozenFields.filter(Boolean))
   const timeClassOpts = { tsCellDetail, tsToggle }
 
   const cols: Record<string, unknown>[] = []
