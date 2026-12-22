@@ -22,6 +22,25 @@ test.beforeAll(async () => {
   await runSql(`INSERT INTO ${E2E_DB}.${table} VALUES ${rows.join(',')}`)
 })
 
+test('query scrolls the timestamp with wrapped rows and pins it again when wrap is off', async ({ app }) => {
+  await visit(app, queryUrl(`SELECT * FROM ${table} ORDER BY "timestamp" DESC LIMIT 80`))
+  const result = app.locator(ACTIVE_RESULT).last()
+  const wrap = result.locator('.table-display-options .arco-checkbox').last()
+  const grid = result.locator('.data-grid')
+  const pinned = grid.locator('.vxe-table--fixed-left-wrapper .timestamp-cell').first()
+  await expect(pinned).toBeInViewport()
+  await wrap.click()
+  await expect(pinned).toHaveCount(0)
+  const timestamp = grid.locator('.body--wrapper .timestamp-cell').first()
+  await expect(timestamp).toBeInViewport()
+  await grid.locator('.vxe-table--scroll-x-handle').evaluate((el) => {
+    el.scrollLeft = el.scrollWidth
+  })
+  await expect(timestamp).not.toBeInViewport()
+  await wrap.click()
+  await expect(pinned).toBeInViewport()
+})
+
 for (const kind of ['query', 'logs', 'traces']) {
   test(`${kind} keeps pinned rows aligned and copies the scrolled cell before filtering`, async ({ app }) => {
     const open = async (filtered: boolean) => {

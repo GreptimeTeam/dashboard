@@ -16,9 +16,9 @@
       border="default"
       fit
       size="mini"
+      show-overflow="ellipsis"
+      show-header-overflow="ellipsis"
       :is="VxeGrid"
-      :show-overflow="tableShowOverflow"
-      :show-header-overflow="tableHeaderOverflow"
       :height="gridHeight"
       :data="displayData"
       :columns="vxeColumns"
@@ -36,7 +36,6 @@
       :cell-class-name="cellClassName"
       @scroll="loadMore.onScroll"
       @cell-click="onCellClick"
-      @data-rendered="onDataRendered"
       @column-resizable-change="onColumnResizeChange"
       @column-dragend="onColumnDragEnd"
     )
@@ -128,6 +127,7 @@
   import { VxeGrid } from 'vxe-table'
   import 'vxe-table/lib/style.css'
   import type { ColumnType, TSColumn } from '@/types/query'
+  import { useAppStore } from '@/store'
   import { isJsonDataType } from '@/utils/json-display'
   import useColumnWidths from './composables/use-column-widths'
   import useCellSelection from './composables/use-cell-selection'
@@ -153,7 +153,8 @@
 
   type VxeGridInstance = {
     recalculate?: (refull?: boolean) => Promise<void> | void
-    recalcRowHeight?: (rowOrId: unknown) => Promise<void> | void
+    getRowNode: (tr: HTMLElement) => { item: TableData } | null
+    getColumnNode: (cell: HTMLElement) => { item: VxeColumnInfo } | null
     getTableColumn?: () => {
       visibleColumn: VxeColumnInfo[]
       /** Already reordered at column-dragend time (visibleColumn may still be stale). */
@@ -372,11 +373,6 @@
     return tableHeight.value > 0 ? tableHeight.value : '100%'
   })
 
-  /** false = allow wrap + dynamic row height; 'ellipsis' = truncate without a native title. */
-  const tableShowOverflow = computed(() => (props.wrapLine ? false : 'ellipsis'))
-  /** Headers always ellipsis — wrapLine only applies to the body. */
-  const tableHeaderOverflow = 'ellipsis'
-
   const rowHeight = computed(() => {
     switch (props.size) {
       case 'mini':
@@ -488,6 +484,10 @@
   const virtualYConfig = computed(() => ({
     enabled: props.virtual !== false,
     gt: props.virtualThreshold,
+    // Keep wrapped rows and the fixed pane on the same native scroll event path.
+    ...(props.wrapLine ? { mode: 'scroll' as const } : {}),
+    // Render the full virtual window before VXE measures wrapped cells.
+    immediate: props.wrapLine,
   }))
 
   /**
@@ -526,6 +526,7 @@
     }))
   })
 
+  const appStore = useAppStore()
   const { displayData, displayDataAppended } = useDisplayRows({
     source: pageSourceData,
     fields: fieldsInput,
@@ -533,6 +534,7 @@
     paginated: () => paginationEnabled.value,
     hasMore: () => props.hasMore,
     formatted: () => props.tsToggle && tsViewStr.value,
+    timezone: () => appStore.userTimezone,
     formatTsDisplay,
   })
 
@@ -619,12 +621,11 @@
   })
 
   function resolveCellDetail(cell: HTMLElement) {
-    const marked = cell.querySelector('[data-dg-field]') as HTMLElement | null
-    if (!marked) {
-      return null
-    }
-    const field = marked.dataset.dgField || ''
-    const rowIndex = Number(marked.dataset.dgRow)
+    const api = resolveGridApi()
+    const tr = cell.closest('tr')
+    if (!tr || !api) return null
+    const field = api.getColumnNode(cell)?.item.field
+    const rowIndex = api.getRowNode(tr)?.item.__rowIndex
     if (!field || !Number.isFinite(rowIndex) || rowIndex < 0) {
       return null
     }
@@ -715,32 +716,23 @@
     const { row, column } = params
     const field = column?.field || ''
     const meta = resolveColumn(field)
-    // Time columns: format from the original row so the header toggle is visible
-    // even when the grid slot does not re-run through displayData alone.
-    const text = isTimeField(field)
-      ? formatTsDisplay(getOriginalRow(row)[field], meta, props.tsToggle ? undefined : false)
-      : formatCellText(row[field], meta, isHideJsonNulls(field))
+    const text = formatCellText(row[field], meta, isHideJsonNulls(field))
     const isLink = Boolean(props.linkColumn && field === props.linkColumn)
 
-    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : ''
     const textNode = isLink
       ? h(
           'button',
           {
-            'type': 'button',
-            'class': 'dg-link',
-            'data-dg-field': field,
-            'data-dg-row': String(rowIndex),
-            'onClick': (event: MouseEvent) => onLinkClick(field, text, event, row),
+            type: 'button',
+            class: 'dg-link',
+            onClick: (event: MouseEvent) => onLinkClick(field, text, event, row),
           },
           text
         )
       : h(
           'span',
           {
-            'class': 'dg-cell-text',
-            'data-dg-field': field,
-            'data-dg-row': String(rowIndex),
+            class: 'dg-cell-text',
           },
           text
         )
@@ -778,14 +770,11 @@
     })
     // Wrap in `.dg-cell-text` so nowrap + ellipsis apply — bare spans inside the
     // flex slot are hard-clipped by VXE with no `...`.
-    const rowIndex = typeof params.row.__rowIndex === 'number' ? params.row.__rowIndex : ''
     return h('div', { class: 'dg-cell-inner dg-merged-cell' }, [
       h(
         'span',
         {
-          'class': 'dg-cell-text',
-          'data-dg-field': '__merged_message',
-          'data-dg-row': String(rowIndex),
+          class: 'dg-cell-text',
         },
         nodes
       ),
@@ -805,13 +794,11 @@
     }
     const meta = resolveColumn(field) || ({ name: field, data_type: '', title: field } as ColumnType)
     const original = getOriginalRow(row)
-    const rowIndex = typeof row.__rowIndex === 'number' ? row.__rowIndex : 0
+    const rowIndex = row.__rowIndex ?? 0
     return h(
       'div',
       {
-        'class': 'dg-cell-inner',
-        'data-dg-field': field,
-        'data-dg-row': String(rowIndex),
+        class: 'dg-cell-inner',
       },
       [
         slot({
@@ -841,13 +828,14 @@
       widthRules: columnWidthRules.value,
       // Only explicit pins get `fixed: 'left'` (ts is drag-pinned separately).
       frozenFields: props.pinnedColumnFields.filter(Boolean),
+      showFilterMenu: showFilterMenu.value,
       renderSeparateCell,
       renderMergedCell,
       renderHeader,
       hasColumnSlot,
       renderColumnSlot,
     })
-    // New array when format toggles so VXE refreshes header + time cell slots.
+    // Refresh header controls when toggling the timestamp format.
     return tsViewStr.value ? cols : cols.map((col) => ({ ...col }))
   })
 
@@ -894,15 +882,9 @@
       changeTsView()
       return
     }
-    const marked = Array.from(rootEl.value?.querySelectorAll<HTMLElement>('[data-dg-field]') ?? []).find(
-      (element) => element.dataset.dgField === focus.field && Number(element.dataset.dgRow) === focus.rowIndex
-    )
-    const cell = marked?.closest<HTMLElement>('.vxe-body--column')
-    if (!marked || !cell) {
-      return
-    }
-    const interactiveSelector = 'button, a, [role="button"], [role="link"]'
-    const target = marked.matches(interactiveSelector) ? marked : marked.querySelector<HTMLElement>(interactiveSelector)
+    const cell = rootEl.value?.querySelector<HTMLElement>('.vxe-body--column.dg-cell-focused:not(.fixed--hidden)')
+    if (!cell) return
+    const target = cell.querySelector<HTMLElement>('button, a, [role="button"], [role="link"]')
     if (target) {
       // Enter/Space on a focused cell activates the same control as a click
       // (trace links, row actions, custom link slots, ...).
@@ -968,20 +950,6 @@
     }
   }
 
-  /** Wrapped rows need real heights; virtual scroll estimates the rest. */
-  async function recalcRowHeights() {
-    if (!props.wrapLine || displayData.value.length === 0) {
-      return
-    }
-    const api = resolveGridApi()
-    if (!api || typeof api.recalcRowHeight !== 'function') {
-      return
-    }
-    await nextTick()
-    const sample = displayData.value.slice(0, Math.min(displayData.value.length, 100))
-    await Promise.resolve(api.recalcRowHeight(sample))
-  }
-
   const loadMore = useLoadMore({
     rootEl,
     rowHeight: () => rowHeight.value,
@@ -999,6 +967,41 @@
   onMounted(() => {
     loadMore.checkViewportFilled()
   })
+
+  // Wrapped row heights can change after VXE chooses the virtual window.
+  // Observe the translated table, so normal scrolling needs no layout reads.
+  watch(
+    [gridRef, () => props.wrapLine && props.virtual !== false && displayData.value.length > props.virtualThreshold],
+    ([grid, enabled], _, onCleanup) => {
+      if (!grid || !enabled) return
+      const viewport = gridHostEl.value?.querySelector<HTMLElement>('.vxe-table--body-wrapper.body--wrapper')
+      const table = viewport?.querySelector<HTMLElement>('.vxe-table--body')
+      if (!viewport || !table) return
+
+      let frame = 0
+      const observer = new IntersectionObserver(
+        (entries) => {
+          cancelAnimationFrame(frame)
+          if (entries[entries.length - 1].isIntersecting) return
+          // Ignore a transient gap during a virtual window swap or a hidden tab.
+          frame = requestAnimationFrame(() => {
+            const body = viewport.getBoundingClientRect()
+            const rows = table.getBoundingClientRect()
+            if (body.height && body.width && (rows.bottom <= body.top || rows.top >= body.bottom)) {
+              resolveGridApi()?.recalculate?.(true)
+            }
+          })
+        },
+        { root: viewport }
+      )
+      observer.observe(table)
+      onCleanup(() => {
+        observer.disconnect()
+        cancelAnimationFrame(frame)
+      })
+    },
+    { flush: 'post' }
+  )
 
   // ── User column resize ──────────────────────────────────────────────────────
   // VXE emits `column-resizable-change` continuously while dragging. Rebuilding the
@@ -1051,22 +1054,6 @@
     () => [props.hasMore, props.loadingMore] as const,
     () => {
       loadMore.checkViewportFilled()
-    },
-    { immediate: true }
-  )
-
-  // Columns get their widths from the data (no DOM measurement), so a result set
-  // change only needs to re-run the row-height pass for wrapped rows.
-  function onDataRendered() {
-    recalcRowHeights()
-  }
-
-  watch(
-    () => [props.data[0], props.wrapLine] as const,
-    () => {
-      if (props.wrapLine) {
-        nextTick(recalcRowHeights)
-      }
     },
     { immediate: true }
   )

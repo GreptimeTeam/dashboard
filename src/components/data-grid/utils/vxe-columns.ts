@@ -1,3 +1,4 @@
+import { isJsonDataType } from '@/utils/json-display'
 import type { ColumnType, TSColumn } from '@/types/query'
 import { resolveColumnWidthRule } from './column-widths'
 import { getSeparateFields } from './table-data'
@@ -51,6 +52,7 @@ export function buildVxeColumns(options: {
   widthRules: Record<string, ColumnWidthRule>
   /** Column fields frozen to the left (`fixed: 'left'`). */
   frozenFields?: string[]
+  showFilterMenu: boolean
   renderSeparateCell: CellRenderer
   renderMergedCell: CellRenderer
   renderHeader: HeaderRenderer
@@ -68,6 +70,7 @@ export function buildVxeColumns(options: {
     wrapLine,
     widthRules,
     frozenFields = [],
+    showFilterMenu,
     renderSeparateCell,
     renderMergedCell,
     renderHeader,
@@ -80,6 +83,9 @@ export function buildVxeColumns(options: {
   const cols: Record<string, unknown>[] = []
   const tsName = tsColumn?.name
   const merge = columnMode !== 'separate'
+  // Keep ellipsis as the grid default and opt in to auto height per column.
+  // With grid-wide showOverflow=false VXE 4.21 also schedules height passes at
+  // 2s and 5s, which can move the rendered rows outside the viewport mid-scroll.
   const showOverflow = wrapLine ? false : 'ellipsis'
   const contentColumn = (field: string, title: string, extra: Record<string, unknown> = {}) => ({
     field,
@@ -90,11 +96,23 @@ export function buildVxeColumns(options: {
   const edgeClass = (index: number, total: number) =>
     [index === 0 ? 'dg-edge-left' : '', index === total - 1 ? 'dg-edge-right' : ''].filter(Boolean).join(' ')
 
-  const cellForField = (field: string): CellRenderer => {
+  // Plain values (including timestamps) are already prepared by buildDisplayRows.
+  // Keep header slots independent from the body so VXE can render these directly.
+  const cellForField = (field: string, meta: ColumnType, time: boolean) => {
     if (hasColumnSlot?.(field) && renderColumnSlot) {
-      return renderColumnSlot
+      return { default: renderColumnSlot }
     }
-    return renderSeparateCell
+    // VXE treats dotted/bracketed names as paths. SQL aliases are literal keys.
+    if (
+      field === linkColumn ||
+      (!time && showFilterMenu) ||
+      isJsonDataType(meta.data_type) ||
+      field.includes('.') ||
+      field.includes('[')
+    ) {
+      return { default: renderSeparateCell }
+    }
+    return {}
   }
 
   if (merge) {
@@ -107,7 +125,7 @@ export function buildVxeColumns(options: {
           ...(frozenSet.has(tsName) ? { fixed: 'left' } : {}),
           ...(widthRules[tsName] || { width: 'auto' }),
           slots: {
-            default: cellForField(tsName),
+            ...cellForField(tsName, tsMeta, true),
             header: () => renderHeader(tsMeta, tsName, tsName),
           },
         })
@@ -161,7 +179,7 @@ export function buildVxeColumns(options: {
         ...(frozenSet.has(item.field) ? { fixed: 'left' } : {}),
         ...rule,
         slots: {
-          default: cellForField(item.field),
+          ...cellForField(item.field, meta, item.isTime),
           header: () => renderHeader(meta, item.field, item.title),
         },
       })

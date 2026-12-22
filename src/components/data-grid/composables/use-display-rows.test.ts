@@ -20,6 +20,7 @@ it('reuses unchanged rows, including when a partial boundary is replaced on the 
     hasMore: () => hasMore.value,
     paginated: () => false,
     formatted: () => true,
+    timezone: () => 'UTC',
     columnMode: () => 'separate',
     formatTsDisplay,
   })
@@ -48,4 +49,26 @@ it('maps all rows immediately and reuses them when another page arrives', () => 
   const more = map(result)
   expect(more[0]).toBe(first[0])
   expect(convert).toHaveBeenCalledTimes(3)
+})
+
+it('refreshes native time cells after changing the timezone or toggling raw values', async () => {
+  const timezone = shallowRef('UTC')
+  const formatted = shallowRef(true)
+  const { displayData } = useDisplayRows({
+    source: shallowRef([{ ts: 1 }]),
+    fields: shallowRef({ columns: [], tsColumn: { name: 'ts' }, displayedColumns: [], linkColumn: '' }),
+    hasMore: () => false,
+    paginated: () => false,
+    formatted: () => formatted.value,
+    timezone: () => timezone.value,
+    columnMode: () => 'separate',
+    formatTsDisplay: (value, _, format) => (format ? `${timezone.value}/${value}` : String(value)),
+  })
+  expect(displayData.value[0].ts).toBe('UTC/1')
+  timezone.value = 'Asia/Tokyo'
+  await nextTick()
+  expect(displayData.value[0].ts).toBe('Asia/Tokyo/1')
+  formatted.value = false
+  await nextTick()
+  expect(displayData.value[0].ts).toBe('1')
 })

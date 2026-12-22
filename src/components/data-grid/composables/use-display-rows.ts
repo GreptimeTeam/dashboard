@@ -9,6 +9,7 @@ export default function useDisplayRows(options: {
   paginated: () => boolean
   hasMore: () => boolean
   formatted: () => boolean
+  timezone: () => string
   formatTsDisplay: (...args: [...Parameters<CellTextOf>, boolean]) => string
 }) {
   const displayData = shallowRef<TableData[]>([])
@@ -22,8 +23,9 @@ export default function useDisplayRows(options: {
         options.fields.value,
         options.columnMode(),
         options.formatted(),
+        options.formatted() ? options.timezone() : undefined,
       ] as const,
-    ([source, hasMore, paginated, fields, columnMode, formatted], previous) => {
+    ([source, hasMore, paginated, fields, columnMode, formatted, timezone], previous) => {
       let from = 0
       if (
         previous &&
@@ -33,6 +35,7 @@ export default function useDisplayRows(options: {
         fields === previous[3] &&
         columnMode === previous[4] &&
         formatted === previous[5] &&
+        timezone === previous[6] &&
         source.length > previous[0].length
       ) {
         const old = previous[0]
