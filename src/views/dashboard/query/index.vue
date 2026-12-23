@@ -58,8 +58,8 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
   const appStore = useAppStore()
   const { databaseList } = storeToRefs(appStore)
   const route = useRoute()
-  const { queryType, codes, runQuery, inputFromNewLineToQueryCode, sqlView } = useQueryCode()
   const session = provideQuerySession()
+  const { queryType, codes, runQuery, inputFromNewLineToQueryCode, sqlView } = useQueryCode(session.database)
   const focusMode = useQueryFocusMode()
 
   const sidebarWidth = useUiPref('querySidebarWidth', 228)

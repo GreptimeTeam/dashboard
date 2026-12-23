@@ -7,7 +7,7 @@ import { cancelTableQueryRequests, fetchTableQueryTotal } from '@/hooks/use-tabl
 export type RevealResultInEditor = (result: ResultType) => boolean
 
 export interface QuerySessionState {
-  browsingDatabase: Ref<string>
+  database: Ref<string>
   results: Ref<ResultType[]>
   explainResults: Ref<ResultType[]>
   queryLogs: Ref<Log[]>
@@ -172,7 +172,7 @@ export function provideQuerySession(): QuerySessionState {
   }
 
   const session: QuerySessionState = {
-    browsingDatabase: ref(useAppStore().database),
+    database: ref(useAppStore().database),
     results,
     explainResults,
     queryLogs,

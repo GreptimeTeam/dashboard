@@ -17,7 +17,6 @@ export default {
   'settings.timezoneGroupOffsets': 'UTC オフセット',
   'settings.timezoneGroupRegions': '地域',
   'settings.switchDefaultDatabase': 'デフォルトのデータベースを切り替え',
-  'settings.sqlDefaultTip': 'SQL でデータベースを指定しない場合は {database} を使用します。',
   'settings.defaultDatabaseName': 'デフォルトのデータベース：{database}',
   'settings.hostStatusTip': 'ホスト：{host}。クリックして接続設定を変更します。',
   'settings.timezoneStatusTip': '時刻は {tz} で表示されています。クリックして変更します。',

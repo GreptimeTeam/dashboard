@@ -141,8 +141,8 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   const { tablesLoading, totalTablesLoading, tablesTreeForDatabase, tablesTotalByDatabase, tablesPageByDatabase } =
     storeToRefs(dataBaseStore)
 
-  // Browsing a schema must not change the default database for editor requests.
-  const { browsingDatabase: activeDatabase } = useQuerySession()
+  // The page owns the execution database. Changing it never writes the connection default.
+  const { database: activeDatabase } = useQuerySession()
   const isRefreshing = ref(false)
   const loadMore = (node: TableTreeParent) => loadMoreColumns(node, activeDatabase.value)
   const expandedKeys = ref<number[]>([])
@@ -150,10 +150,8 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   watch(
     () => props.databaseList,
     (newList) => {
-      if (newList.length === 0) {
-        activeDatabase.value = ''
-        return
-      }
+      // Keep the execution context while SHOW DATABASES is pending or unavailable.
+      if (newList.length === 0) return
       if (!activeDatabase.value || !newList.includes(activeDatabase.value)) {
         activeDatabase.value = newList.includes(database.value) ? database.value : newList[0]
       }

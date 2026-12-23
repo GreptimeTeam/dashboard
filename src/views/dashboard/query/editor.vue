@@ -11,7 +11,10 @@ a-card.editor-card.editor-card--inset.gpt-query-editor-inset(:bordered="false")
       )
         template(#icon)
           icon-play-arrow
-        a-popover(position="bl" content-class="code-tooltip" :content="runPreview")
+        a-popover(position="bl" content-class="code-tooltip")
+          template(#content)
+            .query-preview-database {{ $t('dashboard.database') }}: {{ session.database.value }}
+            div {{ runPreview }}
           div {{ $t('dashboard.runQuery') + runQueryTargetLabel }}
       a-button-group.explain-toolbar-group
         QueryToolbarRunButton(
@@ -50,7 +53,6 @@ a-card.editor-card.editor-card--inset.gpt-query-editor-inset(:bordered="false")
           template(#icon)
             icon-play-arrow-fill.run-all-play-icon
           | {{ $t('dashboard.runAll') }}
-      DefaultDatabaseButton(v-if="showDefaultDatabase")
       a-form.prom-form(layout="inline" v-show="queryType === 'promql'" :model="promForm")
         a-space(:size="10")
           a-form-item(:hide-label="true")
@@ -175,7 +177,7 @@ a-modal(
   import QueryToolbarRunButton from '@/components/query-toolbar-run-button/index.vue'
   import { getExplainResultKeyCount } from '@/services/code-run'
   import useUiPref from '@/composables/use-ui-pref'
-  import DefaultDatabaseButton from './default-database-button.vue'
+  import createLazySqlCompletionExtension from '@/utils/sql-lazy-completion'
   import { useQuerySession } from './use-query-session'
   import { runLiveExplain } from './run-live-explain'
   import {
@@ -216,7 +218,10 @@ a-modal(
 
   const tsRef = ref<InstanceType<typeof import('./time-assistance.vue').default> | null>(null)
 
-  const { codes, queryType, cursorAt, queryOptions, sqlView, promqlView, clearCode, runQuery } = useQueryCode()
+  const session = useQuerySession()
+  const { codes, queryType, cursorAt, queryOptions, sqlView, promqlView, clearCode, runQuery } = useQueryCode(
+    session.database
+  )
 
   // Get current active CodeMirror view based on query type
   const currentView = computed(() => {
@@ -231,12 +236,6 @@ a-modal(
   })
   const { extensions } = storeToRefs(useDataBaseStore())
   const explainResultKeyCount = getExplainResultKeyCount()
-  const session = useQuerySession()
-  const appStore = useAppStore()
-  const showDefaultDatabase = computed(() => {
-    const browsing = session.browsingDatabase.value
-    return queryType.value === 'sql' && !!browsing && browsing !== appStore.database
-  })
   const importExplainForm = reactive({
     explainJson: '',
   })
@@ -794,7 +793,12 @@ a-modal(
     },
   ])
 
-  const extensionsForSql = [myKeymap, createStatementDecorationExtension(), ...extensions.value.sql]
+  const extensionsForSql = [
+    myKeymap,
+    createStatementDecorationExtension(),
+    ...extensions.value.sql,
+    createLazySqlCompletionExtension(session.database),
+  ]
   const extensionsForPromql = [myKeymap, ...extensions.value.promql]
 
   watch(
@@ -841,6 +845,13 @@ a-modal(
 <style lang="less" scoped>
   .editor-card--inset.gpt-query-editor-inset {
     padding: 0 var(--gpt-page-padding-x);
+  }
+
+  .query-preview-database {
+    padding-bottom: 4px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--gpt-border-default);
+    font-weight: 600;
   }
 
   .editor-toolbar {

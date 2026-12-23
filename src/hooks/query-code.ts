@@ -84,7 +84,7 @@ const preserveRefreshMapping = <T extends RefreshResponse>(res: T, result: Resul
   return res
 }
 
-export default function useQueryCode() {
+export default function useQueryCode(database?: Ref<string>) {
   /** Append SQL at the end; changes and selection share one undoable transaction. */
   const appendSqlQuery = (code: string, selection?: QuerySelection) => {
     queryType.value = 'sql'
@@ -122,6 +122,7 @@ export default function useQueryCode() {
   ) => {
     const res = await runCode(code, type, withoutSave, params, 'result', abortKey, provenance, {
       scrollPaging: type === 'sql',
+      database: database?.value,
     })
     // A batch can alter a table and then fail on a later statement. Clear the
     // cache from the submitted statements, independently of the overall result.
@@ -132,7 +133,7 @@ export default function useQueryCode() {
           /^(?:CREATE|DROP|ALTER)\s+(?:DATABASE|SCHEMA)\b/i.test(maskSqlLiterals(text).trimStart())
         )
         if (changesDatabases) await useAppStore().refreshDatabaseList(undefined, { background: true })
-        // The sidebar owns its browsing database and filter, independent of the execution database.
+        // Refresh the current page and its filter even if the user switched databases during execution.
         schemaChanged.trigger()
       }
     }
@@ -172,7 +173,7 @@ export default function useQueryCode() {
       updated.refreshCount = (result.refreshCount || 0) + 1
       return preserveRefreshMapping({ log: res.log, updatedResult: updated }, result)
     }
-    const res = await refreshCodeRunResult(result.query, result.key, result.type, params)
+    const res = await refreshCodeRunResult(result.query, result.key, result.type, params, result.database)
     return preserveRefreshMapping(res, result)
   }
 

@@ -10,7 +10,6 @@ import requestTableSchema, {
 import { SEMANTIC_TYPE_MAP } from '@/views/dashboard/config'
 import { PostgreSQL, sql } from '@codemirror/lang-sql'
 import { PromQLExtension } from '@prometheus-io/codemirror-promql'
-import createLazySqlCompletionExtension from '@/utils/sql-lazy-completion'
 import useAppStore from '../app'
 import { ScriptTreeData, TableTreeChild, TableTreeParent } from './types'
 import buildTableNodes from './table-nodes'
@@ -66,7 +65,7 @@ const useDataBaseStore = defineStore('database', () => {
   }>({
     // Keywords from lang-sql; tables/columns via on-demand CompletionSource (LIMIT search +
     // per-table schema cache). Do not pass `schema:` here — completeFromSchema is O(tables×cols).
-    sql: [sql({ dialect: PostgreSQL, upperCaseKeywords: true }), createLazySqlCompletionExtension()],
+    sql: [sql({ dialect: PostgreSQL, upperCaseKeywords: true })],
     promql: [new PromQLExtension().asExtension()],
   })
 

@@ -16,7 +16,6 @@ export default {
   'settings.timezoneGroupOffsets': 'UTC offsets',
   'settings.timezoneGroupRegions': 'Regions',
   'settings.switchDefaultDatabase': 'Switch default database',
-  'settings.sqlDefaultTip': 'SQL uses {database} when no database is specified.',
   'settings.defaultDatabaseName': 'Default database: {database}',
   'settings.hostStatusTip': 'Host: {host}. Click to edit connection settings.',
   'settings.timezoneStatusTip': 'Times are shown in {tz}. Click to change.',

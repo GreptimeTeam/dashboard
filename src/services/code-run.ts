@@ -295,6 +295,7 @@ export const runCode = async (
   const scrollPaging = type === 'sql' && options?.scrollPaging
   const appStore = scrollPaging ? useAppStore() : undefined
   const database = options?.database ?? appStore?.database
+  if (type === 'promql' && database) requestConfig.params = { db: database }
   const timezone = options?.timezone ?? (appStore ? getEffectiveTimezone(appStore.userTimezone) : undefined)
   if (timezone) requestConfig.headers = { 'x-greptime-timezone': timezone }
 
@@ -347,8 +348,8 @@ export const runCode = async (
         )
         oneResult.executionTime = res.execution_time_ms
         if (type === 'promql') oneResult.promRange = chartRange(submitted)
+        if (database) oneResult.database = database
         if (scrollPaging) {
-          oneResult.database = database
           oneResult.timezone = timezone
           oneResult.paging = paging
           oneResult.limitNotice = limitNotice
@@ -418,16 +419,23 @@ export const runCode = async (
   }
 }
 
-export const refreshResult = async (query: string, key: number | string, type: string, params = {} as PromForm) => {
+export const refreshResult = async (
+  query: string,
+  key: number | string,
+  type: string,
+  params: PromForm,
+  database?: string
+) => {
   try {
     const submitted = type === 'promql' ? resolvePromForm(params) : params
-    const res: HttpResponse = await API_MAP[type](query, submitted)
+    const res: HttpResponse = await API_MAP[type](query, submitted, database ? { params: { db: database } } : undefined)
     if (res.output && res.output.length > 0 && Reflect.has(res.output[0], 'records')) {
       const updatedResult = createResultFromOutput(res.output[0], query, type, 'result', key, {
         statementIndex: 0,
         sourceRange: { start: 0, end: Math.max(0, query.length - 1) },
       })
       updatedResult.executionTime = res.execution_time_ms
+      updatedResult.database = database
       if (type === 'promql') updatedResult.promRange = chartRange(submitted)
       refreshCounter.value += 1
       updatedResult.refreshCount = refreshCounter.value
