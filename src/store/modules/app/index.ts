@@ -384,7 +384,9 @@ const useAppStore = defineStore('app', () => {
     }
   }
 
-  const openGlobalSettings = () => {
+  const settingsFocus = ref<'host'>()
+  const openGlobalSettings = (focus?: 'host') => {
+    settingsFocus.value = focus
     globalSettings.value = true
   }
 
@@ -499,6 +501,7 @@ const useAppStore = defineStore('app', () => {
     ensureConnectionHost,
     validateAndSaveConnection,
     checkDbConnection,
+    settingsFocus,
     openGlobalSettings,
     closeGlobalSettings,
     refreshDatabaseList,

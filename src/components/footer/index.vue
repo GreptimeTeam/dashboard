@@ -3,10 +3,15 @@ a-layout-footer.footer
   .footer-start
     span.footer-search-hint(:title="quickNavTip") {{ quickNavLabel }}
   a-space.footer-info(:size="20")
-    a-space(:size="5")
-      svg.service-icon
-        use(href="#host")
-      .service-name {{ serviceName || host }}
+    a-tooltip(position="top" mini :content="hostTip")
+      button.footer-setting.footer-host(
+        type="button"
+        :aria-label="hostTip"
+        @click="appStore.openGlobalSettings('host')"
+      )
+        svg.service-icon
+          use(href="#host")
+        span.service-name {{ serviceName || host }}
     a-tooltip(
       v-model:popup-visible="showDatabaseTip"
       position="top"
@@ -32,10 +37,10 @@ a-layout-footer.footer
         template(#label="{ data }")
           span.database-name {{ data.label }}
     a-tooltip(position="top" mini :content="$t('settings.timezoneStatusTip', { tz: timezoneFullLabel })")
-      a-space.footer-timezone(:size="5" @click="appStore.openGlobalSettings()")
+      button.footer-setting.footer-timezone(type="button" @click="appStore.openGlobalSettings()")
         svg.service-icon
           use(href="#time")
-        .timezone-name {{ timezoneLabel }}
+        span.timezone-name {{ timezoneLabel }}
     a-space.db-connection-status(:size="6")
       span.db-status-dot(:class="`is-${dbConnectionStatus}`")
       span.db-status-text(:class="`is-${dbConnectionStatus}`") {{ dbStatusLabel }}
@@ -65,6 +70,7 @@ a-layout-footer.footer
     storeToRefs(appStore)
   const { statusRight } = storeToRefs(useStatusBarStore())
 
+  const hostTip = computed(() => t('settings.hostStatusTip', { host: host.value }))
   const showDatabaseTip = ref(false)
   const databasePopupOpen = ref(false)
   const onDatabasePopup = (visible: boolean) => {
@@ -141,9 +147,18 @@ a-layout-footer.footer
     }
   }
 
-  .footer-timezone {
+  .footer-setting {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
     cursor: pointer;
 
+    &:hover .service-name,
     &:hover .timezone-name,
     &:hover .service-icon {
       color: var(--gpt-link-color);

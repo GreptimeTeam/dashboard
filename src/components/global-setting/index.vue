@@ -11,10 +11,11 @@ a-drawer.settings-drawer(
   :mask-closable="true"
   :footer="false"
   :drawer-style="{ bottom: MARGIN_BOTTOM }"
+  @open="onSettingsOpen"
 )
   a-form(layout="vertical" :model="settingsForm")
     a-form-item(:label="$t('settings.host')")
-      a-input(v-model="settingsForm.host")
+      a-input(ref="hostInput" v-model="settingsForm.host")
     a-form-item
       template(#label)
         .label-with-button
@@ -94,6 +95,11 @@ a-drawer.settings-drawer(
 
   const { globalSettings, host, database, username, password, databaseList, userTimezone, authHeader } =
     storeToRefs(appStore)
+
+  const hostInput = ref<{ focus: () => void }>()
+  const onSettingsOpen = () => {
+    if (appStore.settingsFocus === 'host') hostInput.value?.focus()
+  }
 
   const loginStatus = ref('')
   const loginLoading = ref(false)
