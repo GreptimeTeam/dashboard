@@ -49,8 +49,8 @@ a-modal.change-modal(
   const selectedNode = ref()
   const scriptsRef = ref()
   const tableSearchKey = ref('')
-  const okButton = { type: 'outline' }
-  const cancelButton = { type: 'primary' }
+  const okButton = { type: 'outline' } as const
+  const cancelButton = { type: 'primary' } as const
   const isRefreshing = ref(false)
 
   const {

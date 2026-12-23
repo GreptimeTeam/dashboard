@@ -9,7 +9,7 @@ export interface DrilldownUrlTabSpec<T extends string = string> {
   defaultTab: T
   isTab: (value: unknown) => value is T
   get: () => T
-  set: (tab: T) => void
+  set(tab: T): void
   /**
    * When false, skip writing this param and reset to default on read
    * (e.g. metrics `tab` only while a metric is open).

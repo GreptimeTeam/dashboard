@@ -62,7 +62,7 @@ const i18n = createI18n({
   allowComposition: true,
   messages: {
     'en-US': en,
-  },
+  } as Record<string, typeof en>,
 })
 
 const loadedLocales = new Set<string>(['en-US'])

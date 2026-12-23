@@ -22,19 +22,19 @@ export default function buildTableNodes(records: RecordsType | undefined, keyBas
   const engineIndex = findColumnIndex(schemas, ['engine'])
   const createOptionsIndex = findColumnIndex(schemas, ['create_options'])
 
-  return (records.rows || []).map((row: Array<string>, index: number) => {
-    const engine = engineIndex >= 0 ? row[engineIndex] : undefined
-    const createOptions = createOptionsIndex >= 0 ? row[createOptionsIndex] : undefined
+  return (records.rows || []).map((row, index) => {
+    const engine = engineIndex >= 0 ? String(row[engineIndex] ?? '') : undefined
+    const createOptions = createOptionsIndex >= 0 ? String(row[createOptionsIndex] ?? '') : undefined
     const metricTableMeta = resolveMetricTableMeta(engine, createOptions)
 
     return {
-      title: tableNameIndex >= 0 ? row[tableNameIndex] : '',
+      title: tableNameIndex >= 0 ? String(row[tableNameIndex]) : '',
       key: keyBase + index,
       children: [],
       columns: [],
       timeIndexName: '',
       isLeaf: false,
-      tableType: tableTypeIndex >= 0 ? row[tableTypeIndex] : undefined,
+      tableType: tableTypeIndex >= 0 ? String(row[tableTypeIndex]) : undefined,
       engine,
       isLogicalTable: metricTableMeta.isLogicalTable,
       isPhysicalMetricTable: metricTableMeta.isPhysicalMetricTable,

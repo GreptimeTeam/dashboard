@@ -1,4 +1,5 @@
 <script lang="tsx">
+  /** @jsxImportSource vue */
   import { defineComponent, ref, h, compile, computed } from 'vue'
   import { useI18n } from 'vue-i18n'
   import { useRoute, useRouter, RouteRecordRaw } from 'vue-router'

@@ -5,7 +5,7 @@
       span.page-title {{ t('drilldown.pageTitle') }}
       SignalTabNav(
         mode="navigation"
-        :aria-label="t('drilldown.nav.signals')"
+        :ariaLabel="t('drilldown.nav.signals')"
         :items="signalItems"
         :model-value="activeSignal"
         @update:model-value="onSignalSelect"

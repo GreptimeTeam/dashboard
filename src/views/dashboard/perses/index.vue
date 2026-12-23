@@ -53,12 +53,12 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
                     svg.icon-15
                       use(href="#details")
                   .gpt-sidebar-menu-row
-                    span.gpt-sidebar-menu-text {{ item.name }}
+                    span.gpt-sidebar-menu-text {{ item.displayName }}
                     .gpt-sidebar-menu-actions(@click.stop)
                       DashboardSidebarMenu(
                         kind="live"
                         :is-selected="item.id === selectedId"
-                        :dashboard-name="item.name"
+                        :dashboard-name="item.displayName"
                         @saveSnapshot="openSnapshotSaveModal(item)"
                         @exportSnapshotJson="handleExportSnapshotJsonFromLive(item)"
                         @delete="handleDeleteDashboard(item)"
@@ -76,12 +76,12 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
                     svg.icon-15
                       use(href="#details")
                   .gpt-sidebar-menu-row
-                    span.gpt-sidebar-menu-text {{ item.name }}
+                    span.gpt-sidebar-menu-text {{ item.displayName }}
                     .gpt-sidebar-menu-actions(@click.stop)
                       DashboardSidebarMenu(
                         kind="snapshot"
                         :is-selected="item.id === selectedId"
-                        :dashboard-name="item.name"
+                        :dashboard-name="item.displayName"
                         @exportSnapshotJson="handleExportSnapshot(item)"
                         @delete="handleDeleteDashboard(item)"
                       )
@@ -107,11 +107,12 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
         PersesDashboardIframe(
           ref="persesIframeRef"
           :name="selectedDashboard.file.filename"
-          :session-id="selectedId"
+          :session-id="frameSessionId"
           :file="selectedDashboard.file"
           :dashboard-editable="!isSelectedSnapshot"
           :toolbar-labels="persesToolbarLabels"
           :on-save="handleSaveDashboard"
+          @edit-dirty="dirty = $event"
           @toolbar-action="handlePersesToolbarAction"
         )
       template(v-else)
@@ -135,7 +136,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
             h3 {{ $t('dashboard.perses.noDashboardSelected') }}
             p {{ $t('dashboard.perses.selectDashboardHint') }}
     a-modal(
-      v-model:visible="createModalVisible"
+      :visible="createModalVisible"
       :title="$t('dashboard.perses.createModalTitle')"
       :ok-loading="isCreating"
       @ok="handleCreateDashboard"
@@ -186,7 +187,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
           )
             | {{ error }}
     a-modal(
-      v-model:visible="snapshotModalVisible"
+      :visible="snapshotModalVisible"
       :title="$t('dashboard.perses.snapshotModalTitle')"
       :ok-text="$t('dashboard.perses.snapshotModalOkSave')"
       :ok-loading="isSavingSnapshot"
@@ -206,10 +207,11 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
 </template>
 
 <script lang="ts" setup name="PersesDashboard">
+  import { stripJsonExtension, dashboardTitle } from '@/perses-dashboard/identity'
   import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
   import { storeToRefs } from 'pinia'
   import { Message } from '@arco-design/web-vue'
-  import { useRoute, useRouter } from 'vue-router'
+  import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
   import { useAppStore } from '@/store'
   import useUiPref from '@/composables/use-ui-pref'
   import PersesDashboardIframe from '@/perses-dashboard/vue/PersesDashboardIframe.vue'
@@ -233,6 +235,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
   type DashboardItem = {
     id: string
     name: string
+    displayName: string
     file: PersesDashboardFile
   }
 
@@ -289,7 +292,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
   const persesIframeRef = ref<InstanceType<typeof PersesDashboardIframe> | null>(null)
 
   const createEmptyDashboard = (name: string) => {
-    const dashboardName = name.split('.')[0] || 'empty-dashboard'
+    const dashboardName = stripJsonExtension(name) || 'empty-dashboard'
     return {
       kind: 'Dashboard',
       metadata: {
@@ -314,16 +317,39 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
   const isLoading = ref(false)
 
   const selectedId = ref<string>('')
+  const dirty = ref(false)
+  const revision = ref(0)
+  const frameSessionId = computed(() => `${selectedId.value}:${revision.value}`)
+  watch(
+    selectedId,
+    () => {
+      revision.value += 1
+      dirty.value = false
+    },
+    { flush: 'sync' }
+  )
+  // Synchronous confirmation keeps the controlled sidebar selection unchanged on cancel.
+  // eslint-disable-next-line no-alert
+  const canLeave = () => !dirty.value || window.confirm(t('dashboard.perses.discardEdits'))
+  onBeforeRouteLeave(() => canLeave())
+  const beforeUnload = (event: BeforeUnloadEvent) => {
+    if (!dirty.value) return
+    event.preventDefault()
+    event.returnValue = ''
+  }
+  onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+  onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
   const selectedKeys = computed({
     get: () => (selectedId.value ? [selectedId.value] : []),
     set: (keys: string[]) => {
-      selectedId.value = keys?.[0] || ''
+      if (keys?.[0] !== selectedId.value && canLeave()) selectedId.value = keys?.[0] || ''
     },
   })
 
   const groupedSidebarDashboards = computed(() => {
     const keyword = searchText.value.trim().toLowerCase()
-    const match = (item: DashboardItem) => !keyword || item.name.toLowerCase().includes(keyword)
+    const match = (item: DashboardItem) =>
+      !keyword || item.displayName.toLowerCase().includes(keyword) || item.name.toLowerCase().includes(keyword)
     const live: DashboardItem[] = []
     const snapshots: DashboardItem[] = []
 
@@ -353,13 +379,14 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
   })
 
   const persesToolbarLabels = computed(() => ({
+    rename: t('dashboard.perses.rename'),
     saveSnapshot: t('dashboard.perses.saveSnapshot'),
     exportSnapshot: t('dashboard.perses.exportSnapshot'),
   }))
 
   const buildDefaultSnapshotName = (sourceName: string) => {
     const base = sourceName.endsWith('.json') ? sourceName.slice(0, -5) : sourceName
-    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')
     return `${base}-snapshot-${stamp}`
   }
 
@@ -393,12 +420,18 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
   }
 
   const persistDashboard = async (dashboardJSON: Record<string, unknown>, saveName: string) => {
-    const filename = saveName.endsWith('.json') ? saveName : `${saveName}.json`
-    const apiName = saveName.endsWith('.json') ? saveName.slice(0, -5) : saveName
+    const apiName = stripJsonExtension(saveName.trim())
+    if (!apiName || dashboards.value.some((item) => stripJsonExtension(item.name) === apiName)) {
+      Message.error(t('dashboard.perses.nameConflict'))
+      return null
+    }
+    const filename = `${apiName}.json`
+    if (!canLeave()) return null
     await saveDashboard(apiName, { content: JSON.stringify(dashboardJSON) })
     const newItem: DashboardItem = {
-      id: `remote-${Date.now()}`,
-      name: saveName,
+      id: `created-${apiName}`,
+      name: apiName,
+      displayName: dashboardTitle(JSON.stringify(dashboardJSON), apiName),
       file: {
         filename,
         content: JSON.stringify(dashboardJSON),
@@ -449,7 +482,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
       )
       const skippedCount = result.skipped?.length ?? 0
 
-      await persistDashboard(dashboardJSON, saveName)
+      if (!(await persistDashboard(dashboardJSON, saveName))) return
       snapshotModalVisible.value = false
       snapshotForm.name = ''
 
@@ -558,6 +591,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
         return {
           id: `remote-${index}-${item}`,
           name: item,
+          displayName: stripJsonExtension(item),
           file: {
             filename,
             content: JSON.stringify(createEmptyDashboard(filename)),
@@ -572,7 +606,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
 
       const definitionName = getDashboardNameFromDefinition(definitionObj)
       const name =
-        definitionName || item.name || item.metadata?.name || definitionObj?.metadata?.name || `dashboard-${index + 1}`
+        item.name || definitionName || item.metadata?.name || definitionObj?.metadata?.name || `dashboard-${index + 1}`
       const filename = name.endsWith('.json') ? name : `${name}.json`
       const content =
         item.content || definitionContent || (item.dashboardJSON ? JSON.stringify(item.dashboardJSON) : '')
@@ -580,6 +614,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
       return {
         id: `remote-${index}-${name}`,
         name,
+        displayName: dashboardTitle(content || fallbackContent, stripJsonExtension(name)),
         file: {
           filename,
           content: content || fallbackContent || JSON.stringify(createEmptyDashboard(filename)),
@@ -623,6 +658,8 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
     try {
       const res = await listDashboards()
       const items = normalizeDashboards(res)
+      revision.value += 1
+      dirty.value = false
       dashboards.value = items
       const selectedStillExists = !!selectedId.value && items.some((d) => d.id === selectedId.value)
       if (!selectedStillExists) {
@@ -642,11 +679,13 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
   }
 
   const handleRefresh = () => {
-    fetchDashboards()
+    if (!isLoading.value && canLeave()) fetchDashboards()
   }
 
   const buildDefaultDashboardName = () => {
-    const nextIndex = dashboards.value.length + 1
+    let nextIndex = dashboards.value.length + 1
+    const names = new Set(dashboards.value.map((item) => stripJsonExtension(item.name)))
+    while (names.has(`dashboard-${nextIndex}`)) nextIndex += 1
     return `dashboard-${nextIndex}`
   }
 
@@ -765,7 +804,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
 
       try {
         isCreating.value = true
-        await persistDashboard(parsed.dashboard as unknown as Record<string, unknown>, saveName)
+        if (!(await persistDashboard(parsed.dashboard as unknown as Record<string, unknown>, saveName))) return
         createModalVisible.value = false
         resetCreateForm()
         if (parsed.category === DASHBOARD_CATEGORY_SNAPSHOT) {
@@ -786,7 +825,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
     const dashboardJSON = createEmptyDashboard(name)
     try {
       isCreating.value = true
-      await persistDashboard(dashboardJSON, name)
+      if (!(await persistDashboard(dashboardJSON, name))) return
       createModalVisible.value = false
       resetCreateForm()
       Message.success(t('dashboard.perses.dashboardCreated'))
@@ -808,12 +847,12 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
 
   const handleDeleteDashboard = async (item?: DashboardItem) => {
     const target = item || selectedDashboard.value
-    if (!target) return
+    if (!target || (target.id === selectedId.value && !canLeave())) return
     try {
       const apiName = target.name.endsWith('.json') ? target.name.slice(0, -5) : target.name
       await deleteDashboard(apiName)
       dashboards.value = dashboards.value.filter((d) => d.id !== target.id)
-      selectedId.value = dashboards.value[0]?.id || ''
+      if (selectedId.value === target.id) selectedId.value = dashboards.value[0]?.id || ''
       Message.success(t('dashboard.perses.deleted'))
     } catch (error) {
       Message.error(t('dashboard.perses.deleteFailed'))
@@ -821,8 +860,9 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
   }
 
   const handleSaveDashboard = async (payload: { dashboardJSON: unknown; name: string; commitId?: string }) => {
-    const target = dashboards.value.find((item) => item.file.filename === payload.name)
-    if (!target) return
+    const target = selectedDashboard.value
+    if (!target || target.file.filename !== payload.name || isSelectedSnapshot.value)
+      throw new Error('Invalid dashboard target')
 
     const wasLiveBefore = !isSnapshotDashboardContent(target.file.content)
     let dashboardJSON = payload.dashboardJSON as Record<string, unknown>
@@ -832,12 +872,13 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
       dashboardJSON = annotateDashboardCategory(dashboardJSON, DASHBOARD_CATEGORY_SNAPSHOT) as Record<string, unknown>
     }
 
-    const definitionName = getDashboardNameFromDefinition(dashboardJSON)
-    const resolvedName = definitionName || target.name
+    const resolvedName = target.name
     const saveName = resolvedName.endsWith('.json') ? resolvedName.slice(0, -5) : resolvedName
     try {
+      if ((dashboardJSON as any).metadata?.name !== JSON.parse(target.file.content).metadata?.name)
+        throw new Error('Dashboard identity mismatch')
       await saveDashboard(saveName, { content: JSON.stringify(dashboardJSON) })
-      target.name = resolvedName
+      target.displayName = dashboardTitle(JSON.stringify(dashboardJSON), resolvedName)
       target.file = {
         ...target.file,
         filename: resolvedName.endsWith('.json') ? resolvedName : `${resolvedName}.json`,
@@ -860,6 +901,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
       }
     } catch (error) {
       Message.error(t('dashboard.perses.saveFailed'))
+      throw error
     }
   }
 

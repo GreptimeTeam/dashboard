@@ -22,7 +22,7 @@ article.traces-breakdown-panel.drilldown-card(ref="targetRef")
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, watch, type MaybeRefOrGetter } from 'vue'
+  import { shallowRef, computed, ref, watch, type MaybeRefOrGetter } from 'vue'
   import type { EChartsOption } from 'echarts'
   import { storeToRefs } from 'pinia'
   import { useI18n } from 'vue-i18n'
@@ -62,7 +62,7 @@ article.traces-breakdown-panel.drilldown-card(ref="targetRef")
   const panelHeightPx = `${METRIC_PANEL_HEIGHT}px`
   const ready = computed(() => !props.lazy || hasBeenVisible.value)
 
-  const chartOption = ref<EChartsOption | null>(null)
+  const chartOption = shallowRef<EChartsOption | null>(null)
   const isEmpty = ref(false)
   const filterableParts = computed(() =>
     props.groupColumns.flatMap((key, index) => {

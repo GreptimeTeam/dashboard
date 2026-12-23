@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+import { canSuggestValues, fetchDistinctValues, resolveSuggestFieldType, suggestionScopeKey } from './value-suggestions'
+
 const runSQL = vi.fn()
 vi.mock('@/api/editor', () => ({ default: { runSQL: (...args: unknown[]) => runSQL(...args) } }))
-
-import { canSuggestValues, fetchDistinctValues, resolveSuggestFieldType, suggestionScopeKey } from './value-suggestions'
 
 describe('canSuggestValues — one policy for Explore and the SQL builder', () => {
   it('suggests enumerable string fields', () => {
@@ -20,9 +20,7 @@ describe('canSuggestValues — one policy for Explore and the SQL builder', () =
     expect(canSuggestValues({ name: 'trace_id', dataType: 'String' })).toBe(false)
     expect(canSuggestValues({ name: 'user_id', dataType: 'String' })).toBe(false)
     expect(canSuggestValues({ name: 'span_events', dataType: 'Json' })).toBe(false)
-    expect(canSuggestValues({ name: 'span_attributes.request_id', dataType: 'STRING', cardinality: 'high' })).toBe(
-      false
-    )
+    expect(canSuggestValues({ name: 'span_attributes.request_id', dataType: 'STRING' })).toBe(false)
   })
 
   it('skips IN lists and keeps unknown types suggestable', () => {

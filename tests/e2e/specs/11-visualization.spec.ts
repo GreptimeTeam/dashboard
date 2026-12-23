@@ -94,6 +94,47 @@ test.describe('visualization', () => {
     }
   })
 
+  test('rename keeps the resource key and the draft survives a failed save', async ({ app }) => {
+    const key = 'prod.v2'
+    const title = 'Production DB'
+    const listUrl = (url: URL) => url.pathname === '/v1/dashboards'
+    const writeUrl = (url: URL) => url.pathname.startsWith('/v1/dashboards/')
+    const writes: Array<{ path: string; key: string; title: string }> = []
+    await app.route(listUrl, (route) => route.fulfill({ json: { dashboards: [{ name: key }, { name: 'other' }] } }))
+    await app.route(writeUrl, (route) => {
+      const request = route.request()
+      const data = JSON.parse(request.postDataJSON().content)
+      writes.push({ path: new URL(request.url()).pathname, key: data.metadata.name, title: data.spec.display.name })
+      return writes.length === 1
+        ? route.fulfill({ status: 500, json: { error: 'Simulated failure' } })
+        : route.fulfill({ json: {} })
+    })
+    try {
+      await visit(app, `/dashboard/perses?dashboard=${key}`)
+      const viewer = app.frameLocator('iframe.perses-dashboard-iframe')
+      const toolbar = viewer.locator('.gpt-dashboard-title-toolbar')
+      await editButton(app).click()
+      await expect(toolbar.locator('.gpt-dashboard-toolbar-actions')).toHaveCount(0)
+      await toolbar.getByRole('button').click()
+      await toolbar.getByRole('textbox').fill(title)
+      await toolbar.getByRole('textbox').press('Enter')
+      const save = viewer.getByRole('button', { name: 'Save', exact: true })
+      await save.click()
+      await expect.poll(() => writes.length).toBe(1)
+      await expect(save).toBeEnabled()
+      await expect(toolbar).toHaveText(title)
+      await save.click()
+      await expect(sidebarItem(app, title)).toBeVisible()
+      await expect(editButton(app)).toBeVisible()
+      await expect(toolbar).toContainText(title)
+      expect(writes).toEqual(Array(2).fill({ path: `/v1/dashboards/${key}`, key, title }))
+      expect(app.url()).toContain(`dashboard=${key}`)
+    } finally {
+      await app.unroute(listUrl)
+      await app.unroute(writeUrl)
+    }
+  })
+
   test('create a dashboard, add a panel, then delete it', async ({ app }) => {
     test.setTimeout(60_000)
     await deleteDashboard(CRUD)
@@ -121,7 +162,7 @@ test.describe('visualization', () => {
         const viewer = app.frameLocator('iframe')
         await editButton(app).click({ timeout: 20_000 })
         await viewer.getByRole('button', { name: 'Add Panel' }).first().click()
-        await viewer.getByLabel('Name').first().fill(PANEL)
+        await viewer.getByRole('textbox', { name: 'Name', exact: true }).fill(PANEL)
         await viewer.getByRole('button', { name: 'Add', exact: true }).click()
 
         const saved = app.waitForResponse(

@@ -130,7 +130,7 @@ export function buildBreakdownGroupByExpr(
   kindOrOptions?: MetricKind | BreakdownQueryOptions
 ): string {
   const options: BreakdownQueryOptions =
-    typeof kindOrOptions === 'string' || kindOrOptions === undefined ? { kind: kindOrOptions } : kindOrOptions
+    typeof kindOrOptions === 'string' ? { kind: kindOrOptions } : kindOrOptions ?? {}
   const resolved = options.kind ?? inferMetricKind(metric)
   const inner = innerExpr(metric, matchers, resolved, options.temporality)
   const agg = groupByAgg(resolved, options.agg)
@@ -154,7 +154,7 @@ export function buildBreakdownValueExprs(
   kindOrOptions?: MetricKind | BreakdownQueryOptions
 ): BreakdownValueQuery[] {
   const options: BreakdownQueryOptions =
-    typeof kindOrOptions === 'string' || kindOrOptions === undefined ? { kind: kindOrOptions } : kindOrOptions
+    typeof kindOrOptions === 'string' ? { kind: kindOrOptions } : kindOrOptions ?? {}
   const resolved = options.kind ?? inferMetricKind(metric)
   const valueMatcher = `${labelKey.trim()}="${escapePromLabelValue(value)}"`
   const merged = mergeMatchers(matchers, valueMatcher)

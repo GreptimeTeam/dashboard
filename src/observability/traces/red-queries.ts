@@ -212,7 +212,7 @@ export function aggregateDurationHeatmapRows(rows: DurationHeatmapRow[]): {
   maxValue: number
 } {
   const buckets = [...DURATION_HEATMAP_LE_SECONDS]
-  const bucketIndex = new Map(buckets.map((le, index) => [le, index]))
+  const bucketIndex = new Map<string, number>(buckets.map((le, index) => [le, index]))
   const timeSet = new Set<number>()
   const cellMap = new Map<string, number>()
 

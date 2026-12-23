@@ -122,7 +122,7 @@ function StandaloneApp() {
     const handleMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'update-dashboard') {
         try {
-          if (event.source !== window.parent) return
+          if (event.origin !== window.location.origin || event.source !== window.parent) return
           const { data } = event.data
           if (!data || data.name !== frameIdentity.name || data.session !== frameIdentity.session) return
           const pureData = JSON.parse(JSON.stringify(data))
@@ -142,7 +142,7 @@ function StandaloneApp() {
           name: frameIdentity.name,
           session: frameIdentity.session,
         },
-        '*'
+        window.location.origin
       )
     }
 

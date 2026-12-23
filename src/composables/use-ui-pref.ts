@@ -1,4 +1,4 @@
-import { computed, type ComputedRef } from 'vue'
+import { computed, type WritableComputedRef } from 'vue'
 import { useAppStore } from '@/store'
 import type { UiConfig } from '@/store/modules/app/types'
 
@@ -12,7 +12,7 @@ import type { UiConfig } from '@/store/modules/app/types'
 export default function useUiPref<K extends keyof UiConfig>(
   key: K,
   fallback: NonNullable<UiConfig[K]>
-): ComputedRef<NonNullable<UiConfig[K]>> {
+): WritableComputedRef<NonNullable<UiConfig[K]>> {
   const store = useAppStore()
   return computed({
     get: () => (store.getUiConfigValue(key) ?? fallback) as NonNullable<UiConfig[K]>,

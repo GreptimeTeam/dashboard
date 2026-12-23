@@ -1,5 +1,5 @@
 import ClientLayout from '@/tauri/layout.vue'
-import { AppRouteRecordRaw } from './types'
+import type { RouteRecordRaw } from 'vue-router'
 
 export default {
   path: '/client',
@@ -18,4 +18,4 @@ export default {
       },
     },
   ],
-} as AppRouteRecordRaw
+} satisfies RouteRecordRaw

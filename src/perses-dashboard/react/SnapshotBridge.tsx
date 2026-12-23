@@ -1,3 +1,4 @@
+import { frameSession, isFrameMessage } from '@/perses-dashboard/identity'
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { DashboardResource, DatasourceApi } from '@perses-dev/core'
@@ -46,7 +47,8 @@ export default function SnapshotBridge({ dashboard, sourceDashboardName, datasou
 
   React.useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
-      if (event.data?.type !== 'create-snapshot-request') return
+      if (!isFrameMessage(event, window.parent, frameSession()) || event.data?.type !== 'create-snapshot-request')
+        return
       if (window.parent === window) return
 
       const { requestId, snapshotName } = event.data
@@ -78,6 +80,7 @@ export default function SnapshotBridge({ dashboard, sourceDashboardName, datasou
         window.parent.postMessage(
           {
             type: 'create-snapshot-response',
+            session: frameSession(),
             requestId,
             success: true,
             dashboard: result.dashboard,
@@ -85,17 +88,18 @@ export default function SnapshotBridge({ dashboard, sourceDashboardName, datasou
             debug: result.debug,
             snapshotData,
           },
-          '*'
+          window.location.origin
         )
       } catch (error) {
         window.parent.postMessage(
           {
             type: 'create-snapshot-response',
+            session: frameSession(),
             requestId,
             success: false,
             error: error instanceof Error ? error.message : String(error),
           },
-          '*'
+          window.location.origin
         )
       }
     }

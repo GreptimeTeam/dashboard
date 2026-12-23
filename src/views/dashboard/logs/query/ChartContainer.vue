@@ -126,7 +126,7 @@ a-card(:bordered="false")
     }
   }
 
-  function handleTimeRangeUpdate(timeRange: string[]) {
+  function handleTimeRangeUpdate(timeRange: [number, number]) {
     emit('timeRangeUpdate', timeRange)
   }
 

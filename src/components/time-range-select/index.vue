@@ -23,11 +23,11 @@ TimeSelect(
   // Props - same as TimeSelect but with defaults for "Any time"
   const props = withDefaults(
     defineProps<{
-      buttonType?: string
+      buttonType?: 'text' | 'outline' | 'primary' | 'secondary' | 'dashed'
       buttonClass?: string
       flexDirection?: string
       emptyStr?: string
-      buttonSize?: string
+      buttonSize?: 'medium' | 'small' | 'mini' | 'large'
       showAnyTime?: boolean // New prop to control "Any time" option
     }>(),
     {

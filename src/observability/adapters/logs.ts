@@ -238,7 +238,7 @@ export async function buildLogsWhere(ctx: DrilldownContext): Promise<string> {
 
   const unixRange = ctx.query.unixTimeRange()
   if (unixRange.length === 2) {
-    const timeColumn = await resolveLogsTimeColumnFallback(tableName, ctx.semantics.logs.fieldMap.value)
+    const timeColumn = resolveLogsTimeColumnFallback(fieldMap, columns)
     if (timeColumn) {
       whereParts.push(`${quoteIdent(timeColumn)} >= FROM_UNIXTIME(${unixRange[0]})`)
       whereParts.push(`${quoteIdent(timeColumn)} <= FROM_UNIXTIME(${unixRange[1]})`)

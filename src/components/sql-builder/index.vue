@@ -713,7 +713,7 @@ a-modal(
         sql += ` ORDER BY table_name`
 
         const result = await editorAPI.runSQL(sql, form.database)
-        tables.value = result.output[0].records.rows.map((row: string[]) => row[0])
+        tables.value = result.output[0].records.rows.map((row) => String(row[0]))
       }
 
       // Keep a table already chosen for this database (e.g. restored from the URL);

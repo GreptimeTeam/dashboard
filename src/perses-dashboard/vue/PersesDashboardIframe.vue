@@ -3,6 +3,7 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
 </template>
 
 <script lang="ts" setup name="PersesDashboardIframe">
+  import { stripJsonExtension, isFrameMessage } from '@/perses-dashboard/identity'
   import type { PersesDashboardFile } from '@/perses-dashboard/react/WorkbenchProvider'
   import { useAppStore } from '@/store'
 
@@ -37,6 +38,7 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
     authHeader?: string
     instance?: string
     toolbarLabels?: {
+      rename: string
       saveSnapshot: string
       exportSnapshot: string
     }
@@ -55,6 +57,7 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
   })
 
   const emit = defineEmits<{
+    editDirty: [dirty: boolean]
     toolbarAction: [action: 'saveSnapshot' | 'exportSnapshotJson']
   }>()
 
@@ -73,7 +76,7 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
   )
 
   const createEmptyDashboard = () => {
-    const dashboardName = props.name.split('.')[0] || 'empty-dashboard'
+    const dashboardName = stripJsonExtension(props.name) || 'empty-dashboard'
     return {
       kind: 'Dashboard',
       metadata: {
@@ -128,7 +131,7 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
           type: 'update-dashboard',
           data: dashboardData,
         },
-        '*'
+        window.location.origin
       )
     }
   }
@@ -158,6 +161,7 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
   )
 
   const handleMessage = async (event: MessageEvent) => {
+    if (!isFrameMessage(event, dashboardIframe.value?.contentWindow, props.sessionId)) return
     if (event.data.type === 'dashboard-iframe-ready') {
       const iframe = dashboardIframe.value
       if (
@@ -172,8 +176,11 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
       return
     }
 
+    if (event.data.type === 'dashboard-edit-mode') {
+      emit('editDirty', event.data.isDirty === true)
+      return
+    }
     if (event.data.type === 'perses-toolbar-action') {
-      if (event.source !== dashboardIframe.value?.contentWindow) return
       const { action } = event.data
       if (action === 'saveSnapshot' || action === 'exportSnapshotJson') {
         emit('toolbarAction', action)
@@ -182,7 +189,9 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
     }
 
     if (event.data.type === 'save-dashboard-request') {
-      const { requestId, data } = event.data
+      const { requestId, data, session } = event.data
+      if (!data || typeof requestId !== 'string' || !props.dashboardEditable || readyIdentity !== frameIdentity.value)
+        return
       const requestFileName = data.name || props.name
       if (requestFileName !== props.name) return
 
@@ -203,10 +212,11 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
           dashboardIframe.value.contentWindow.postMessage(
             {
               type: 'save-dashboard-response',
+              session,
               requestId,
               success: true,
             },
-            '*'
+            window.location.origin
           )
         }
       } catch (error) {
@@ -214,11 +224,12 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
           dashboardIframe.value.contentWindow.postMessage(
             {
               type: 'save-dashboard-response',
+              session,
               requestId,
               success: false,
               error: error instanceof Error ? error.message : String(error),
             },
-            '*'
+            window.location.origin
           )
         }
       }
@@ -236,7 +247,7 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
       let timeout: number | undefined
 
       const handleResponse = (event: MessageEvent) => {
-        if (event.source !== dashboardIframe.value?.contentWindow) return
+        if (!isFrameMessage(event, dashboardIframe.value?.contentWindow, props.sessionId)) return
         if (event.data?.type !== 'create-snapshot-response' || event.data?.requestId !== requestId) return
 
         window.clearTimeout(timeout)
@@ -263,10 +274,11 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
       dashboardIframe.value.contentWindow.postMessage(
         {
           type: 'create-snapshot-request',
+          session: props.sessionId,
           requestId,
           snapshotName,
         },
-        '*'
+        window.location.origin
       )
     })
   }

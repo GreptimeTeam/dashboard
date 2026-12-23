@@ -42,6 +42,7 @@
 </template>
 
 <script setup lang="ts" name="LogTableData">
+  import type { FilterMenuPayload } from '@/components/data-grid/composables/use-context-menu'
   import { ref, computed, defineAsyncComponent } from 'vue'
   import type { ColumnType, TSColumn } from '@/types/query'
   import LogDetail from './LogDetail.vue'
@@ -54,14 +55,14 @@
 
   const props = withDefaults(
     defineProps<{
-      wrapLine: boolean
+      wrapLine?: boolean
       size: 'small' | 'mini' | 'medium' | 'large'
       data: TableData[]
       columns: ColumnType[]
-      sqlMode: string
+      sqlMode?: string
       tsColumn: TSColumn | null
-      columnMode: 'separate' | 'merged' | 'merged-with-keys'
-      displayedColumns: string[] | null
+      columnMode?: 'separate' | 'merged' | 'merged-with-keys'
+      displayedColumns?: string[] | null
       loading?: boolean
       /** More rows can be fetched by scrolling (footer affordance + auto load). */
       hasMore?: boolean
@@ -107,7 +108,7 @@
   )
 
   const emit = defineEmits<{
-    (e: 'filterConditionAdd', payload: unknown): void
+    (e: 'filterConditionAdd', payload: FilterMenuPayload): void
     (e: 'rowSelect', row: TableData): void
     (e: 'reachEnd'): void
     (e: 'traceClick', value: string, row?: TableData): void

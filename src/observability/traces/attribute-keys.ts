@@ -38,58 +38,6 @@ function isAttributeObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/**
- * Attribute dimensions discovered by sampling rows from a v2 table.
- *
- * Rows come back from `SELECT <containers> … LIMIT n`; only string keys are kept (a JSON
- * key is always a string, but the row shape is attacker-free yet untyped). Keys are
- * deduplicated across rows and sorted so the dropdown order is stable between refreshes.
- */
-export function discoverSampledAttributes(
-  containers: readonly string[],
-  rows: ReadonlyArray<Record<string, unknown>>
-): TraceBreakdownAttribute[] {
-  // Keys whose sampled values are always objects/arrays cannot be grouped as text, so they
-  // are tracked and dropped at the end (e.g. `http.request.header`).
-  const stats = new Map<string, Map<string, AttributeStat>>()
-
-  rows.forEach((row) => {
-    containers.forEach((container) => {
-      const value = row?.[container]
-      if (!isAttributeObject(value)) {
-        return
-      }
-      const keys = stats.get(container) ?? new Map<string, AttributeStat>()
-      stats.set(container, keys)
-      Object.entries(value).forEach(([key, attributeValue]) => {
-        if (!key) {
-          return
-        }
-        const stat = keys.get(key) ?? createAttributeStat()
-        keys.set(key, stat)
-        observeAttributeValue(stat, attributeValue)
-      })
-    })
-  })
-
-  const result: TraceBreakdownAttribute[] = []
-  containers.forEach((container) => {
-    const entries = [...(stats.get(container) ?? new Map<string, AttributeStat>()).entries()]
-      .filter(([, stat]) => !stat.compoundOnly)
-      .sort(([left], [right]) => left.localeCompare(right))
-    entries.forEach(([key, stat]) => {
-      result.push({
-        column: attributeChipKey(container, key),
-        label: attributeLabelOf(container, key),
-        scope: attributeScopeOf(container),
-        sampled: true,
-        dataType: attributeDataTypeOf(stat),
-      })
-    })
-  })
-  return result
-}
-
 interface AttributeStat {
   sawString: boolean
   sawNumber: boolean
@@ -164,6 +112,58 @@ function attributeDataTypeOf(stat: AttributeStat): string | undefined {
   return undefined
 }
 
+/**
+ * Attribute dimensions discovered by sampling rows from a v2 table.
+ *
+ * Rows come back from `SELECT <containers> … LIMIT n`; only string keys are kept (a JSON
+ * key is always a string, but the row shape is attacker-free yet untyped). Keys are
+ * deduplicated across rows and sorted so the dropdown order is stable between refreshes.
+ */
+export function discoverSampledAttributes(
+  containers: readonly string[],
+  rows: ReadonlyArray<Record<string, unknown>>
+): TraceBreakdownAttribute[] {
+  // Keys whose sampled values are always objects/arrays cannot be grouped as text, so they
+  // are tracked and dropped at the end (e.g. `http.request.header`).
+  const stats = new Map<string, Map<string, AttributeStat>>()
+
+  rows.forEach((row) => {
+    containers.forEach((container) => {
+      const value = row?.[container]
+      if (!isAttributeObject(value)) {
+        return
+      }
+      const keys = stats.get(container) ?? new Map<string, AttributeStat>()
+      stats.set(container, keys)
+      Object.entries(value).forEach(([key, attributeValue]) => {
+        if (!key) {
+          return
+        }
+        const stat = keys.get(key) ?? createAttributeStat()
+        keys.set(key, stat)
+        observeAttributeValue(stat, attributeValue)
+      })
+    })
+  })
+
+  const result: TraceBreakdownAttribute[] = []
+  containers.forEach((container) => {
+    const entries = [...(stats.get(container) ?? new Map<string, AttributeStat>()).entries()]
+      .filter(([, stat]) => !stat.compoundOnly)
+      .sort(([left], [right]) => left.localeCompare(right))
+    entries.forEach(([key, stat]) => {
+      result.push({
+        column: attributeChipKey(container, key),
+        label: attributeLabelOf(container, key),
+        scope: attributeScopeOf(container),
+        sampled: true,
+        dataType: attributeDataTypeOf(stat),
+      })
+    })
+  })
+  return result
+}
+
 // ---------------------------------------------------------------------------
 // Type registry — lets the filter combobox offer numeric operators for sampled keys
 // (chip keys are not table columns, so the schema has no type for them).
@@ -229,7 +229,7 @@ export function attributeContainersOf(columns: readonly string[]): string[] {
  * as `log_attributes` (name pattern `*attributes`, or a JSON column that holds attributes).
  */
 export function jsonAttributeContainersOf(columns: readonly string[]): string[] {
-  const containers = [...TRACE_ATTRIBUTE_CONTAINERS]
+  const containers: string[] = [...TRACE_ATTRIBUTE_CONTAINERS]
   columns.forEach((name) => {
     if (isJsonAttributeContainerName(name) && !containers.includes(name)) {
       containers.push(name)

@@ -1,3 +1,4 @@
+import { stripJsonExtension } from '@/perses-dashboard/identity'
 import type { QueryClient } from '@tanstack/react-query'
 import type { DashboardResource } from '@perses-dev/core'
 import { collectPanelDataFromQueryCache } from './collectFromQueryCache'
@@ -115,14 +116,14 @@ export async function buildSnapshotDashboard(
 
   snapshotDashboard.metadata = {
     ...snapshotDashboard.metadata,
-    name: snapshotName.split('.')[0],
+    name: stripJsonExtension(snapshotName),
     version: 0,
   }
 
   if (snapshotDashboard.spec.display) {
-    snapshotDashboard.spec.display.name = snapshotName.split('.')[0]
+    snapshotDashboard.spec.display.name = stripJsonExtension(snapshotName)
   } else {
-    snapshotDashboard.spec.display = { name: snapshotName.split('.')[0] }
+    snapshotDashboard.spec.display = { name: stripJsonExtension(snapshotName) }
   }
 
   snapshotDashboard.spec.snapshot = {

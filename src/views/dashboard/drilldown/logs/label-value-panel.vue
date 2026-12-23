@@ -47,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref, toRef } from 'vue'
+  import { computed, ref, toRef, type PropType, type MaybeRefOrGetter } from 'vue'
   import { useI18n } from 'vue-i18n'
   import LogsTable from '@/views/dashboard/logs/query/LogsTable.vue'
   import { OVERVIEW_PREVIEW_LIMIT, overviewPreviewColumns } from '@/observability/adapters/logs'
@@ -67,7 +67,7 @@
     labelValue: { type: String, required: true },
     logCount: { type: Number, required: true },
     // HTMLElement | Ref | getter — forwarded to IntersectionObserver root
-    scrollRoot: { type: [Object, Function], default: undefined },
+    scrollRoot: { type: [Object, Function] as PropType<MaybeRefOrGetter<HTMLElement | null>>, default: undefined },
   })
 
   const { t } = useI18n()

@@ -1,10 +1,7 @@
+import type { OnSaveDashboard } from '@perses-dev/dashboards'
+import { stripJsonExtension, frameSession, isFrameMessage } from '@/perses-dashboard/identity'
 import * as React from 'react'
-import {
-  DashboardResource,
-  EphemeralDashboardResource,
-  DEFAULT_DASHBOARD_DURATION,
-  DEFAULT_REFRESH_INTERVAL,
-} from '@perses-dev/core'
+import { DashboardResource, DEFAULT_DASHBOARD_DURATION, DEFAULT_REFRESH_INTERVAL } from '@perses-dev/core'
 import { ChartsProvider, TimeZoneProvider, generateChartsTheme, getTheme } from '@perses-dev/components'
 import { useTimeZoneParams } from '@perses-dev/plugin-system'
 import { createTheme, ThemeProvider, GlobalStyles } from '@mui/material'
@@ -90,6 +87,9 @@ function createDashboardQueryClient(): QueryClient {
 
   return client
 }
+
+// Perses 0.54 calls performSave() without awaiting it. Vue already reports API failures.
+class ReportedSaveError extends Error {}
 
 interface DashboardProps {
   dashboardEditable?: boolean
@@ -604,44 +604,58 @@ export default function Dashboard(props: DashboardProps = {}) {
     isSnapshotDashboardContent(file.content) ? createBaseQueryClient() : createDashboardQueryClient()
   )
 
-  const save = React.useCallback(
-    async (dashboardJSON: DashboardResource | EphemeralDashboardResource): Promise<boolean> => {
+  React.useEffect(() => {
+    const onRejected = (event: PromiseRejectionEvent) => {
+      if (event.reason instanceof ReportedSaveError) event.preventDefault()
+    }
+    window.addEventListener('unhandledrejection', onRejected)
+    return () => window.removeEventListener('unhandledrejection', onRejected)
+  }, [])
+
+  const save = React.useCallback<OnSaveDashboard>(
+    async (dashboardJSON): Promise<boolean> => {
       return new Promise((resolve, reject) => {
+        if (window.parent === window) {
+          reject(new Error('Not in iframe context'))
+          return
+        }
+        let timeout: number
         const requestId = `save-${Date.now()}-${Math.random()}`
         const normalizedDashboardJSON = ensureTraceTableLinks(dashboardJSON)
 
         const handleMessage = (event: MessageEvent) => {
-          if (event.data.type === 'save-dashboard-response' && event.data.requestId === requestId) {
+          if (
+            isFrameMessage(event, window.parent, frameSession()) &&
+            event.data.type === 'save-dashboard-response' &&
+            event.data.requestId === requestId
+          ) {
             window.removeEventListener('message', handleMessage)
+            window.clearTimeout(timeout)
             if (event.data.success) {
               setSaveRefreshToken((prev) => prev + 1)
               resolve(true)
             } else {
-              reject(new Error(event.data.error || 'Save failed'))
+              reject(new ReportedSaveError(event.data.error || 'Save failed'))
             }
           }
         }
 
         window.addEventListener('message', handleMessage)
 
-        if (window.parent !== window) {
-          window.parent.postMessage(
-            {
-              type: 'save-dashboard-request',
-              requestId,
-              data: {
-                dashboardJSON: normalizedDashboardJSON,
-                name,
-                commitId: file.meta?.commit?.id || '',
-              },
+        window.parent.postMessage(
+          {
+            type: 'save-dashboard-request',
+            session: frameSession(),
+            requestId,
+            data: {
+              dashboardJSON: normalizedDashboardJSON,
+              name,
+              commitId: file.meta?.commit?.id || '',
             },
-            '*'
-          )
-        } else {
-          reject(new Error('Not in iframe context'))
-        }
-
-        setTimeout(() => {
+          },
+          window.location.origin
+        )
+        timeout = window.setTimeout(() => {
           window.removeEventListener('message', handleMessage)
           reject(new Error('Save request timeout'))
         }, 30000)
@@ -654,13 +668,13 @@ export default function Dashboard(props: DashboardProps = {}) {
     () => ({
       kind: 'Dashboard',
       metadata: {
-        name: name.split('.')[0],
+        name: stripJsonExtension(name),
         project: 'default',
         version: 0,
       },
       spec: {
         display: {
-          name: name.split('.')[0],
+          name: stripJsonExtension(name),
         },
         duration: DEFAULT_DASHBOARD_DURATION,
         refreshInterval: DEFAULT_REFRESH_INTERVAL,
@@ -716,9 +730,7 @@ export default function Dashboard(props: DashboardProps = {}) {
   const { data } = parsedDashboard
 
   const effectiveReadonly = !dashboardEditable || snapshotMode
-  const dashboardViewKey = snapshotMode
-    ? getSnapshotViewRemountKey(data, saveRefreshToken)
-    : `${data.metadata.name}-${saveRefreshToken}`
+  const dashboardViewKey = snapshotMode ? getSnapshotViewRemountKey(data) : `${data.metadata.name}-${saveRefreshToken}`
 
   const dashboardView = (
     <HelperDashboardView

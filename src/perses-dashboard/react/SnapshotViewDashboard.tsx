@@ -28,11 +28,11 @@ export function getSnapshotGlobalStyles(): Record<string, Record<string, unknown
   }
 }
 
-export function getSnapshotViewRemountKey(dashboard: DashboardResource, saveRefreshToken: number): string {
+export function getSnapshotViewRemountKey(dashboard: DashboardResource): string {
   const snapshotEmbed = getSnapshotEmbed(dashboard)
   const snapshotFrozenRange = normalizeSnapshotTimeRange(snapshotEmbed?.timeRange)
   const snapshotTimeRangeKey = snapshotFrozenRange ? `${snapshotFrozenRange.from}-${snapshotFrozenRange.to}` : ''
-  return `${dashboard.metadata.name}-${saveRefreshToken}-${snapshotTimeRangeKey}`
+  return `${dashboard.metadata.name}-${snapshotTimeRangeKey}`
 }
 
 /** Snapshot-only shell: context, body class, and toolbar overrides. */

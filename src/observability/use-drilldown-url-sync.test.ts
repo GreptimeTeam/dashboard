@@ -264,7 +264,7 @@ describe('useDrilldownUrlSync', () => {
     const ctx = createCtx()
     ctx.connection.signal.value = 'traces'
     ctx.ui.redMetric.value = 'errors'
-    const route = reactive({ query: { timeLength: '30', signal: 'traces' } })
+    const route = reactive<{ query: Record<string, string> }>({ query: { timeLength: '30', signal: 'traces' } })
     const router = { push: vi.fn(), replace: vi.fn() }
     const urlSync = useDrilldownUrlSync(ctx, route as never, router as never)
 

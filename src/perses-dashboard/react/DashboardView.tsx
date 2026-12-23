@@ -1,5 +1,6 @@
+import { stripJsonExtension } from '@/perses-dashboard/identity'
 import * as React from 'react'
-import { Box } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 import { OnSaveDashboard, ViewDashboard } from '@perses-dev/dashboards'
 import { ErrorAlert, ErrorBoundary } from '@perses-dev/components'
 import { PluginRegistry, ValidationProvider } from '@perses-dev/plugin-system'
@@ -41,7 +42,7 @@ export default function HelperDashboardView(props: GenericDashboardViewProps): J
     toolbarLabels,
   } = props
   const { database, username, password, authHeader, instance, name, timezone } = useWorkbenchContext()
-  const sourceDashboardName = name.split('.')[0]
+  const sourceDashboardName = stripJsonExtension(name)
 
   const viewDashboardResource = React.useMemo(() => {
     if (!isSnapshotMode) {
@@ -137,6 +138,7 @@ export default function HelperDashboardView(props: GenericDashboardViewProps): J
   }
 
   const dashboardKey = viewDashboardResource.metadata.name
+  const title = viewDashboardResource.spec.display?.name?.trim() || viewDashboardResource.metadata.name
   const viewDashboardProps = {
     dashboardResource: viewDashboardResource,
     datasourceApi,
@@ -153,13 +155,13 @@ export default function HelperDashboardView(props: GenericDashboardViewProps): J
     isAnnotationEnabled: false,
     isDatasourceEnabled: !isSnapshotMode,
     userPreferenceTimezone: toIanaTimezone(timezone),
-    ...(!isSnapshotMode && toolbarLabels
-      ? {
-          dashboardTitleComponent: (
-            <DashboardTitleToolbar dashboardName={viewDashboardResource.metadata.name} labels={toolbarLabels} />
-          ),
-        }
-      : {}),
+    dashboardTitleComponent: isSnapshotMode ? (
+      <Typography variant="h2" noWrap>
+        {title}
+      </Typography>
+    ) : (
+      toolbarLabels && <DashboardTitleToolbar editable={!isReadonly} dashboardName={title} labels={toolbarLabels} />
+    ),
   } as unknown as import('@perses-dev/dashboards').ViewDashboardProps
 
   return (
