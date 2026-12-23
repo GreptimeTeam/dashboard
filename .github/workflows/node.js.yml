@@ -26,11 +26,12 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      # Vite's AutoImport plugin generates the gitignored auto-imports.d.ts that vue-tsc needs.
+      - run: pnpm build
       - name: Check TypeScript and Vue templates
         run: pnpm type:check
       - name: Run unit tests
         run: pnpm test
-      - run: pnpm build
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 
