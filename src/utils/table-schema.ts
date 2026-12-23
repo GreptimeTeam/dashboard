@@ -31,7 +31,7 @@ export function parseDescColumns(records: RecordsType | undefined): ColumnSchema
 
   if (nameIndex < 0) return []
   return (records.rows || [])
-    .map((row) => {
+    .map((row): ColumnSchema | null => {
       const name = row[nameIndex] === undefined ? '' : String(row[nameIndex])
       if (!name) return null
       return {

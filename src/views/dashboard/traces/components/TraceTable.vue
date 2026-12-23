@@ -79,6 +79,7 @@ a-card(:bordered="false")
 </template>
 
 <script setup lang="ts">
+  import type { FilterMenuPayload } from '@/components/data-grid/composables/use-context-menu'
   import ResultCount from '@/components/result-toolbar/ResultCount.vue'
   import TableDisplayOptions from '@/components/result-toolbar/TableDisplayOptions.vue'
   import useUiPref from '@/composables/use-ui-pref'
@@ -130,7 +131,7 @@ a-card(:bordered="false")
       default: false,
     },
     queryState: {
-      type: Object as PropType<QueryState>,
+      type: Object as PropType<Pick<QueryState, 'table' | 'editorType'>>,
       default: () => ({}),
     },
     /** Drilldown embed: adds the logs action to the row menu. Trace click always emits `traceClick`. */
@@ -157,7 +158,7 @@ a-card(:bordered="false")
 
   const emit = defineEmits<{
     (e: 'reachEnd'): void
-    (e: 'filterConditionAdd', payload: unknown): void
+    (e: 'filterConditionAdd', payload: FilterMenuPayload): void
     (e: 'traceClick', payload: { traceId: string; timestamp?: unknown }): void
     (e: 'logsTraceClick', payload: { traceId: string; service?: string }): void
     (e: 'openLogsSettings'): void
@@ -190,7 +191,7 @@ a-card(:bordered="false")
   // Stable references — inline objects would rebuild DataGrid columns every render.
   const tsColumn = { name: 'timestamp', data_type: 'TimestampNanosecond' } as const
   const pinnedColumnFields = computed(() => {
-    const pinned = [tsColumn.name]
+    const pinned: string[] = [tsColumn.name]
     const traceId = columnNames.value.find(isTraceIdColumn)
     if (traceId) {
       pinned.push(traceId)

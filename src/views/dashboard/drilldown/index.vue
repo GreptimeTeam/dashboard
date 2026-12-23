@@ -7,7 +7,7 @@
     .traces-view-tabs(v-if="showTracesViews && !traceDetailOpen")
       SignalTabNav(
         mode="tabs"
-        :aria-label="t('drilldown.nav.tracesViews')"
+        :ariaLabel="t('drilldown.nav.tracesViews')"
         :items="tracesViewItems"
         :model-value="activeTracesView"
         @update:model-value="onTracesViewSelect"
@@ -48,7 +48,7 @@
         template(#tabs)
           SignalTabNav(
             mode="tabs"
-            aria-label="Logs detail"
+            ariaLabel="Logs detail"
             :items="logsDetailTabs"
             :model-value="logsTab"
             @update:model-value="onLogsTabSelect"

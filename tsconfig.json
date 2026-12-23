@@ -16,12 +16,12 @@
       "@/*": ["src/*"]
     },
     "types": ["node"],
-    "lib": ["es2020", "dom"],
+    "lib": ["es2020", "dom", "dom.iterable"],
     "skipLibCheck": true,
     "noUnusedLocals": false
   },
   "vueCompilerOptions": {
-    "plugins": ["@volar/vue-language-plugin-pug", "@vue/language-plugin-pug"]
+    "plugins": ["@vue/language-plugin-pug"]
   },
   "include": ["src/**/*", "src/**/*.vue", "*.ts"],
   "exclude": ["node_modules"]

@@ -11,4 +11,6 @@ a-list(:data="favoriteList")
         icon-delete(style="font-size: 20px")
 </template>
 
-<script lang="ts" setup></script>
+<script lang="ts" setup>
+  withDefaults(defineProps<{ favoriteList?: Array<{ title: string }> }>(), { favoriteList: () => [] })
+</script>

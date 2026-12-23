@@ -3,21 +3,21 @@ a-typography-text(
   copyable
   type="secondary"
   :copy-text="data"
-  @copy="emit('copy')"
-  :class="class"
+  :class="$props.class"
   :copy-delay="1000"
   :size="size"
-  :copy-tooltip-props="{ 'mini' : true }"
+  :copy-tooltip-props="{ mini: true }"
+  @copy="emit('copy')"
 )
   span(v-if="showData") {{ data }}
   template(#copy-icon="{ copied }")
-    a-button(:type="type" :size="size" )
+    a-button(:type="type" :size="size")
       template(#icon)
         svg.icon(v-if="copied === false")
           use(href="#copy-new")
         svg.icon(v-else)
           icon-check.success-color
-      template(#default v-if="buttonText")
+      template(v-if="buttonText" #default)
         | {{ copied ? copiedTooltip : copyTooltip }}
   template(#copy-tooltip="{ copied }")
     | {{ copied ? copiedTooltip : copyTooltip }}

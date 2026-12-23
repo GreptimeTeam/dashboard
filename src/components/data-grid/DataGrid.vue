@@ -702,7 +702,7 @@
         column: meta,
         renderedValue: text,
         showContextMenu: showFilter,
-        handleContextMenu: (record: TableData, columnName: string, event: Event) =>
+        handleContextMenu: (record: TableData, columnName: string, event: MouseEvent) =>
           contextMenu.openContextMenu(record, columnName, event),
       })
     } else if (isLink) {

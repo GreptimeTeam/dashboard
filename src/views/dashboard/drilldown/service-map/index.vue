@@ -598,11 +598,14 @@ a-card.drilldown-main-pane.gpt-results-pane.service-map-card(:bordered="false")
     }
   }
 
-  function canvasOffsetFromEvent(params: { event?: { offsetX?: number; offsetY?: number; event?: MouseEvent } }): {
+  function canvasOffsetFromEvent(params: {
+    event?: { offsetX?: number; offsetY?: number; event?: MouseEvent | TouchEvent }
+  }): {
     x: number
     y: number
   } {
-    const nativeEvent = params.event?.event
+    const rawEvent = params.event?.event
+    const nativeEvent = rawEvent instanceof MouseEvent ? rawEvent : undefined
     const canvasBounds = canvasRef.value?.getBoundingClientRect()
     if (nativeEvent && canvasBounds) {
       return { x: nativeEvent.clientX - canvasBounds.left, y: nativeEvent.clientY - canvasBounds.top }
@@ -647,10 +650,13 @@ a-card.drilldown-main-pane.gpt-results-pane.service-map-card(:bordered="false")
     await inspectNodeByKey(menuNodeKey.value)
   }
 
+  function nodeKeyOf(data: unknown): string {
+    return data && typeof data === 'object' && 'nodeKey' in data && typeof data.nodeKey === 'string' ? data.nodeKey : ''
+  }
   function onChartClick(params: {
     dataType?: string
-    data?: { nodeKey?: string; edgeKey?: string }
-    event?: { offsetX?: number; offsetY?: number; event?: MouseEvent }
+    data?: unknown
+    event?: { offsetX?: number; offsetY?: number; event?: MouseEvent | TouchEvent }
   }) {
     clearChartActiveState()
     if (params.dataType === 'edge') {
@@ -658,8 +664,9 @@ a-card.drilldown-main-pane.gpt-results-pane.service-map-card(:bordered="false")
       menuNodeKey.value = ''
       return
     }
-    if (params.dataType === 'node' && params.data?.nodeKey) {
-      const graphNode = graphNodeMap.value.get(params.data.nodeKey)
+    const nodeKey = nodeKeyOf(params.data)
+    if (params.dataType === 'node' && nodeKey) {
+      const graphNode = graphNodeMap.value.get(nodeKey)
       if (graphNode?.cluster) {
         const next = new Set(expandedClusters.value)
         if (next.has(graphNode.key)) next.delete(graphNode.key)
@@ -669,7 +676,7 @@ a-card.drilldown-main-pane.gpt-results-pane.service-map-card(:bordered="false")
         return
       }
       // Left-click opens the action menu. Leave right-click to the browser.
-      menuNodeKey.value = graphNode?.service?.key ?? params.data.nodeKey
+      menuNodeKey.value = graphNode?.service?.key ?? nodeKey
       positionMenu(canvasOffsetFromEvent(params))
       return
     }
@@ -679,13 +686,13 @@ a-card.drilldown-main-pane.gpt-results-pane.service-map-card(:bordered="false")
     // Blank canvas: dismiss menu only; stay in inspect until Back / Escape.
   }
 
-  function onChartMouseOver(params: { dataType?: string; data?: { nodeKey?: string; edgeKey?: string } }) {
+  function onChartMouseOver(params: { dataType?: string; data?: unknown }) {
     if (menuNodeKey.value) {
       chartRef.value?.dispatchAction({ type: 'downplay', seriesIndex: 0 })
       return
     }
     if (params.dataType === 'node') {
-      applyActiveFlow(params.data?.nodeKey ?? '')
+      applyActiveFlow(nodeKeyOf(params.data))
       return
     }
     // Leaving a node onto an edge/blank: drop flow dimming. Edge highlight is native emphasis.

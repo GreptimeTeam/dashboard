@@ -322,7 +322,7 @@ export async function fetchRedTimeseries(
   if (!where) {
     return []
   }
-  const intervalSeconds = volumeIntervalSecondsFromRange(ctx.query.time.value, ctx.query.rangeTime.value)
+  const intervalSeconds = volumeIntervalSecondsFromRange(ctx.query.time.value, ctx.query.unixTimeRange())
   const sql = buildRedTimeseriesSql({
     tableName,
     where,
@@ -367,7 +367,7 @@ export async function fetchDurationHeatmap(
   if (!where) {
     return null
   }
-  const intervalSeconds = volumeIntervalSecondsFromRange(ctx.query.time.value, ctx.query.rangeTime.value)
+  const intervalSeconds = volumeIntervalSecondsFromRange(ctx.query.time.value, ctx.query.unixTimeRange())
   const sql = buildDurationHeatmapSql({
     tableName,
     where,

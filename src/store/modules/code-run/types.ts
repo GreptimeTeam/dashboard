@@ -15,7 +15,7 @@ export interface ChartFormType {
 }
 
 export interface RecordsType {
-  rows: [][]
+  rows: unknown[][]
   schema: { column_schemas: SchemaType[] }
 }
 

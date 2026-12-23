@@ -21,7 +21,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, ref } from 'vue'
+  import { shallowRef, computed, ref } from 'vue'
   import type { EChartsOption } from 'echarts'
   import { storeToRefs } from 'pinia'
   import { useI18n } from 'vue-i18n'
@@ -56,7 +56,7 @@
 
   const loading = ref(false)
   const error = ref<string | null>(null)
-  const chartOption = ref<EChartsOption | null>(null)
+  const chartOption = shallowRef<EChartsOption | null>(null)
   const isEmpty = ref(false)
   let requestVersion = 0
 

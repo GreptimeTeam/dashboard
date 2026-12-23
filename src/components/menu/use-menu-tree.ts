@@ -1,7 +1,6 @@
 import { computed } from 'vue'
-import { RouteRecordRaw, RouteRecordNormalized } from 'vue-router'
+import { RouteRecordRaw } from 'vue-router'
 import usePermission from '@/hooks/permission'
-import { useAppStore } from '@/store'
 import appClientMenus from '@/router/app-menus'
 
 /** Deep-clone menu routes without JSON.stringify so meta.icon components survive. */
@@ -15,17 +14,10 @@ function cloneMenuRoutes(routes: RouteRecordRaw[]): RouteRecordRaw[] {
 
 export default function useMenuTree() {
   const permission = usePermission()
-  const appStore = useAppStore()
-  const appRoute = computed(() => {
-    if (appStore.menuFromServer) {
-      return appStore.appAsyncMenus
-    }
-    return appClientMenus
-  })
   const menuTree = computed(() => {
-    const copyRouter = cloneMenuRoutes(appRoute.value as RouteRecordRaw[])
-    copyRouter.sort((a: RouteRecordNormalized, b: RouteRecordNormalized) => {
-      return (a.meta.order || 0) - (b.meta.order || 0)
+    const copyRouter = cloneMenuRoutes(appClientMenus)
+    copyRouter.sort((a, b) => {
+      return (a.meta?.order || 0) - (b.meta?.order || 0)
     })
     function travel(_routes: RouteRecordRaw[], layer: number) {
       if (!_routes) return null

@@ -26,6 +26,8 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - name: Check TypeScript and Vue templates
+        run: pnpm type:check
       - name: Run unit tests
         run: pnpm test
       - run: pnpm build

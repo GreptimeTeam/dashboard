@@ -28,7 +28,9 @@ describe('createUrlQueryRunGate', () => {
     createUrlQueryRunGate({
       queryId: () => url.queryId,
       canExecute: () => true,
-      onExecute: () => ran.push('run'),
+      onExecute: () => {
+        ran.push('run')
+      },
     })
     await flush()
 
@@ -66,7 +68,9 @@ describe('createUrlQueryRunGate', () => {
     createUrlQueryRunGate({
       queryId: () => state.queryId,
       canExecute: () => state.ready,
-      onExecute: () => ran.push('run'),
+      onExecute: () => {
+        ran.push('run')
+      },
     })
     await flush()
     expect(ran).toEqual([])

@@ -124,7 +124,7 @@ a-layout-content.layout-content
   import { isDrilldownFilterOp } from '@/observability/filters'
   import resolveLogsRoles from '@/observability/logs/resolved-roles'
   import { resolveTraceLogsForServices, type TraceLogsTarget } from '@/observability/traces/logs-association'
-  import type { ColumnType, QueryState } from '@/types/query'
+  import type { ColumnType } from '@/types/query'
   import { isTracesHomeTab } from '@/observability/types'
   import { isSpanScope } from '@/observability/traces/red-queries'
   import useDrilldownKeepAlive from '@/observability/use-drilldown-keep-alive'
@@ -240,13 +240,9 @@ a-layout-content.layout-content
     return 'Traces'
   })
 
-  const tableQueryState = computed<QueryState>(() => ({
+  const tableQueryState = computed(() => ({
     table: ctx.semantics.traces.table.value || '',
-    orderBy: 'DESC',
-    limit: 100,
-    tsColumn: { name: 'timestamp', data_type: 'TimestampNanosecond' },
-    editorType: 'builder',
-    database: ctx.connection.tracesDatabase.value,
+    editorType: 'builder' as const,
   }))
 
   watch(

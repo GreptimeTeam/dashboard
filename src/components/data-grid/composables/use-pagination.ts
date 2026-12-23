@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { toValue, computed, ref, watch, type Ref } from 'vue'
 import type { TableData } from '../types'
 
 export type PaginationOptions = {
@@ -21,11 +21,9 @@ export default function usePagination(options: {
   pageSize?: Ref<number> | (() => number)
   activeRowKey?: Ref<number | null | undefined> | (() => number | null | undefined)
 }) {
-  const enabled = typeof options.enabled === 'function' ? options.enabled : () => options.enabled.value
-  const pageSizeOpt =
-    typeof options.pageSize === 'function' ? options.pageSize : () => options.pageSize?.value ?? DEFAULT_PAGE_SIZE
-  const activeRowKey =
-    typeof options.activeRowKey === 'function' ? options.activeRowKey : () => options.activeRowKey?.value ?? null
+  const enabled = () => toValue(options.enabled)
+  const pageSizeOpt = () => toValue(options.pageSize) ?? DEFAULT_PAGE_SIZE
+  const activeRowKey = () => toValue(options.activeRowKey) ?? null
 
   const currentPage = ref(1)
   const pageSize = ref(DEFAULT_PAGE_SIZE)

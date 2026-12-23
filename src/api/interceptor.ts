@@ -8,7 +8,7 @@ import { getEffectiveTimezone } from '@/utils/timezone'
 import i18n from '@/locale'
 
 export interface OutputType {
-  affectedrows: number
+  affectedrows?: number
   records: RecordsType
 }
 export interface HttpResponse<T = unknown> {

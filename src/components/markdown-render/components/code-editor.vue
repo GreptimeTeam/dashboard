@@ -211,6 +211,7 @@
       key: 'alt-Enter',
       run: () => {
         runCommand()
+        return true
       },
     },
   ]

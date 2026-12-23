@@ -251,6 +251,9 @@ describe('placeStructuralAnchors', () => {
           durationSum: 0,
           durationCount: 0,
           durationMax: 0,
+          provenance: 'declared',
+          declared: true,
+          hasTelemetry: false,
         },
         {
           key: 'runs',
@@ -263,6 +266,9 @@ describe('placeStructuralAnchors', () => {
           durationSum: 0,
           durationCount: 0,
           durationMax: 0,
+          provenance: 'declared',
+          declared: true,
+          hasTelemetry: false,
         },
       ]
     )
@@ -315,6 +321,9 @@ describe('placeStructuralAnchors', () => {
           durationSum: 0,
           durationCount: 0,
           durationMax: 0,
+          provenance: 'declared',
+          declared: true,
+          hasTelemetry: false,
         },
       ]
     )
@@ -354,6 +363,9 @@ describe('placeStructuralAnchors', () => {
           durationSum: 0,
           durationCount: 0,
           durationMax: 0,
+          provenance: 'declared',
+          declared: true,
+          hasTelemetry: false,
         },
       ],
       800,

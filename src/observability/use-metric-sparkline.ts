@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { shallowRef, computed, ref, watch, type Ref } from 'vue'
 import i18n from '@/locale'
 import type { EChartsOption } from 'echarts'
 import { storeToRefs } from 'pinia'
@@ -43,7 +43,7 @@ export default function useMetricSparkline(
 ) {
   const loading = ref(false)
   const error = ref<string | null>(null)
-  const chartOption = ref<EChartsOption | null>(null)
+  const chartOption = shallowRef<EChartsOption | null>(null)
   const panelType = ref<MetricPanelType>('timeseries')
   const heatmapLegend = ref<{ low: string; mid: string; high: string } | null>(null)
   const metricKind = ref<MetricKind>('unknown')

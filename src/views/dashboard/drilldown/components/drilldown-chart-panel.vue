@@ -63,6 +63,7 @@
   const slots = useSlots()
   const rootRef = ref<HTMLElement | null>(null)
   const plotRef = ref<HTMLElement | null>(null)
+  defineExpose({ plotRef })
   const { onTimeRangeChange } = useDrilldownChartTime(ctx)
 
   const heightStyle = computed(() => (typeof props.height === 'number' ? `${props.height}px` : props.height))

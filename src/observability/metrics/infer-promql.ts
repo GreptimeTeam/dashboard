@@ -46,7 +46,7 @@ function histogramMetricName(name: string): string {
 }
 
 export function inferPromQL(metric: string, matchers?: string, options?: InferPromQLOptions | MetricKind): string {
-  const opts: InferPromQLOptions = typeof options === 'string' || options === undefined ? { kind: options } : options
+  const opts: InferPromQLOptions = typeof options === 'string' ? { kind: options } : options ?? {}
   const escaped = escapePromMetric(metric)
   const selector = matchers?.trim() ? `{${matchers}}` : ''
   const resolved = opts.kind ?? inferMetricKind(metric)
@@ -76,7 +76,7 @@ export function inferPromQL(metric: string, matchers?: string, options?: InferPr
 
 /** Grafana-style legend label (e.g. `sum(rate)`, `avg`). */
 export function inferPromQLLegendLabel(metric: string, options?: InferPromQLOptions | MetricKind): string {
-  const opts: InferPromQLOptions = typeof options === 'string' || options === undefined ? { kind: options } : options
+  const opts: InferPromQLOptions = typeof options === 'string' ? { kind: options } : options ?? {}
   const resolved = opts.kind ?? inferMetricKind(metric)
   const useRate = shouldApplyRate(resolved, opts.temporality)
   switch (resolved) {

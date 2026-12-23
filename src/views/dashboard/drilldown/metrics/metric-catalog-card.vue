@@ -96,7 +96,7 @@ article.metric-catalog-card.drilldown-card(ref="targetRef")
       return
     }
     rememberRecentMetric(name)
-    const nextQuery = { ...route.query, metric: name }
+    const nextQuery: import('vue-router').LocationQueryRaw = { ...route.query, metric: name }
     delete nextQuery.tab
     if (drilldownQueriesEqual(route.query as Record<string, unknown>, nextQuery as Record<string, unknown>)) {
       return

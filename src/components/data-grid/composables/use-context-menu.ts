@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, type Ref } from 'vue'
+import { toValue, computed, ref, shallowRef, type Ref } from 'vue'
 import type { ColumnType } from '@/types/query'
 import { filterOpsForType } from '@/observability/filters'
 import { isJsonDataType } from '@/utils/json-display'
@@ -59,11 +59,8 @@ export default function useContextMenu(options: {
   /** Drilldown chips use `=~`; Logs Query SQL builder uses `LIKE`. */
   filterMenuKind?: Ref<LogsFilterMenuKind> | (() => LogsFilterMenuKind)
 }) {
-  const enabled = typeof options.enabled === 'function' ? options.enabled : () => options.enabled.value
-  const filterMenuKind =
-    typeof options.filterMenuKind === 'function'
-      ? options.filterMenuKind
-      : () => options.filterMenuKind?.value ?? 'sql-builder'
+  const enabled = () => toValue(options.enabled)
+  const filterMenuKind = () => toValue(options.filterMenuKind) ?? 'sql-builder'
   const { columns, isTimeField, getOriginalRow, onFilter } = options
 
   const contextMenuVisible = ref(false)

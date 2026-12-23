@@ -277,7 +277,7 @@ export async function resolveEntityFilterRef(
   tableName: string,
   entityKey: string,
   options?: {
-    signal?: import('./types').EntitySignal
+    signal?: EntitySignal
     columns?: ReadonlyArray<EntitySchemaColumn>
     database?: string
   }
@@ -302,7 +302,7 @@ export async function resolveEntityFilterKey(
   tableName: string,
   entityKey: string,
   options?: {
-    signal?: import('./types').EntitySignal
+    signal?: EntitySignal
     columns?: ReadonlyArray<EntitySchemaColumn>
     database?: string
   }
@@ -456,11 +456,6 @@ export async function listSignalTables(
  * would win over `opentelemetry_traces`. With preferred/settings — the normal case —
  * no columns query happens at all.
  */
-export async function resolveSignalTable(
-  signal: 'traces',
-  options?: { preferred?: string; settingsTable?: string; database?: string }
-): Promise<string | undefined>
-
 export async function resolveSignalTable(
   signal: 'logs' | 'traces',
   options?: { preferred?: string; settingsTable?: string; database?: string }

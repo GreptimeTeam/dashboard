@@ -114,16 +114,26 @@ function mockQualifiedTables(tables: string[]) {
   )
   // The auto probe only trusts declarations — every probeable fixture is declared log.
   getSemantics.mockImplementation(async (table: string) =>
-    table === 'no_trace_logs' ? undefined : { signalType: 'log' }
+    table === 'no_trace_logs'
+      ? undefined
+      : { tableName: 'otel_logs', metadataQuality: 'declared' as const, signalType: 'log' }
   )
 }
 
 /** runSQL hit helper: the batched probe returns one (table, service) evidence row per hit. */
 function mockProbeHits(rows: Array<[string, string]>) {
   runSQL.mockImplementation(async () => ({
+    code: 0,
+    execution_time_ms: 0,
     output: [
       {
         records: {
+          schema: {
+            column_schemas: [
+              { name: 'table', data_type: 'String' },
+              { name: 'service', data_type: 'String' },
+            ],
+          },
           rows: rows.map(([table, service]) => [table, service]),
         },
       },
@@ -335,7 +345,7 @@ describe('trace logs routing', () => {
     // (dbs × page table × window × services) — they must share one discovery/probe.
     ensureTableSchema.mockResolvedValue(OTelLogsColumns)
     resolveServiceRef.mockResolvedValue({ column: 'service_name' })
-    getSemantics.mockResolvedValue({ signalType: 'log' })
+    getSemantics.mockResolvedValue({ tableName: 'otel_logs', metadataQuality: 'declared' as const, signalType: 'log' })
     mockProbeHits([['legacy_logs', 'checkout']])
 
     let releaseList!: (tables: string[]) => void
@@ -412,7 +422,9 @@ describe('trace logs routing', () => {
     listTables.mockResolvedValue(['otel_logs'])
     ensureTableSchema.mockResolvedValue(OTelLogsColumns)
     getSemantics.mockImplementation(async (table: string) =>
-      table === 'otel_logs' ? { signalType: 'log' } : undefined
+      table === 'otel_logs'
+        ? { tableName: 'otel_logs', metadataQuality: 'declared' as const, signalType: 'log' }
+        : undefined
     )
 
     await resolveTraceLogsForServices(createContext(), ['checkout'])
@@ -590,7 +602,9 @@ describe('trace logs routing', () => {
         : OTelLogsColumns
     )
     getSemantics.mockImplementation(async (table: string) =>
-      table === 'otel_logs' ? { signalType: 'log' } : undefined
+      table === 'otel_logs'
+        ? { tableName: 'otel_logs', metadataQuality: 'declared' as const, signalType: 'log' }
+        : undefined
     )
     resolveServiceRef.mockImplementation(async (table: string) =>
       table === 'otel_logs' ? { column: 'service_name' } : undefined
@@ -628,7 +642,7 @@ describe('trace logs table qualification', () => {
   })
 
   it('marks declared log tables as probeable', async () => {
-    getSemantics.mockResolvedValue({ signalType: 'log' })
+    getSemantics.mockResolvedValue({ tableName: 'otel_logs', metadataQuality: 'declared' as const, signalType: 'log' })
     resolveServiceRef.mockResolvedValue({ column: 'service_name' })
 
     const result = await qualifyTraceLogsTable('otel_logs', OTelLogsColumns, 'logs_db')
@@ -643,14 +657,28 @@ describe('trace logs table qualification', () => {
     // Trace-model shape → the traces table itself.
     expect(await qualifyTraceLogsTable('opentelemetry_traces', TraceModelColumns, 'logs_db')).toBeUndefined()
     // Declared as another signal (metrics) → not a logs table.
-    getSemantics.mockResolvedValue({ signalType: 'metric' })
+    getSemantics.mockResolvedValue({ tableName: 'some_metrics', metadataQuality: 'declared', signalType: 'metric' })
     expect(
-      await qualifyTraceLogsTable('some_metrics', [{ name: 'timestamp' }, { name: 'trace_id' }], 'logs_db')
+      await qualifyTraceLogsTable(
+        'some_metrics',
+        [
+          { name: 'timestamp', data_type: 'TimestampNanosecond' },
+          { name: 'trace_id', data_type: 'String' },
+        ],
+        'logs_db'
+      )
     ).toBeUndefined()
     // No trace_id column → row-level trace filtering is impossible.
     getSemantics.mockResolvedValue(undefined)
     expect(
-      await qualifyTraceLogsTable('no_trace_logs', [{ name: 'timestamp' }, { name: 'value' }], 'logs_db')
+      await qualifyTraceLogsTable(
+        'no_trace_logs',
+        [
+          { name: 'timestamp', data_type: 'TimestampNanosecond' },
+          { name: 'value', data_type: 'Float64' },
+        ],
+        'logs_db'
+      )
     ).toBeUndefined()
   })
 })
@@ -659,6 +687,8 @@ describe('trace logs query', () => {
   it('queries one target by the standard trace id column', async () => {
     ensureTableSchema.mockResolvedValue(OTelLogsColumns)
     runSQL.mockResolvedValue({
+      code: 0,
+      execution_time_ms: 0,
       output: [
         {
           records: {

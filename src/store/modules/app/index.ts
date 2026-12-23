@@ -318,7 +318,7 @@ const useAppStore = defineStore('app', () => {
   })
 
   /** Read a persisted UI preference. Reactive: it touches the storage ref. */
-  const getUiConfigValue = <K extends keyof UiConfig>(key: K): UiConfig[K] | undefined => uiConfigStorage.value[key]
+  const getUiConfigValue = <K extends keyof UiConfig>(key: K): Partial<UiConfig>[K] => uiConfigStorage.value[key]
 
   const setUiConfigValue = <K extends keyof UiConfig>(key: K, value: UiConfig[K]): void => {
     saveUiConfig({ [key]: value } as Partial<UiConfig>)

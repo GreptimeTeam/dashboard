@@ -41,7 +41,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type MaybeRefOrGetter } from 'vue'
+  import { shallowRef, computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type MaybeRefOrGetter } from 'vue'
   import type { EChartsOption } from 'echarts'
   import { storeToRefs } from 'pinia'
   import { useI18n } from 'vue-i18n'
@@ -111,7 +111,7 @@
 
   const loading = ref(false)
   const error = ref<string | null>(null)
-  const chartOption = ref<EChartsOption | null>(null)
+  const chartOption = shallowRef<EChartsOption | null>(null)
   const seriesList = ref<LogVolumeSeries[]>([])
   const columnSolo = ref<string | null>(null)
   const isEmpty = ref(false)
