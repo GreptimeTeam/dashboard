@@ -19,12 +19,11 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
         .editor-block(v-show="!focusMode")
           Editor(:focus-mode="focusMode")
         ExecutionStrip(
-          v-show="!focusMode"
+          v-show="!focusMode && session.queryLogs.value.length > 0"
           :logs="session.queryLogs.value"
           :active-statement-index="session.activeStatementIndex.value"
           :active-result-key="session.activeResultKey.value"
           :log-focus="session.logFocus.value"
-          :visible="true"
         )
         .query-results-panel
           DataView(
