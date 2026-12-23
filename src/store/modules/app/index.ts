@@ -409,8 +409,8 @@ const useAppStore = defineStore('app', () => {
       }
       return true
     } catch (error) {
-      const { resetData } = useDataBaseStore()
-      resetData()
+      // A failed connection probe must keep the resources loaded from the last
+      // working connection, so retrying from settings does not leave the sidebar empty.
       openGlobalSettings()
       return false
     }
