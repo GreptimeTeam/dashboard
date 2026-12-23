@@ -76,7 +76,7 @@ a-layout-footer.footer
   const onDatabasePopup = (visible: boolean) => {
     databasePopupOpen.value = visible
     if (visible) showDatabaseTip.value = false
-    if (visible && !databaseList.value.length) appStore.refreshDatabaseList()
+    if (visible && !databaseList.value.length) appStore.refreshDatabaseList(undefined, { background: true })
   }
 
   const region = computed(() => ({

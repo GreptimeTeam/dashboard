@@ -227,6 +227,8 @@ const useDataBaseStore = defineStore('database', () => {
     const requestId = tablePageRequestId
     const db = specifiedDB || database.value
     const trimmed = keyword.trim()
+    // This search supersedes the page request, whose stale finally cannot clear the count spinner.
+    totalTablesLoading.value = false
     tablesLoading.value = true
     try {
       const res: any = await editorAPI.getTables(MAX_TABLES_PER_PAGE, offset, db, trimmed)

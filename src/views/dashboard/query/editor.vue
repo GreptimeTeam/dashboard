@@ -50,6 +50,7 @@ a-card.editor-card.editor-card--inset.gpt-query-editor-inset(:bordered="false")
           template(#icon)
             icon-play-arrow-fill.run-all-play-icon
           | {{ $t('dashboard.runAll') }}
+      DefaultDatabaseButton(v-if="showDefaultDatabase")
       a-form.prom-form(layout="inline" v-show="queryType === 'promql'" :model="promForm")
         a-space(:size="10")
           a-form-item(:hide-label="true")
@@ -174,6 +175,7 @@ a-modal(
   import QueryToolbarRunButton from '@/components/query-toolbar-run-button/index.vue'
   import { getExplainResultKeyCount } from '@/services/code-run'
   import useUiPref from '@/composables/use-ui-pref'
+  import DefaultDatabaseButton from './default-database-button.vue'
   import { useQuerySession } from './use-query-session'
   import { runLiveExplain } from './run-live-explain'
   import {
@@ -230,6 +232,11 @@ a-modal(
   const { extensions } = storeToRefs(useDataBaseStore())
   const explainResultKeyCount = getExplainResultKeyCount()
   const session = useQuerySession()
+  const appStore = useAppStore()
+  const showDefaultDatabase = computed(() => {
+    const browsing = session.browsingDatabase.value
+    return queryType.value === 'sql' && !!browsing && browsing !== appStore.database
+  })
   const importExplainForm = reactive({
     explainJson: '',
   })
@@ -837,10 +844,12 @@ a-modal(
   }
 
   .editor-toolbar {
+    container-type: inline-size;
+    overflow-x: auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 4px;
     padding: 8px 0;
   }
 
@@ -849,7 +858,7 @@ a-modal(
     align-items: center;
     flex: 1;
     gap: 8px;
-    min-width: 0;
+    min-width: min-content;
     flex-wrap: nowrap;
   }
 
@@ -876,6 +885,23 @@ a-modal(
 
   .query-type-select :deep(.arco-select-view-single) {
     width: 100%;
+  }
+
+  @container (max-width: 755px) {
+    .editor-toolbar-main,
+    .query-select {
+      gap: 4px;
+    }
+    .editor-toolbar .editor-toolbar-main :deep(.arco-btn),
+    .editor-toolbar .query-select :deep(.arco-btn) {
+      padding-left: 4px;
+      padding-right: 4px;
+    }
+    .editor-toolbar .query-select :deep(.query-type-select) {
+      width: 64px;
+      min-width: 0;
+      padding-inline: 6px;
+    }
   }
 
   .editor-resize-content {

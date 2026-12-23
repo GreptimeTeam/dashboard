@@ -1,8 +1,9 @@
 import { ResultType, PromForm } from '@/store/modules/code-run/types'
 import type { Log } from '@/types/log'
-import { TableTreeParent } from '@/store/modules/database/types'
+import { createEventHook } from '@vueuse/core'
 import { EditorSelection } from '@codemirror/state'
-import { parseSqlStatements, sqlFormatter } from '@/utils/sql'
+import { parseSqlStatements } from '@/utils/sql'
+import { maskSqlLiterals } from '@/utils/sql-top-level'
 import {
   runCode,
   refreshResult as refreshCodeRunResult,
@@ -16,7 +17,8 @@ import containsSchemaChange from '@/utils/sql-ddl'
 import { planSqlAppend } from '@/utils/sql-insertion'
 import { stringType } from './types'
 
-import useSiderTabs from './sider-tabs'
+const schemaChanged = createEventHook<void>()
+export const onTableSchemaChanged = schemaChanged.on
 
 const sqlView = shallowRef()
 const promqlView = shallowRef()
@@ -110,32 +112,6 @@ export default function useQueryCode() {
     appendSqlQuery(query.sql, query.selection)
   }
 
-  // Parse SQL command to extract operation details
-  const parseSqlCommand = (sql: string) => {
-    const ddlStatement = parseSqlStatements(sql).find(({ text }) => containsSchemaChange(text))
-    if (!ddlStatement) return null
-    const regex =
-      /\bSHOW\s+CREATE\s+TABLE\b|(?:CREATE|DROP|ALTER)\s+(DATABASE|TABLE)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?[`"]?([\w.-]+)[`"]?/gi
-
-    // Reset regex state to ensure proper matching
-    regex.lastIndex = 0
-    const match = regex.exec(ddlStatement.text)
-
-    // Return immediately after finding the first match
-    if (match && match[1]) {
-      // Extract action from the full match
-      const fullMatch = match[0]
-      const action = fullMatch.split(/\s+/)[0].toUpperCase() // First word is the action
-      return {
-        action,
-        object: match[1].toUpperCase(),
-        name: match[2],
-      }
-    }
-
-    return null
-  }
-
   const runQuery = async (
     code: string,
     type = queryType.value,
@@ -149,40 +125,15 @@ export default function useQueryCode() {
     })
     // A batch can alter a table and then fail on a later statement. Clear the
     // cache from the submitted statements, independently of the overall result.
-    if (type === 'sql' && containsSchemaChange(code)) clearTableSchemaCache()
-    if ((res as { cancelled?: boolean })?.cancelled) {
-      return res
-    }
-    if (!res.error && type === 'sql') {
-      const sql = code
-      const command = parseSqlCommand(sql)
-
-      if (command) {
-        const { refreshTables, loadMoreColumns } = useSiderTabs()
-        const { originTablesTree } = storeToRefs(useDataBaseStore())
-        const { refreshDatabaseList } = useAppStore()
-
-        const commandType = `${command.action}_${command.object}`
-
-        switch (commandType) {
-          case 'CREATE_DATABASE':
-          case 'DROP_DATABASE':
-            await refreshDatabaseList()
-            break
-          case 'CREATE_TABLE':
-          case 'DROP_TABLE':
-            refreshTables()
-            break
-          case 'ALTER_TABLE': {
-            const tableNodeData = originTablesTree.value.find((item: TableTreeParent) => item.title === command.name)
-            if (tableNodeData) {
-              await loadMoreColumns(tableNodeData)
-            }
-            break
-          }
-          default:
-            break
-        }
+    if (type === 'sql' && containsSchemaChange(code)) {
+      clearTableSchemaCache()
+      if (!('cancelled' in res && res.cancelled) && !res.error) {
+        const changesDatabases = parseSqlStatements(code).some(({ text }) =>
+          /^(?:CREATE|DROP|ALTER)\s+(?:DATABASE|SCHEMA)\b/i.test(maskSqlLiterals(text).trimStart())
+        )
+        if (changesDatabases) await useAppStore().refreshDatabaseList(undefined, { background: true })
+        // The sidebar owns its browsing database and filter, independent of the execution database.
+        schemaChanged.trigger()
       }
     }
     return res

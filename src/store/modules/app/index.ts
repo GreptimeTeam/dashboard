@@ -422,10 +422,10 @@ const useAppStore = defineStore('app', () => {
     }
   }
 
-  const refreshDatabaseList = async (overrideHost?: string): Promise<boolean> => {
+  const refreshDatabaseList = async (overrideHost?: string, { background = false } = {}): Promise<boolean> => {
     const prevBaseURL = axios.defaults.baseURL
     if (overrideHost) axios.defaults.baseURL = overrideHost
-    dbConnectionStatus.value = 'connecting'
+    if (!background) dbConnectionStatus.value = 'connecting'
     try {
       const res: any = await editorAPI.getDatabases()
 
@@ -445,9 +445,11 @@ const useAppStore = defineStore('app', () => {
       const nextDatabase = pickDatabase(databaseList.value, database.value)
       if (nextDatabase !== database.value) saveConnectionConfig({ database: nextDatabase })
 
-      dbConnectionStatus.value = 'connected'
+      if (!background) dbConnectionStatus.value = 'connected'
       return true
     } catch (error) {
+      // A failed catalog refresh does not invalidate the current connection or its last known databases.
+      if (background) return false
       databaseList.value = []
       dbConnectionStatus.value = 'disconnected'
       openGlobalSettings()
