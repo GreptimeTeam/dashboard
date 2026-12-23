@@ -57,7 +57,7 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
   })
 
   const emit = defineEmits<{
-    editMode: [editing: boolean]
+    editDirty: [dirty: boolean]
     toolbarAction: [action: 'saveSnapshot' | 'exportSnapshotJson']
   }>()
 
@@ -177,7 +177,7 @@ iframe.perses-dashboard-iframe(ref="dashboardIframe" :src="iframeSrc")
     }
 
     if (event.data.type === 'dashboard-edit-mode') {
-      emit('editMode', event.data.isEditMode === true)
+      emit('editDirty', event.data.isDirty === true)
       return
     }
     if (event.data.type === 'perses-toolbar-action') {

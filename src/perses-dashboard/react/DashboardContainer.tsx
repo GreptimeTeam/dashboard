@@ -102,6 +102,7 @@ export default function Dashboard(props: DashboardProps = {}) {
   const persesTimeZone = React.useMemo(() => toIanaTimezone(timezone), [timezone])
   const dashboardEditable = props.dashboardEditable ?? false
   const controlEditableBodyClass = props.controlEditableBodyClass ?? true
+  const [saveRefreshToken, setSaveRefreshToken] = React.useState(0)
 
   React.useEffect(() => {
     if (!controlEditableBodyClass) return undefined
@@ -631,6 +632,7 @@ export default function Dashboard(props: DashboardProps = {}) {
             window.removeEventListener('message', handleMessage)
             window.clearTimeout(timeout)
             if (event.data.success) {
+              setSaveRefreshToken((prev) => prev + 1)
               resolve(true)
             } else {
               reject(new ReportedSaveError(event.data.error || 'Save failed'))
@@ -728,7 +730,7 @@ export default function Dashboard(props: DashboardProps = {}) {
   const { data } = parsedDashboard
 
   const effectiveReadonly = !dashboardEditable || snapshotMode
-  const dashboardViewKey = snapshotMode ? getSnapshotViewRemountKey(data) : data.metadata.name
+  const dashboardViewKey = snapshotMode ? getSnapshotViewRemountKey(data) : `${data.metadata.name}-${saveRefreshToken}`
 
   const dashboardView = (
     <HelperDashboardView

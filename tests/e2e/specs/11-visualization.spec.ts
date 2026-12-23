@@ -126,6 +126,7 @@ test.describe('visualization', () => {
       await save.click()
       await expect(sidebarItem(app, title)).toBeVisible()
       await expect(editButton(app)).toBeVisible()
+      await expect(toolbar).toContainText(title)
       expect(writes).toEqual(Array(2).fill({ path: `/v1/dashboards/${key}`, key, title }))
       expect(app.url()).toContain(`dashboard=${key}`)
     } finally {
@@ -161,7 +162,7 @@ test.describe('visualization', () => {
         const viewer = app.frameLocator('iframe')
         await editButton(app).click({ timeout: 20_000 })
         await viewer.getByRole('button', { name: 'Add Panel' }).first().click()
-        await viewer.getByLabel('Name').first().fill(PANEL)
+        await viewer.getByRole('textbox', { name: 'Name', exact: true }).fill(PANEL)
         await viewer.getByRole('button', { name: 'Add', exact: true }).click()
 
         const saved = app.waitForResponse(

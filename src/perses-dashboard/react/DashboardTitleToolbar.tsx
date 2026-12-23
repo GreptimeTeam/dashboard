@@ -1,4 +1,4 @@
-import { useEditMode } from '@perses-dev/dashboards'
+import { useDashboard, useEditMode } from '@perses-dev/dashboards'
 import { frameSession } from '@/perses-dashboard/identity'
 import * as React from 'react'
 import { Box, Button, Menu, MenuItem, Typography } from '@mui/material'
@@ -37,12 +37,22 @@ function postToolbarAction(action: 'saveSnapshot' | 'exportSnapshotJson'): void 
 }
 
 function DashboardStateBridge({ isEditMode }: { isEditMode: boolean }) {
+  const { dashboard } = useDashboard()
+  const dashboardJSON = JSON.stringify(dashboard)
+  const baselineRef = React.useRef(dashboardJSON)
+  const previousEditModeRef = React.useRef(isEditMode)
+  if (isEditMode && !previousEditModeRef.current) {
+    baselineRef.current = dashboardJSON
+  }
+  previousEditModeRef.current = isEditMode
+  const isDirty = isEditMode && dashboardJSON !== baselineRef.current
+
   React.useEffect(() => {
     window.parent.postMessage(
-      { type: 'dashboard-edit-mode', session: frameSession(), isEditMode },
+      { type: 'dashboard-edit-mode', session: frameSession(), isEditMode, isDirty },
       window.location.origin
     )
-  }, [isEditMode])
+  }, [isEditMode, isDirty])
   const { absoluteTimeRange } = useTimeRange()
   const variableState = useAllVariableValues()
   const datasourceStore = useDatasourceStore()

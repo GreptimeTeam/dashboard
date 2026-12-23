@@ -112,7 +112,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
           :dashboard-editable="!isSelectedSnapshot"
           :toolbar-labels="persesToolbarLabels"
           :on-save="handleSaveDashboard"
-          @edit-mode="editing = $event"
+          @edit-dirty="dirty = $event"
           @toolbar-action="handlePersesToolbarAction"
         )
       template(v-else)
@@ -317,23 +317,23 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
   const isLoading = ref(false)
 
   const selectedId = ref<string>('')
-  const editing = ref(false)
+  const dirty = ref(false)
   const revision = ref(0)
   const frameSessionId = computed(() => `${selectedId.value}:${revision.value}`)
   watch(
     selectedId,
     () => {
       revision.value += 1
-      editing.value = false
+      dirty.value = false
     },
     { flush: 'sync' }
   )
   // Synchronous confirmation keeps the controlled sidebar selection unchanged on cancel.
   // eslint-disable-next-line no-alert
-  const canLeave = () => !editing.value || window.confirm(t('dashboard.perses.discardEdits'))
+  const canLeave = () => !dirty.value || window.confirm(t('dashboard.perses.discardEdits'))
   onBeforeRouteLeave(() => canLeave())
   const beforeUnload = (event: BeforeUnloadEvent) => {
-    if (!editing.value) return
+    if (!dirty.value) return
     event.preventDefault()
     event.returnValue = ''
   }
@@ -659,7 +659,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
       const res = await listDashboards()
       const items = normalizeDashboards(res)
       revision.value += 1
-      editing.value = false
+      dirty.value = false
       dashboards.value = items
       const selectedStillExists = !!selectedId.value && items.some((d) => d.id === selectedId.value)
       if (!selectedStillExists) {
