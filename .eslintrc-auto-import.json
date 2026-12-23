@@ -132,6 +132,7 @@
     "useTableQueryLoadMore": true,
     "cancelTableQueryRequests": true,
     "fetchTableQueryTotal": true,
-    "canChartResult": true
+    "canChartResult": true,
+    "onTableSchemaChanged": true
   }
 }

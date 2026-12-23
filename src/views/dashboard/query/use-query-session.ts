@@ -7,6 +7,7 @@ import { cancelTableQueryRequests, fetchTableQueryTotal } from '@/hooks/use-tabl
 export type RevealResultInEditor = (result: ResultType) => boolean
 
 export interface QuerySessionState {
+  database: Ref<string>
   results: Ref<ResultType[]>
   explainResults: Ref<ResultType[]>
   queryLogs: Ref<Log[]>
@@ -83,7 +84,7 @@ export function provideQuerySession(): QuerySessionState {
     const first = results.value.length
     results.value.push(...newResults)
     for (let i = first; i < results.value.length; i += 1) {
-      void fetchTableQueryTotal(results.value[i])
+      fetchTableQueryTotal(results.value[i])
     }
   }
 
@@ -148,7 +149,7 @@ export function provideQuerySession(): QuerySessionState {
       if (indexInResults >= 0) {
         cancelTableQueryRequests(results.value[indexInResults])
         results.value[indexInResults] = res.updatedResult
-        void fetchTableQueryTotal(results.value[indexInResults])
+        fetchTableQueryTotal(results.value[indexInResults])
         return
       }
 
@@ -171,6 +172,7 @@ export function provideQuerySession(): QuerySessionState {
   }
 
   const session: QuerySessionState = {
+    database: ref(useAppStore().database),
     results,
     explainResults,
     queryLogs,

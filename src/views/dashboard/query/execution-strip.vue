@@ -1,5 +1,5 @@
 <template lang="pug">
-.execution-strip(v-show="visible")
+.execution-strip
   .execution-strip__bar
     .execution-strip__main
       template(v-if="displayLog")
@@ -15,7 +15,6 @@
             a-button.gpt-btn-toolbar.execution-strip__copy(type="text" size="small" @click="copySql(sqlFull)")
               template(#icon)
                 icon-copy
-      span.execution-strip__empty(v-else) {{ $t('dashboard.executionStripEmpty') }}
     .execution-strip__actions
       a-button.gpt-btn-toolbar(
         type="text"
@@ -49,7 +48,6 @@
     activeResultKey?: number | string | null
     /** Last intent: result tab click vs editor cursor — last write wins. */
     logFocus?: 'result' | 'cursor'
-    visible?: boolean
   }>()
 
   const { t } = useI18n()
@@ -262,10 +260,6 @@
 
   .execution-strip__copy {
     flex: 0 0 auto;
-  }
-
-  .execution-strip__empty {
-    color: var(--gpt-text-muted);
   }
 
   .execution-strip__history {

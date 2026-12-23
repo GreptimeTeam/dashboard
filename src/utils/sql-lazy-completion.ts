@@ -2,7 +2,7 @@ import { type Completion, type CompletionContext, type CompletionResult } from '
 import { PostgreSQL } from '@codemirror/lang-sql'
 import type { Extension } from '@codemirror/state'
 import editorAPI from '@/api/editor'
-import useAppStore from '@/store/modules/app'
+import type { Ref } from 'vue'
 import useTableSchemaStore from '@/store/modules/table-schema'
 import { getSqlCompletionContext } from './sql-completion-context'
 
@@ -11,14 +11,16 @@ export const SQL_COMPLETION_TABLE_LIMIT = 20
 /** Remember recently described tables for SELECT-before-FROM hints. */
 const RECENT_TABLE_LIMIT = 5
 
-const recentTables: string[] = []
+const recentTables: { database: string; name: string }[] = []
 
-const rememberTable = (table: string) => {
+const rememberTable = (table: string, database: string) => {
   const name = table.trim()
   if (!name) return
-  const idx = recentTables.findIndex((item) => item.toLowerCase() === name.toLowerCase())
+  const idx = recentTables.findIndex(
+    (item) => item.database === database && item.name.toLowerCase() === name.toLowerCase()
+  )
   if (idx >= 0) recentTables.splice(idx, 1)
-  recentTables.unshift(name)
+  recentTables.unshift({ database, name })
   if (recentTables.length > RECENT_TABLE_LIMIT) recentTables.pop()
 }
 
@@ -34,8 +36,7 @@ const tableOptionsFromRecords = (records: { schema?: { column_schemas?: { name: 
   return records.rows.map((row) => String(row[nameIndex] ?? '')).filter(Boolean)
 }
 
-const searchTableNames = async (keyword: string): Promise<string[]> => {
-  const db = useAppStore().database
+const searchTableNames = async (keyword: string, db: string): Promise<string[]> => {
   try {
     const res: any = await editorAPI.getTables(SQL_COMPLETION_TABLE_LIMIT, 0, db, keyword)
     return tableOptionsFromRecords(res?.output?.[0]?.records)
@@ -44,10 +45,10 @@ const searchTableNames = async (keyword: string): Promise<string[]> => {
   }
 }
 
-const loadColumns = async (table: string) => {
+const loadColumns = async (table: string, database: string) => {
   try {
-    const columns = await useTableSchemaStore().ensureTableSchema(table)
-    rememberTable(table)
+    const columns = await useTableSchemaStore().ensureTableSchema(table, database)
+    rememberTable(table, database)
     return columns
   } catch {
     return []
@@ -74,7 +75,10 @@ const toColumnCompletions = (columns: { name: string; data_type?: string }[], de
  * On-demand SQL completions: table search (LIMIT) + lazy columns for FROM tables.
  * Keywords still come from `@codemirror/lang-sql`.
  */
-export const lazySqlCompletionSource = async (context: CompletionContext): Promise<CompletionResult | null> => {
+export const lazySqlCompletionSource = async (
+  context: CompletionContext,
+  database: string
+): Promise<CompletionResult | null> => {
   const word = context.matchBefore(/("[^"]*"?|[A-Za-z_][\w$]*\.?[A-Za-z_\d$]*|\.)/)
   if (!word && !context.explicit) return null
 
@@ -95,7 +99,7 @@ export const lazySqlCompletionSource = async (context: CompletionContext): Promi
   })
 
   if (ctx.mode === 'tables') {
-    const names = await searchTableNames(filterToken)
+    const names = await searchTableNames(filterToken, database)
     if (!names.length) return null
     return withFrom(toTableCompletions(names))
   }
@@ -103,7 +107,7 @@ export const lazySqlCompletionSource = async (context: CompletionContext): Promi
   if (ctx.mode === 'columns') {
     const tables = ctx.qualifier ? [ctx.qualifier] : [...ctx.fromTables]
     if (tables.length) {
-      const columnGroups = await Promise.all(tables.map((table) => loadColumns(table)))
+      const columnGroups = await Promise.all(tables.map((table) => loadColumns(table, database)))
       const options: Completion[] = []
       tables.forEach((table, index) => {
         const detail = tables.length > 1 ? `${table} ` : undefined
@@ -117,14 +121,15 @@ export const lazySqlCompletionSource = async (context: CompletionContext): Promi
   // SELECT-before-FROM: recent tables' columns + limited table-name search.
   if (ctx.mode === 'general') {
     const options: Completion[] = []
-    if (recentTables.length) {
-      const columnGroups = await Promise.all(recentTables.map((table) => loadColumns(table)))
-      recentTables.forEach((table, index) => {
+    const recent = recentTables.filter((item) => item.database === database).map((item) => item.name)
+    if (recent.length) {
+      const columnGroups = await Promise.all(recent.map((table) => loadColumns(table, database)))
+      recent.forEach((table, index) => {
         options.push(...toColumnCompletions(columnGroups[index] || [], `${table} `))
       })
     }
     if (filterToken.length >= 1 || context.explicit) {
-      options.push(...toTableCompletions(await searchTableNames(filterToken)))
+      options.push(...toTableCompletions(await searchTableNames(filterToken, database)))
     }
     if (!options.length) return null
     return withFrom(options)
@@ -134,8 +139,12 @@ export const lazySqlCompletionSource = async (context: CompletionContext): Promi
 }
 
 /** Registers the lazy source on the same dialect language used by `sql({ dialect: PostgreSQL })`. */
-export default function createLazySqlCompletionExtension(): Extension {
+export default function createLazySqlCompletionExtension(database: Ref<string>): Extension {
   return PostgreSQL.language.data.of({
-    autocomplete: lazySqlCompletionSource,
+    autocomplete: async (context: CompletionContext) => {
+      const db = database.value
+      const result = await lazySqlCompletionSource(context, db)
+      return database.value === db ? result : null
+    },
   })
 }

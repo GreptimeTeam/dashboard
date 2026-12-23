@@ -112,7 +112,6 @@ export default {
   'dashboard.showInEditorUnavailable': '无法在编辑器中定位该语句',
   'dashboard.clearResults': '清除结果？',
   'dashboard.queryResultsEmpty': '运行查询后，结果将显示在此处',
-  'dashboard.executionStripEmpty': '运行查询后，执行状态将显示在这里',
   'dashboard.expandLog': '日志',
   'dashboard.collapseLog': '收起日志',
   'dashboard.showSql': '查看 SQL',

@@ -8,23 +8,25 @@ a-card.editor-card.editor-card--inset.gpt-query-editor-inset(:bordered="false")
         button-type="primary"
         button-class="run-query-btn query-run-btn--primary"
         :on-run="executePartQuery"
+        @preview="scheduleReveal('run')"
+        @leave="cancelReveal()"
       )
         template(#icon)
           icon-play-arrow
-        a-popover(position="bl" content-class="code-tooltip" :content="runPreview")
-          div {{ $t('dashboard.runQuery') + runQueryTargetLabel }}
+        span {{ $t('dashboard.runQuery') + runQueryTargetLabel }}
       a-button-group.explain-toolbar-group
         QueryToolbarRunButton(
           abort-key="explain"
           button-type="outline"
           button-class="explain-query-btn query-run-btn--outline"
           :on-run="executeExplain"
+          @preview="scheduleReveal('explain')"
+          @leave="cancelReveal()"
         )
           template(#icon)
             svg.icon-16
               use(href="#explain")
-          a-popover(position="bl" content-class="code-tooltip" :content="currentStatement")
-            span {{ $t('dashboard.explainQuery') + `${currentQueryNumber ? ' #' + currentQueryNumber : ''} ` }}
+          span {{ $t('dashboard.explainQuery') + `${currentQueryNumber ? ' #' + currentQueryNumber : ''} ` }}
         a-dropdown(position="bl")
           a-button(type="outline")
             template(#icon)
@@ -161,7 +163,7 @@ a-modal(
   import { EditorView, keymap } from '@codemirror/view'
   import { acceptCompletion } from '@codemirror/autocomplete'
   import type { PromForm, ResultType } from '@/store/modules/code-run/types'
-  import { useStorage } from '@vueuse/core'
+  import { useStorage, useTimeoutFn } from '@vueuse/core'
   import { useI18n } from 'vue-i18n'
   import {
     sqlFormatter,
@@ -174,6 +176,7 @@ a-modal(
   import QueryToolbarRunButton from '@/components/query-toolbar-run-button/index.vue'
   import { getExplainResultKeyCount } from '@/services/code-run'
   import useUiPref from '@/composables/use-ui-pref'
+  import createLazySqlCompletionExtension from '@/utils/sql-lazy-completion'
   import { useQuerySession } from './use-query-session'
   import { runLiveExplain } from './run-live-explain'
   import {
@@ -214,14 +217,16 @@ a-modal(
 
   const tsRef = ref<InstanceType<typeof import('./time-assistance.vue').default> | null>(null)
 
-  const { codes, queryType, cursorAt, queryOptions, sqlView, promqlView, clearCode, runQuery } = useQueryCode()
+  const session = useQuerySession()
+  const { codes, queryType, cursorAt, queryOptions, sqlView, promqlView, clearCode, runQuery } = useQueryCode(
+    session.database
+  )
 
   // Get current active CodeMirror view based on query type
   const currentView = computed(() => {
     return queryType.value === 'sql' ? sqlView.value : promqlView.value
   })
 
-  const currentSqlPreview = ref('')
   const promForm = reactive<PromForm>({
     time: 5,
     step: '',
@@ -229,14 +234,12 @@ a-modal(
   })
   const { extensions } = storeToRefs(useDataBaseStore())
   const explainResultKeyCount = getExplainResultKeyCount()
-  const session = useQuerySession()
   const importExplainForm = reactive({
     explainJson: '',
   })
   const currentQueryNumber = ref<number>(0)
   const currentStatement = ref<string>('')
   /** Selected statements for the primary Run button label, e.g. #2-#3. */
-  const runPreview = ref('')
   const selectedQueryNumbers = ref<number[]>([])
   const runQueryTargetLabel = computed(() => {
     if (queryType.value !== 'sql') return ''
@@ -320,8 +323,41 @@ a-modal(
 
   watch(() => props.focusMode, remeasureEditors)
 
+  const getRunTargets = (
+    statements: ReturnType<typeof parseSqlStatements>,
+    selection: { from: number; to: number }
+  ) => {
+    if (selection.from !== selection.to) return findStatementsInSelection(statements, selection.from, selection.to)
+    const hit = findStatementAtPosition(statements, selection.from)
+    return hit ? [hit] : []
+  }
+
+  // Ignore quick pointer passes and leave partially visible statements in place.
+  const { start: scheduleReveal, stop: cancelReveal } = useTimeoutFn(
+    (action: 'run' | 'explain') => {
+      const view = sqlView.value
+      if (!view || queryType.value !== 'sql') return
+      const matches = getRunTargets(parseSqlStatements(view.state.doc.toString()), view.state.selection.main)
+      // Explain only uses the first statement in a selection.
+      const targets = action === 'explain' ? matches.slice(0, 1) : matches
+      if (!targets.length) return
+
+      const { top, bottom } = view.scrollDOM.getBoundingClientRect()
+      const origin = view.documentTop
+      const visible = targets.some(
+        ({ statement }) =>
+          origin + view.lineBlockAt(statement.start).top < bottom &&
+          origin + view.lineBlockAt(statement.end).bottom > top
+      )
+      if (!visible) {
+        view.dispatch({ effects: EditorView.scrollIntoView(targets[0].statement.start, { y: 'center' }) })
+      }
+    },
+    250,
+    { immediate: false }
+  )
+
   const updateCurrentStatement = (sql: string, selection: { from: number; to: number }) => {
-    runPreview.value = sql
     if (!sql) {
       currentQueryNumber.value = 0
       currentStatement.value = ''
@@ -340,14 +376,9 @@ a-modal(
     }
 
     const statements = parseSqlStatements(sql)
-    const selectedStatements =
-      selection.from !== selection.to ? findStatementsInSelection(statements, selection.from, selection.to) : []
-    selectedQueryNumbers.value = selectedStatements.map(({ index }) => index + 1)
-    const result =
-      selection.from === selection.to ? findStatementAtPosition(statements, selection.from) : selectedStatements[0]
-    runPreview.value = selectedStatements.length
-      ? selectedStatements.map(({ statement }) => statement.text).join('\n')
-      : result?.statement.text ?? ''
+    const targets = getRunTargets(statements, selection)
+    selectedQueryNumbers.value = targets.map(({ index }) => index + 1)
+    const [result] = targets
 
     if (result) {
       const { statement, index } = result
@@ -358,16 +389,11 @@ a-modal(
         session.logFocus.value = 'cursor'
       }
       session.activeStatementIndex.value = index
-
-      // Create a preview version (first few words) of the SQL statement
-      const previewText = statement.text.replace(/\s+/g, ' ').substring(0, 25).trim()
-      currentSqlPreview.value = previewText + (previewText.length < statement.text.length ? '...' : '')
     } else {
       currentQueryNumber.value = 0
       currentStatement.value = ''
       selectedQueryNumbers.value = []
       session.activeStatementIndex.value = null
-      currentSqlPreview.value = 'dashboard.runSQL'
     }
   }
 
@@ -525,10 +551,10 @@ a-modal(
   const codeUpdate = (type: string) => {
     const view = type === 'sql' ? sqlView.value : promqlView.value
     if (view && type === queryType.value) {
-      const { ranges } = view.state.selection
-      cursorAt.value = [ranges[0].from, ranges[0].to]
+      const selection = view.state.selection.main
+      cursorAt.value = [selection.from, selection.to]
 
-      updateCurrentStatement(view.state.doc.toString(), ranges[0])
+      updateCurrentStatement(view.state.doc.toString(), selection)
       if (type === 'sql') syncStatementDecorations()
     }
   }
@@ -585,29 +611,14 @@ a-modal(
     if (view) {
       const doc = view.state.doc.toString()
       const statements = parseSqlStatements(doc)
-      const selection = view.state.selection.main
-      const selected =
-        selection.from !== selection.to ? findStatementsInSelection(statements, selection.from, selection.to) : []
-
-      if (selection.from !== selection.to) {
-        if (!selected.length) return { code: '' }
-        return {
-          code: selected.map(({ statement }) => statement.text).join('\n'),
-          provenance: {
-            sourceStatements: statements,
-            executedStatementIndexes: selected.map(({ index }) => index),
-          },
-        }
-      }
-      const result = findStatementAtPosition(statements, selection.from)
-      if (result) {
-        return {
-          code: result.statement.text,
-          provenance: {
-            sourceStatements: statements,
-            executedStatementIndexes: [result.index],
-          },
-        }
+      const targets = getRunTargets(statements, view.state.selection.main)
+      if (!targets.length) return { code: '' }
+      return {
+        code: targets.map(({ statement }) => statement.text).join('\n'),
+        provenance: {
+          sourceStatements: statements,
+          executedStatementIndexes: targets.map(({ index }) => index),
+        },
       }
     }
     const code = currentStatement.value
@@ -615,6 +626,7 @@ a-modal(
   }
 
   const executePartQuery = async () => {
+    cancelReveal()
     const { code, provenance } = resolveStatementToRun()
     if (!code.trim()) return
     const res = await runQuery(code, queryType.value, false, promForm, 'run-part', provenance)
@@ -701,6 +713,7 @@ a-modal(
   }
 
   const executeExplain = async () => {
+    cancelReveal()
     const queryString = (currentStatement.value || codes.value[queryType.value] || '').trim()
     if (!queryString) return
 
@@ -787,7 +800,12 @@ a-modal(
     },
   ])
 
-  const extensionsForSql = [myKeymap, createStatementDecorationExtension(), ...extensions.value.sql]
+  const extensionsForSql = [
+    myKeymap,
+    createStatementDecorationExtension(),
+    ...extensions.value.sql,
+    createLazySqlCompletionExtension(session.database),
+  ]
   const extensionsForPromql = [myKeymap, ...extensions.value.promql]
 
   watch(
@@ -837,10 +855,12 @@ a-modal(
   }
 
   .editor-toolbar {
+    container-type: inline-size;
+    overflow-x: auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 4px;
     padding: 8px 0;
   }
 
@@ -849,7 +869,7 @@ a-modal(
     align-items: center;
     flex: 1;
     gap: 8px;
-    min-width: 0;
+    min-width: min-content;
     flex-wrap: nowrap;
   }
 
@@ -876,6 +896,23 @@ a-modal(
 
   .query-type-select :deep(.arco-select-view-single) {
     width: 100%;
+  }
+
+  @container (max-width: 755px) {
+    .editor-toolbar-main,
+    .query-select {
+      gap: 4px;
+    }
+    .editor-toolbar .editor-toolbar-main :deep(.arco-btn),
+    .editor-toolbar .query-select :deep(.arco-btn) {
+      padding-left: 4px;
+      padding-right: 4px;
+    }
+    .editor-toolbar .query-select :deep(.query-type-select) {
+      width: 64px;
+      min-width: 0;
+      padding-inline: 6px;
+    }
   }
 
   .editor-resize-content {
@@ -935,5 +972,9 @@ a-modal(
   .query-editor-surface .cm-activeLine.cm-stmt-current-line,
   .query-editor-surface .ͼ1 .cm-activeLine.cm-stmt-current-line {
     background-color: rgba(139, 123, 168, 0.12) !important;
+  }
+
+  .editor-block:has(.run-query-btn:hover, .explain-query-btn:hover) .query-editor-surface .cm-stmt-current-line {
+    background-color: rgba(139, 123, 168, 0.18) !important;
   }
 </style>

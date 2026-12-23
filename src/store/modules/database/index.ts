@@ -10,7 +10,6 @@ import requestTableSchema, {
 import { SEMANTIC_TYPE_MAP } from '@/views/dashboard/config'
 import { PostgreSQL, sql } from '@codemirror/lang-sql'
 import { PromQLExtension } from '@prometheus-io/codemirror-promql'
-import createLazySqlCompletionExtension from '@/utils/sql-lazy-completion'
 import useAppStore from '../app'
 import { ScriptTreeData, TableTreeChild, TableTreeParent } from './types'
 import buildTableNodes from './table-nodes'
@@ -44,7 +43,6 @@ const useDataBaseStore = defineStore('database', () => {
   const tablesLoading = ref(false)
   const totalTablesLoading = ref(false)
   const scriptsLoading = ref(false)
-  const databaseActiveKeys = ref<string[]>(['public'])
 
   const hints = computed(() => {
     const schema: { [key: string]: string[] } = {}
@@ -67,7 +65,7 @@ const useDataBaseStore = defineStore('database', () => {
   }>({
     // Keywords from lang-sql; tables/columns via on-demand CompletionSource (LIMIT search +
     // per-table schema cache). Do not pass `schema:` here — completeFromSchema is O(tables×cols).
-    sql: [sql({ dialect: PostgreSQL, upperCaseKeywords: true }), createLazySqlCompletionExtension()],
+    sql: [sql({ dialect: PostgreSQL, upperCaseKeywords: true })],
     promql: [new PromQLExtension().asExtension()],
   })
 
@@ -228,6 +226,8 @@ const useDataBaseStore = defineStore('database', () => {
     const requestId = tablePageRequestId
     const db = specifiedDB || database.value
     const trimmed = keyword.trim()
+    // This search supersedes the page request, whose stale finally cannot clear the count spinner.
+    totalTablesLoading.value = false
     tablesLoading.value = true
     try {
       const res: any = await editorAPI.getTables(MAX_TABLES_PER_PAGE, offset, db, trimmed)
@@ -334,7 +334,6 @@ const useDataBaseStore = defineStore('database', () => {
     scriptsData,
     hints,
     extensions,
-    databaseActiveKeys,
     getTables,
     searchTables,
     getTableNames,

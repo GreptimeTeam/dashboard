@@ -117,7 +117,6 @@ export default {
   'dashboard.showInEditorUnavailable': 'エディタ内でこのステートメントを特定できません',
   'dashboard.clearResults': '結果をクリアしますか?',
   'dashboard.queryResultsEmpty': 'クエリを実行すると結果がここに表示されます',
-  'dashboard.executionStripEmpty': 'クエリを実行すると実行ステータスがここに表示されます',
   'dashboard.expandLog': 'ログ',
   'dashboard.collapseLog': 'ログを隠す',
   'dashboard.showSql': 'SQL を表示',

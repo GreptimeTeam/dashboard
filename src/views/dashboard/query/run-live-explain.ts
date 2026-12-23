@@ -62,6 +62,7 @@ export async function runLiveExplain(explainCommand: string, session: QuerySessi
     name: 'explain',
     executionTime: 0,
     query: explainCommand,
+    database: session.database.value,
     streaming: true,
   }
   session.appendExplainResult(liveResult)
@@ -109,7 +110,7 @@ export async function runLiveExplain(explainCommand: string, session: QuerySessi
           }
         },
       },
-      { signal: abortController.signal, snapshotIntervalMs: 1000 }
+      { signal: abortController.signal, snapshotIntervalMs: 1000, database: liveResult.database }
     )
 
     if (!terminalHandled) {

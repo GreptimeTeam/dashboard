@@ -3,19 +3,44 @@ a-layout-footer.footer
   .footer-start
     span.footer-search-hint(:title="quickNavTip") {{ quickNavLabel }}
   a-space.footer-info(:size="20")
-    a-space(:size="5")
-      svg.service-icon
-        use(href="#host")
-      .service-name {{ serviceName || host }}
-    a-space(:size="5")
-      svg.service-icon
-        use(href="#database")
-      .database-name {{ database }}
+    a-tooltip(position="top" mini :content="hostTip")
+      button.footer-setting.footer-host(
+        type="button"
+        :aria-label="hostTip"
+        @click="appStore.openGlobalSettings('host')"
+      )
+        svg.service-icon
+          use(href="#host")
+        span.service-name {{ serviceName || host }}
+    a-tooltip(
+      v-model:popup-visible="showDatabaseTip"
+      position="top"
+      mini
+      :disabled="databasePopupOpen"
+    )
+      template(#content)
+        .database-tip-name {{ t('settings.defaultDatabaseName', { database }) }}
+      a-select.footer-database(
+        size="mini"
+        allow-search
+        :bordered="false"
+        :aria-label="t('settings.switchDefaultDatabase')"
+        :model-value="database"
+        :options="databaseList"
+        :trigger-props="{ position: 'tl', autoFitPopupWidth: false, popupStyle: { minWidth: '200px' } }"
+        @popup-visible-change="onDatabasePopup"
+        @change="appStore.setDefaultDatabase"
+      )
+        template(#prefix)
+          svg.service-icon
+            use(href="#database")
+        template(#label="{ data }")
+          span.database-name {{ data.label }}
     a-tooltip(position="top" mini :content="$t('settings.timezoneStatusTip', { tz: timezoneFullLabel })")
-      a-space.footer-timezone(:size="5" @click="appStore.openGlobalSettings()")
+      button.footer-setting.footer-timezone(type="button" @click="appStore.openGlobalSettings()")
         svg.service-icon
           use(href="#time")
-        .timezone-name {{ timezoneLabel }}
+        span.timezone-name {{ timezoneLabel }}
     a-space.db-connection-status(:size="6")
       span.db-status-dot(:class="`is-${dbConnectionStatus}`")
       span.db-status-text(:class="`is-${dbConnectionStatus}`") {{ dbStatusLabel }}
@@ -41,9 +66,18 @@ a-layout-footer.footer
   const quickNavTip = computed(() => t('dashboard.quickNavTip', { key: shortcutKey }))
 
   const appStore = useAppStore()
-  const { host, database, dbConnectionStatus, regionVendor, regionLocation, regionCountry, serviceName } =
+  const { host, database, databaseList, dbConnectionStatus, regionVendor, regionLocation, regionCountry, serviceName } =
     storeToRefs(appStore)
   const { statusRight } = storeToRefs(useStatusBarStore())
+
+  const hostTip = computed(() => t('settings.hostStatusTip', { host: host.value }))
+  const showDatabaseTip = ref(false)
+  const databasePopupOpen = ref(false)
+  const onDatabasePopup = (visible: boolean) => {
+    databasePopupOpen.value = visible
+    if (visible) showDatabaseTip.value = false
+    if (visible && !databaseList.value.length) appStore.refreshDatabaseList(undefined, { background: true })
+  }
 
   const region = computed(() => ({
     vendor: regionVendor.value,
@@ -67,6 +101,11 @@ a-layout-footer.footer
 </script>
 
 <style lang="less" scoped>
+  .database-tip-name {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+  }
+
   .footer {
     flex-shrink: 0;
     width: 100%;
@@ -94,9 +133,32 @@ a-layout-footer.footer
     font-weight: 600;
   }
 
-  .footer-timezone {
+  .footer-database {
+    width: auto;
+    min-width: 105px;
+    max-width: 220px;
+    height: 22px;
+    padding: 0 4px;
+    background: transparent;
+
+    &:hover .database-name,
+    &:hover .service-icon {
+      color: var(--gpt-link-color);
+    }
+  }
+
+  .footer-setting {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
     cursor: pointer;
 
+    &:hover .service-name,
     &:hover .timezone-name,
     &:hover .service-icon {
       color: var(--gpt-link-color);

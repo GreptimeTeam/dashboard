@@ -384,7 +384,9 @@ const useAppStore = defineStore('app', () => {
     }
   }
 
-  const openGlobalSettings = () => {
+  const settingsFocus = ref<'host'>()
+  const openGlobalSettings = (focus?: 'host') => {
+    settingsFocus.value = focus
     globalSettings.value = true
   }
 
@@ -407,17 +409,23 @@ const useAppStore = defineStore('app', () => {
       }
       return true
     } catch (error) {
-      const { resetData } = useDataBaseStore()
-      resetData()
+      // A failed connection probe must keep the resources loaded from the last
+      // working connection, so retrying from settings does not leave the sidebar empty.
       openGlobalSettings()
       return false
     }
   }
 
-  const refreshDatabaseList = async (overrideHost?: string): Promise<boolean> => {
+  const setDefaultDatabase = (name: string) => {
+    if (name !== database.value && databaseList.value.includes(name)) {
+      saveConnectionConfig({ database: name })
+    }
+  }
+
+  const refreshDatabaseList = async (overrideHost?: string, { background = false } = {}): Promise<boolean> => {
     const prevBaseURL = axios.defaults.baseURL
     if (overrideHost) axios.defaults.baseURL = overrideHost
-    dbConnectionStatus.value = 'connecting'
+    if (!background) dbConnectionStatus.value = 'connecting'
     try {
       const res: any = await editorAPI.getDatabases()
 
@@ -435,15 +443,13 @@ const useAppStore = defineStore('app', () => {
       const pickDatabase = (list: string[], current: string) =>
         (current && list.includes(current) ? current : list[0]) || 'public'
       const nextDatabase = pickDatabase(databaseList.value, database.value)
-      database.value = nextDatabase
+      if (nextDatabase !== database.value) saveConnectionConfig({ database: nextDatabase })
 
-      const { databaseActiveKeys: keys } = storeToRefs(useDataBaseStore())
-      keys.value = [database.value]
-      saveConnectionConfig({ database: nextDatabase })
-
-      dbConnectionStatus.value = 'connected'
+      if (!background) dbConnectionStatus.value = 'connected'
       return true
     } catch (error) {
+      // A failed catalog refresh does not invalidate the current connection or its last known databases.
+      if (background) return false
       databaseList.value = []
       dbConnectionStatus.value = 'disconnected'
       openGlobalSettings()
@@ -497,9 +503,11 @@ const useAppStore = defineStore('app', () => {
     ensureConnectionHost,
     validateAndSaveConnection,
     checkDbConnection,
+    settingsFocus,
     openGlobalSettings,
     closeGlobalSettings,
     refreshDatabaseList,
+    setDefaultDatabase,
     tableCatalog,
     tableSchema,
   }

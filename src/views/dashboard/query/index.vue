@@ -19,12 +19,11 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
         .editor-block(v-show="!focusMode")
           Editor(:focus-mode="focusMode")
         ExecutionStrip(
-          v-show="!focusMode"
+          v-show="!focusMode && session.queryLogs.value.length > 0"
           :logs="session.queryLogs.value"
           :active-statement-index="session.activeStatementIndex.value"
           :active-result-key="session.activeResultKey.value"
           :log-focus="session.logFocus.value"
-          :visible="true"
         )
         .query-results-panel
           DataView(
@@ -57,11 +56,10 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
   const { s, q, escape } = useMagicKeys()
   const activeElement = useActiveElement()
   const appStore = useAppStore()
-  const { databaseList, database } = storeToRefs(useAppStore())
+  const { databaseList } = storeToRefs(appStore)
   const route = useRoute()
-  const originalDatabase = ref<string | undefined>(undefined)
-  const { queryType, codes, runQuery, inputFromNewLineToQueryCode, sqlView } = useQueryCode()
   const session = provideQuerySession()
+  const { queryType, codes, runQuery, inputFromNewLineToQueryCode, sqlView } = useQueryCode(session.database)
   const focusMode = useQueryFocusMode()
 
   const sidebarWidth = useUiPref('querySidebarWidth', 228)
@@ -161,14 +159,11 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
   })
 
   onActivated(async () => {
-    originalDatabase.value = database.value
     await appStore.refreshDatabaseList()
   })
 
   onDeactivated(() => {
     exitFocusMode()
-    database.value = originalDatabase.value
-    originalDatabase.value = undefined
   })
 
   onBeforeUnmount(() => {
