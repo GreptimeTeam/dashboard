@@ -1,14 +1,19 @@
+import { useEditMode } from '@perses-dev/dashboards'
+import { frameSession } from '@/perses-dashboard/identity'
 import * as React from 'react'
 import { Box, Button, Menu, MenuItem, Typography } from '@mui/material'
 import { useAllVariableValues, useDatasourceStore, useTimeRange } from '@perses-dev/plugin-system'
+import EditableDashboardTitle from './EditableDashboardTitle'
 import { setLiveExportRuntime } from '../snapshot/liveExportRuntimeStore'
 
 export type DashboardToolbarLabels = {
+  rename: string
   saveSnapshot: string
   exportSnapshot: string
 }
 
 interface DashboardTitleToolbarProps {
+  editable: boolean
   dashboardName: string
   labels: DashboardToolbarLabels
 }
@@ -28,20 +33,19 @@ function SnapshotIcon(): JSX.Element {
 
 function postToolbarAction(action: 'saveSnapshot' | 'exportSnapshotJson'): void {
   if (window.parent === window) return
-  window.parent.postMessage({ type: 'perses-toolbar-action', action }, '*')
+  window.parent.postMessage({ type: 'perses-toolbar-action', session: frameSession(), action }, window.location.origin)
 }
 
-/**
- * Dashboard title row: captures live export runtime and exposes a compact snapshot
- * dropdown beside the Perses Edit button.
- */
-export default function DashboardTitleToolbar({ dashboardName, labels }: DashboardTitleToolbarProps) {
+function DashboardStateBridge({ isEditMode }: { isEditMode: boolean }) {
+  React.useEffect(() => {
+    window.parent.postMessage(
+      { type: 'dashboard-edit-mode', session: frameSession(), isEditMode },
+      window.location.origin
+    )
+  }, [isEditMode])
   const { absoluteTimeRange } = useTimeRange()
   const variableState = useAllVariableValues()
   const datasourceStore = useDatasourceStore()
-  const [menuAnchor, setMenuAnchor] = React.useState<null | HTMLElement>(null)
-  const menuOpen = Boolean(menuAnchor)
-
   React.useLayoutEffect(() => {
     setLiveExportRuntime({
       absoluteTimeRange,
@@ -52,6 +56,13 @@ export default function DashboardTitleToolbar({ dashboardName, labels }: Dashboa
       setLiveExportRuntime(undefined)
     }
   }, [absoluteTimeRange, variableState, datasourceStore])
+
+  return null
+}
+
+function SnapshotMenu({ labels }: { labels: DashboardToolbarLabels }) {
+  const [menuAnchor, setMenuAnchor] = React.useState<null | HTMLElement>(null)
+  const menuOpen = Boolean(menuAnchor)
 
   const handleMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
     setMenuAnchor(event.currentTarget)
@@ -72,19 +83,7 @@ export default function DashboardTitleToolbar({ dashboardName, labels }: Dashboa
   }
 
   return (
-    <Box
-      className="gpt-dashboard-title-toolbar"
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        flex: 1,
-        minWidth: 0,
-        gap: 2,
-      }}
-    >
-      <Typography variant="h2" sx={{ margin: 0, minWidth: 0 }} noWrap>
-        {dashboardName}
-      </Typography>
+    <>
       <Button
         className="gpt-dashboard-toolbar-actions"
         variant="outlined"
@@ -116,6 +115,36 @@ export default function DashboardTitleToolbar({ dashboardName, labels }: Dashboa
         <MenuItem onClick={handleSaveSnapshot}>{labels.saveSnapshot}</MenuItem>
         <MenuItem onClick={handleExportSnapshot}>{labels.exportSnapshot}</MenuItem>
       </Menu>
+    </>
+  )
+}
+
+/**
+ * Dashboard title row: captures live export runtime and exposes a compact snapshot
+ * dropdown beside the Perses Edit button.
+ */
+export default function DashboardTitleToolbar({ dashboardName, labels, editable }: DashboardTitleToolbarProps) {
+  const { isEditMode } = useEditMode()
+  return (
+    <Box
+      className="gpt-dashboard-title-toolbar"
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        flex: 1,
+        minWidth: 0,
+        gap: 2,
+      }}
+    >
+      {isEditMode && editable ? (
+        <EditableDashboardTitle label={labels.rename} />
+      ) : (
+        <Typography variant="h2" sx={{ margin: 0, minWidth: 0 }} noWrap>
+          {dashboardName}
+        </Typography>
+      )}
+      <DashboardStateBridge isEditMode={isEditMode} />
+      {!isEditMode && <SnapshotMenu labels={labels} />}
     </Box>
   )
 }

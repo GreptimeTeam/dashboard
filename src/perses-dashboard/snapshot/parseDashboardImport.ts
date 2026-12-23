@@ -1,4 +1,5 @@
 import type { DashboardResource } from '@perses-dev/core'
+import { stripJsonExtension } from '../identity'
 import {
   annotateDashboardCategory,
   DASHBOARD_CATEGORY_ANNOTATION,
@@ -50,10 +51,6 @@ export type ImportParseResult = ImportParseSuccess | ImportParseFailure
 export interface ParseDashboardImportOptions {
   nameOverride?: string
   defaultName?: string
-}
-
-function stripJsonExtension(name: string): string {
-  return name.endsWith('.json') ? name.slice(0, -5) : name
 }
 
 function tryParseJsonString(value: string): Record<string, unknown> | null {
@@ -231,7 +228,7 @@ function collectSnapshotWarnings(dashboard: SnapshotDashboardResource): ImportPa
   return warnings
 }
 
-function applyDashboardName(dashboard: DashboardResource, saveName: string): DashboardResource {
+function applyDashboardName(dashboard: DashboardResource, saveName: string, override?: string): DashboardResource {
   const next = structuredClone(dashboard) as DashboardResource
   const normalizedName = stripJsonExtension(saveName)
 
@@ -241,6 +238,7 @@ function applyDashboardName(dashboard: DashboardResource, saveName: string): Das
     version: 0,
   }
 
+  if (!override?.trim() && next.spec?.display?.name?.trim()) return next
   if (next.spec?.display) {
     next.spec.display.name = normalizedName
   } else if (next.spec) {
@@ -287,7 +285,7 @@ export function parseDashboardImport(raw: string, options: ParseDashboardImportO
     return { ok: false, errors: ['missing_name'] }
   }
 
-  let dashboard = applyDashboardName(parsed as unknown as DashboardResource, resolvedName)
+  let dashboard = applyDashboardName(parsed as unknown as DashboardResource, resolvedName, options.nameOverride)
   const category = importableSnapshot ? DASHBOARD_CATEGORY_SNAPSHOT : DASHBOARD_CATEGORY_DASHBOARD
   dashboard = annotateDashboardCategory(dashboard, category)
 
