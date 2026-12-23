@@ -8,7 +8,7 @@ const scriptsSearchKey = ref('')
 const tablesTreeRef = ref<{ [key: string]: any }>({})
 
 export default function useSiderTabs() {
-  const { originScriptsList, databaseActiveKeys } = storeToRefs(useDataBaseStore())
+  const { originScriptsList } = storeToRefs(useDataBaseStore())
   const { addChildren, getTables } = useDataBaseStore()
 
   const searchList = (keyword: string) => {
@@ -57,15 +57,12 @@ export default function useSiderTabs() {
         })
     })
 
-  const loadMore = (nodeData: TableTreeParent) => loadMoreColumns(nodeData, databaseActiveKeys.value[0])
-
   return {
     tablesSearchKey,
     scriptsSearchKey,
     scriptsListData,
     tablesTreeRef,
     refreshTables,
-    loadMore,
     loadMoreColumns,
   }
 }

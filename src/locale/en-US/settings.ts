@@ -15,6 +15,8 @@ export default {
   'settings.timezoneGroupCommon': 'UTC & Browser',
   'settings.timezoneGroupOffsets': 'UTC offsets',
   'settings.timezoneGroupRegions': 'Regions',
+  'settings.switchDefaultDatabase': 'Switch default database',
+  'settings.defaultDatabaseName': 'Default database: {database}',
   'settings.timezoneStatusTip': 'Times are shown in {tz}. Click to change.',
   'settings.saveTip': 'Authentication failed. Please check your settings.',
   'settings.saveSuccess': 'Success!',

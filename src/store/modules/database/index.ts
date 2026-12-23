@@ -44,7 +44,6 @@ const useDataBaseStore = defineStore('database', () => {
   const tablesLoading = ref(false)
   const totalTablesLoading = ref(false)
   const scriptsLoading = ref(false)
-  const databaseActiveKeys = ref<string[]>(['public'])
 
   const hints = computed(() => {
     const schema: { [key: string]: string[] } = {}
@@ -334,7 +333,6 @@ const useDataBaseStore = defineStore('database', () => {
     scriptsData,
     hints,
     extensions,
-    databaseActiveKeys,
     getTables,
     searchTables,
     getTableNames,

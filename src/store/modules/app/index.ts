@@ -414,6 +414,12 @@ const useAppStore = defineStore('app', () => {
     }
   }
 
+  const setDefaultDatabase = (name: string) => {
+    if (name !== database.value && databaseList.value.includes(name)) {
+      saveConnectionConfig({ database: name })
+    }
+  }
+
   const refreshDatabaseList = async (overrideHost?: string): Promise<boolean> => {
     const prevBaseURL = axios.defaults.baseURL
     if (overrideHost) axios.defaults.baseURL = overrideHost
@@ -435,11 +441,7 @@ const useAppStore = defineStore('app', () => {
       const pickDatabase = (list: string[], current: string) =>
         (current && list.includes(current) ? current : list[0]) || 'public'
       const nextDatabase = pickDatabase(databaseList.value, database.value)
-      database.value = nextDatabase
-
-      const { databaseActiveKeys: keys } = storeToRefs(useDataBaseStore())
-      keys.value = [database.value]
-      saveConnectionConfig({ database: nextDatabase })
+      if (nextDatabase !== database.value) saveConnectionConfig({ database: nextDatabase })
 
       dbConnectionStatus.value = 'connected'
       return true
@@ -500,6 +502,7 @@ const useAppStore = defineStore('app', () => {
     openGlobalSettings,
     closeGlobalSettings,
     refreshDatabaseList,
+    setDefaultDatabase,
     tableCatalog,
     tableSchema,
   }

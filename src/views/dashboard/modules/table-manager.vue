@@ -6,7 +6,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
       a-button.table-sidebar-refresh(
         type="text"
         size="mini"
-        :loading="totalTablesLoading"
+        :loading="totalTablesLoading || isRefreshing"
         @click="refreshTablesTree()"
       )
         template(#icon)
@@ -133,19 +133,15 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   const appStore = useAppStore()
   const { database } = storeToRefs(appStore)
 
-  const { tablesSearchKey, tablesTreeRef, refreshTables, loadMore } = useSiderTabs()
+  const { tablesSearchKey, tablesTreeRef, refreshTables, loadMoreColumns } = useSiderTabs()
   const dataBaseStore = useDataBaseStore()
   const { searchTables, MAX_TABLES_PER_PAGE } = dataBaseStore
-  const {
-    tablesLoading,
-    totalTablesLoading,
-    tablesTreeForDatabase,
-    tablesTotalByDatabase,
-    databaseActiveKeys,
-    tablesPageByDatabase,
-  } = storeToRefs(dataBaseStore)
+  const { tablesLoading, totalTablesLoading, tablesTreeForDatabase, tablesTotalByDatabase, tablesPageByDatabase } =
+    storeToRefs(dataBaseStore)
 
+  // Browsing a schema must not change the default database for editor requests.
   const activeDatabase = ref<string>(database.value || '')
+  const loadMore = (node: TableTreeParent) => loadMoreColumns(node, activeDatabase.value)
   const expandedKeys = ref<number[]>([])
 
   watch(
@@ -153,12 +149,10 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
     (newList) => {
       if (newList.length === 0) {
         activeDatabase.value = ''
-        databaseActiveKeys.value = []
         return
       }
       if (!activeDatabase.value || !newList.includes(activeDatabase.value)) {
         activeDatabase.value = newList.includes(database.value) ? database.value : newList[0]
-        databaseActiveKeys.value = [activeDatabase.value]
       }
       // The sidebar owns its first page now; do not rely on a connection-level
       // preload (checkTables) to populate the tree.
@@ -239,18 +233,27 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
     await searchTables(activeDatabase.value, keyword, 0)
   }
 
+  const isRefreshing = ref(false)
+
   const refreshTablesTree = async () => {
-    if (activeDatabase.value) invalidateDatabaseTableSchemas(activeDatabase.value)
-    if (activeDatabase.value && props.databaseList.includes(activeDatabase.value)) {
-      if (isTableSearchActive.value) await runSearch()
-      else await refreshTables(activeDatabase.value, 0)
-    } else if (props.databaseList.length > 0) {
-      const targetDb = props.databaseList.includes(database.value) ? database.value : props.databaseList[0]
-      activeDatabase.value = targetDb
-      databaseActiveKeys.value = [targetDb]
-      await refreshTables(targetDb, 0)
-    } else {
-      await appStore.refreshDatabaseList()
+    if (isRefreshing.value) return
+    isRefreshing.value = true
+    try {
+      const ok = await appStore.refreshDatabaseList()
+      if (!ok) return
+
+      const availableDatabases = appStore.databaseList
+      if (activeDatabase.value) invalidateDatabaseTableSchemas(activeDatabase.value)
+      if (activeDatabase.value && availableDatabases.includes(activeDatabase.value)) {
+        if (isTableSearchActive.value) await runSearch()
+        else await refreshTables(activeDatabase.value, 0)
+      } else if (availableDatabases.length > 0) {
+        const targetDb = availableDatabases.includes(database.value) ? database.value : availableDatabases[0]
+        activeDatabase.value = targetDb
+        await refreshTables(targetDb, 0)
+      }
+    } finally {
+      isRefreshing.value = false
     }
   }
 
@@ -260,8 +263,6 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
     tablesSearchKey.value = ''
     expandedKeys.value = []
     activeDatabase.value = db
-    database.value = db
-    databaseActiveKeys.value = [db]
     await refreshTables(db, 0)
   }
 

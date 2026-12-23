@@ -57,9 +57,8 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
   const { s, q, escape } = useMagicKeys()
   const activeElement = useActiveElement()
   const appStore = useAppStore()
-  const { databaseList, database } = storeToRefs(useAppStore())
+  const { databaseList } = storeToRefs(appStore)
   const route = useRoute()
-  const originalDatabase = ref<string | undefined>(undefined)
   const { queryType, codes, runQuery, inputFromNewLineToQueryCode, sqlView } = useQueryCode()
   const session = provideQuerySession()
   const focusMode = useQueryFocusMode()
@@ -161,14 +160,11 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
   })
 
   onActivated(async () => {
-    originalDatabase.value = database.value
     await appStore.refreshDatabaseList()
   })
 
   onDeactivated(() => {
     exitFocusMode()
-    database.value = originalDatabase.value
-    originalDatabase.value = undefined
   })
 
   onBeforeUnmount(() => {

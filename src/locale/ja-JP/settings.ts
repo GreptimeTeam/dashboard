@@ -16,6 +16,8 @@ export default {
   'settings.timezoneGroupCommon': 'UTC とブラウザ',
   'settings.timezoneGroupOffsets': 'UTC オフセット',
   'settings.timezoneGroupRegions': '地域',
+  'settings.switchDefaultDatabase': 'デフォルトのデータベースを切り替え',
+  'settings.defaultDatabaseName': 'デフォルトのデータベース：{database}',
   'settings.timezoneStatusTip': '時刻は {tz} で表示されています。クリックして変更します。',
   'settings.saveTip': '認証に失敗しました。設定を確認してください。',
   'settings.saveSuccess': '成功しました!',

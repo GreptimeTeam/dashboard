@@ -7,10 +7,30 @@ a-layout-footer.footer
       svg.service-icon
         use(href="#host")
       .service-name {{ serviceName || host }}
-    a-space(:size="5")
-      svg.service-icon
-        use(href="#database")
-      .database-name {{ database }}
+    a-tooltip(
+      v-model:popup-visible="showDatabaseTip"
+      position="top"
+      mini
+      :disabled="databasePopupOpen"
+    )
+      template(#content)
+        .database-tip-name {{ t('settings.defaultDatabaseName', { database }) }}
+      a-select.footer-database(
+        size="mini"
+        allow-search
+        :bordered="false"
+        :aria-label="t('settings.switchDefaultDatabase')"
+        :model-value="database"
+        :options="databaseList"
+        :trigger-props="{ position: 'tl', autoFitPopupWidth: false, popupStyle: { minWidth: '200px' } }"
+        @popup-visible-change="onDatabasePopup"
+        @change="appStore.setDefaultDatabase"
+      )
+        template(#prefix)
+          svg.service-icon
+            use(href="#database")
+        template(#label="{ data }")
+          span.database-name {{ data.label }}
     a-tooltip(position="top" mini :content="$t('settings.timezoneStatusTip', { tz: timezoneFullLabel })")
       a-space.footer-timezone(:size="5" @click="appStore.openGlobalSettings()")
         svg.service-icon
@@ -41,9 +61,17 @@ a-layout-footer.footer
   const quickNavTip = computed(() => t('dashboard.quickNavTip', { key: shortcutKey }))
 
   const appStore = useAppStore()
-  const { host, database, dbConnectionStatus, regionVendor, regionLocation, regionCountry, serviceName } =
+  const { host, database, databaseList, dbConnectionStatus, regionVendor, regionLocation, regionCountry, serviceName } =
     storeToRefs(appStore)
   const { statusRight } = storeToRefs(useStatusBarStore())
+
+  const showDatabaseTip = ref(false)
+  const databasePopupOpen = ref(false)
+  const onDatabasePopup = (visible: boolean) => {
+    databasePopupOpen.value = visible
+    if (visible) showDatabaseTip.value = false
+    if (visible && !databaseList.value.length) appStore.refreshDatabaseList()
+  }
 
   const region = computed(() => ({
     vendor: regionVendor.value,
@@ -67,6 +95,11 @@ a-layout-footer.footer
 </script>
 
 <style lang="less" scoped>
+  .database-tip-name {
+    overflow-wrap: anywhere;
+    font-weight: 600;
+  }
+
   .footer {
     flex-shrink: 0;
     width: 100%;
@@ -92,6 +125,20 @@ a-layout-footer.footer
   .timezone-name {
     color: var(--main-font-color);
     font-weight: 600;
+  }
+
+  .footer-database {
+    width: auto;
+    min-width: 105px;
+    max-width: 220px;
+    height: 22px;
+    padding: 0 4px;
+    background: transparent;
+
+    &:hover .database-name,
+    &:hover .service-icon {
+      color: var(--gpt-link-color);
+    }
   }
 
   .footer-timezone {

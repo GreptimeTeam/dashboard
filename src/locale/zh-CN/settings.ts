@@ -14,6 +14,8 @@ export default {
   'settings.timezoneGroupCommon': 'UTC 与浏览器',
   'settings.timezoneGroupOffsets': 'UTC 偏移',
   'settings.timezoneGroupRegions': '地区',
+  'settings.switchDefaultDatabase': '切换默认数据库',
+  'settings.defaultDatabaseName': '当前默认数据库：{database}',
   'settings.timezoneStatusTip': '时间按 {tz} 显示，点击修改。',
   'settings.saveTip': '认证失败，请检查您的设置。',
   'settings.saveSuccess': '保存成功！',
