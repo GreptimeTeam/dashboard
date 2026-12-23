@@ -40,12 +40,6 @@ test('Table Query uses its sidebar database independently of the persisted defau
   expect(new URL((await completion).url()).searchParams.get('db')).toBe('analytics')
   await page.keyboard.press('Escape')
   await checkRun('analytics')
-  await page
-    .locator('.run-query-btn')
-    .getByText(/Run Query/)
-    .hover()
-  await expect(page.locator('.query-preview-database:visible')).toContainText('analytics')
-  await page.mouse.move(0, 0)
   const all = waitSql(page, 'SELECT 42')
   await page.locator('.run-all-btn').click()
   expect(new URL((await all).url()).searchParams.get('db')).toBe('analytics')

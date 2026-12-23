@@ -1,6 +1,12 @@
 <template lang="pug">
 a-tooltip(mini :content="t('common.stop')" :disabled="!showStop")
-  a-button(:type="buttonType" :class="buttonClass" @click="handleButtonClick")
+  a-button(
+    :type="buttonType"
+    :class="buttonClass"
+    @click="handleButtonClick"
+    @mouseenter="!running && emit('preview')"
+    @mouseleave="emit('leave')"
+  )
     .query-run-btn__row
       a-space.query-run-btn__content(:size="4")
         span.query-run-btn__icon
@@ -23,6 +29,7 @@ a-tooltip(mini :content="t('common.stop')" :disabled="!showStop")
   import { useDelayedVisible } from '@/composables/use-delayed-visible'
   import { cancelRunCode, type RunCodeAbortKey } from '@/services/code-run'
 
+  const emit = defineEmits(['preview', 'leave'])
   const props = withDefaults(
     defineProps<{
       abortKey: RunCodeAbortKey
