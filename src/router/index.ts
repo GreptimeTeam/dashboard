@@ -28,7 +28,7 @@ const router = createRouter({
   routes: [
     {
       path: '/',
-      redirect: '/dashboard/query',
+      redirect: { name: 'query' },
     },
     ...appRoutes,
     client,
