@@ -5,6 +5,7 @@ dist-ssr
 *.local
 components.d.ts
 auto-imports.d.ts
+.eslintrc-auto-import.json
 
 # editor and IDE paraphernalia
 .idea
