@@ -31,6 +31,10 @@
   padding-block: var(--gpt-gap-md);
 }
 
+.table-tree-container {
+  container: table-sidebar / inline-size;
+}
+
 .table-tree,
 .metrics-tree {
   flex: 1;
@@ -124,7 +128,13 @@
   .arco-tree-node-title-text > .tree-data:focus-within {
     background-color: var(--gpt-nav-hover-bg);
 
-    .data-type,
+    // Leave room for the field name, TimestampMillisecond and the action menu.
+    @container table-sidebar (min-width: 360px) {
+      .data-type {
+        display: flex;
+      }
+    }
+
     .menu-button,
     .tree-row-actions {
       display: flex;

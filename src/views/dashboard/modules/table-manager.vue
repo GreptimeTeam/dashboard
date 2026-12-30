@@ -29,9 +29,9 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
         )
           a-option(v-for="db of databaseList" :key="db" :value="db") {{ db }}
       .gpt-table-sidebar-header__meta
-        a-tooltip(v-if="tableCountTooltip" :content="tableCountTooltip")
+        a-tooltip(v-if="tableCountTooltip" :content="tableCountLabel + ' · ' + tableCountTooltip")
           span {{ tableCountLabel }}
-        span(v-else) {{ tableCountLabel }}
+        span(v-else :title="tableCountLabel") {{ tableCountLabel }}
       .gpt-table-sidebar-header__control
         a-input.table-sidebar-search(
           v-model="tablesSearchKey"
@@ -93,7 +93,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
               @details="showDetails(nodeData, $event)"
             )
           .tree-data(v-else-if="nodeData.dataType")
-            .data-title.columns
+            .data-title.columns(:title="nodeData.title")
               | {{ nodeData.title }}
             .tree-data
               transition(name="slide-fade")

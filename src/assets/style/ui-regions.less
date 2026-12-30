@@ -125,6 +125,20 @@
   }
 }
 
+// Keep 80px of the 92px column for four-digit counts without narrowing search.
+.gpt-sidebar-header-card .gpt-table-sidebar-header {
+  &__label,
+  &__meta {
+    padding-inline: var(--gpt-gap-sm);
+    font-size: var(--gpt-font-base);
+  }
+
+  &__meta > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 .gpt-table-sidebar-header__pager {
   grid-column: 1 / -1;
   display: flex;

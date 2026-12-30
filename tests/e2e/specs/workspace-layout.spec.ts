@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { runTableSql, visit, visitCreate } from '../helpers'
+import { ACTIVE_RESULT, runTableSql, visit, visitCreate } from '../helpers'
 
 test('Flow keeps its pager in the viewport across pages and filtering', async ({ app }) => {
   const sqlEndpoint = '**/v1/sql*'
@@ -126,6 +126,42 @@ for (const route of ['logs-query', 'traces']) {
     await toolbar.getByRole('button', { name: /Any time/ }).click()
   })
 }
+
+test('Table Query preserves field names on hover and wraps result actions in narrow panes', async ({ app }) => {
+  const originalSize = app.viewportSize()!
+  const tree = app.locator('.table-tree-container')
+  const handle = app.locator('.table-query-container > .arco-resizebox .arco-resizebox-trigger-vertical').first()
+  const resizeSidebar = async (width: number) => {
+    const box = (await handle.boundingBox())!
+    const delta = width - (await tree.evaluate((el) => el.clientWidth))
+    await app.mouse.move(box.x, box.y + 50)
+    await app.mouse.down()
+    await app.mouse.move(box.x + delta, box.y + 50, { steps: 5 })
+    await app.mouse.up()
+  }
+  await app.setViewportSize({ width: 1440, height: 900 })
+  await runTableSql(app, 'SELECT 1 AS value')
+  const originalWidth = await tree.evaluate((el) => el.clientWidth)
+  try {
+    await tree.locator('[data-table="e2e_cpu_usage"]').click()
+    const field = tree.locator('.columns').filter({ hasText: 'greptime_timestamp' })
+    const row = field.locator('..')
+    for (const width of [390, 228]) {
+      await resizeSidebar(width)
+      await field.hover()
+      await expect(row.locator('.menu-button')).toBeVisible()
+      await expect(row.locator('.data-type')).toBeVisible({ visible: width === 390 })
+      await expect.poll(() => field.evaluate((el) => el.clientWidth >= el.scrollWidth)).toBe(true)
+    }
+    await app.setViewportSize({ width: 840, height: 720 })
+    const bar = app.locator(ACTIVE_RESULT + ' .result-toolbar')
+    await expect(bar.locator('.arco-checkbox-label').last()).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  } finally {
+    await app.setViewportSize(originalSize)
+    await resizeSidebar(originalWidth)
+  }
+})
 
 test('row details stay inside the query workspace on resize', async ({ app }) => {
   const originalSize = app.viewportSize()!

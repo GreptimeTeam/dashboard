@@ -45,4 +45,7 @@
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
+  .gpt-query-workspace .result-count {
+    font-size: var(--gpt-font-base);
+  }
 </style>

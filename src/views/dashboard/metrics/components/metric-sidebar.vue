@@ -31,7 +31,7 @@ a-card.metrics-sidebar.gpt-page-sidebar.gpt-sidebar-header-card(:bordered="false
       .gpt-table-sidebar-header__meta
         a-tooltip(v-if="metricCountTooltip" :content="metricCountTooltip")
           span {{ metricCountLabel }}
-        span(v-else) {{ metricCountLabel }}
+        span(v-else :title="metricCountLabel") {{ metricCountLabel }}
       .gpt-table-sidebar-header__control
         a-input.search-metric(
           v-model="metricSearchKey"

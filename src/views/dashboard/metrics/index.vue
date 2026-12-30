@@ -376,6 +376,12 @@ a-layout.new-layout.new-layout--workspace
     box-shadow: none !important;
   }
 
+  .metrics-result-toolbar,
+  .metrics-result-toolbar > .arco-space {
+    flex-wrap: wrap;
+    row-gap: var(--gpt-gap-xs);
+  }
+
   .section-title {
     .arco-space {
       align-items: center;

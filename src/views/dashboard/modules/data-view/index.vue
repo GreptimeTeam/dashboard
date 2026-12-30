@@ -41,7 +41,6 @@ a-tabs.panel-tabs(
           :chart-disabled="!canChartResult(result)"
           @update:model-value="setResultView(result.key, $event)"
         )
-        .toolbar-spacer
         ResultCount.result-row-count(
           :count="result.records?.rows?.length ?? 0"
           :preview="result.limitNotice === 'preview'"
@@ -376,15 +375,19 @@ a-tabs.panel-tabs(
   }
 
   .result-toolbar {
-    .toolbar-spacer {
-      flex: 1;
-      min-width: 0;
+    flex-wrap: wrap;
+
+    .result-row-count {
+      margin-left: auto;
     }
 
     .toolbar-actions {
-      flex-shrink: 0;
-      :deep(.arco-checkbox) {
-        font-size: var(--gpt-font-sm);
+      max-width: 100%;
+
+      > .arco-space,
+      :deep(.table-display-options) {
+        flex-wrap: wrap;
+        row-gap: var(--gpt-gap-xs);
       }
     }
   }
