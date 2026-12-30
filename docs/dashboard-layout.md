@@ -1,0 +1,28 @@
+# Dashboard page layouts
+
+Choose a layout by the primary task. The application shell owns the navigation and footer. Let its content area set the available height.
+
+| Layout          | Use for                                                       | Reference                                     |
+| --------------- | ------------------------------------------------------------- | --------------------------------------------- |
+| Full-width      | One query or management list with a shared toolbar            | Logs Query, Traces Query, Flow                |
+| Split workspace | Persistent resource navigation alongside an editor or results | Table Query, Metrics Query, Pipelines, Ingest |
+| Multiple panels | Independent charts or signals that users compare              | Signals Explore, Visualization                |
+
+## Page structure
+
+- **Full-width** — Use `.query-layout.query-layout--stack.query-container` and `.gpt-page-header`. Group filters and counts in `.gpt-results-toolbar`. Place the grid in the remaining flex space with `.gpt-table-panel`. Keep scrolling inside the grid so the pager stays visible.
+- **Split workspace** — Use `.gpt-page-sidebar` and the shared sidebar menu or tree. Keep primary actions beside the controls they affect. Allow secondary actions to wrap as the user resizes a pane. Let the editor fill the space below the toolbar.
+- **Multiple panels** — Use one shared header and filter region. Group each independent visualization with its own title and controls. Keep grouping separate from background, radius and shadow styles so panels can also be separated by lines.
+
+## Shared states
+
+- Use the 26px compact size for filters and row actions, and the 32px regular size for forms and page actions.
+- Use neutral hover and tinted selection for menus. In button radio groups, show the selected mode with white text on `--gpt-main-dark`. Keep keyboard focus visible.
+- Use `--gpt-text-label` for labels and `--gpt-placeholder-color` for hints. Use `--gpt-link-color` for links and keep timestamp styling specific to time values.
+- Use `ResultState` for loading, empty or error messages. Distinguish an empty list from a filter with no matches.
+
+## Review
+
+Check 1440 × 900 and 1024 × 720 with expanded navigation. Try a full page, the final page, a single match and no matches. Check the longest localized labels, an open drawer, and hovering over an unselected item while another remains selected.
+
+The layout regression tests are in `tests/e2e/specs/workspace-layout.spec.ts`.

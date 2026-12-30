@@ -144,7 +144,7 @@ test.describe('visualization', () => {
         const modal = app.locator('.arco-modal:visible')
         await expect(modal).toContainText('New Dashboard')
         await modal.locator('input[placeholder="dashboard-name"]').fill(CRUD)
-        await modal.getByRole('button', { name: 'OK' }).click()
+        await modal.getByRole('button', { name: 'Create', exact: true }).click()
 
         await expect(sidebarItem(app, CRUD)).toBeVisible()
         await expect(modal).toBeHidden()

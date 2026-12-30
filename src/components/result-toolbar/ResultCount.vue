@@ -41,7 +41,7 @@
   .result-count {
     font-size: var(--gpt-font-sm);
     font-weight: normal;
-    color: var(--gpt-text-muted);
+    color: var(--gpt-text-label);
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }

@@ -1,10 +1,10 @@
 <template lang="pug">
 a-layout.full-height-layout.pipefile-view
-  a-layout-sider(style="width: 50%" :resize-directions="['right']")
+  a-layout-sider.pipeline-sidebar(style="width: 50%" :resize-directions="['right']")
     a-card.light-editor-card(:bordered="false")
       template(#title)
         .card-title-with-description
-          .card-title {{ isCreating ? t('pipeline.createTitle') : t('pipeline.editTitle', { name: currFile.name }) }}
+          .card-title(:title="currFile.name") {{ isCreating ? t('pipeline.createTitle') : t('pipeline.editTitle', { name: currFile.name }) }}
           .card-description {{ t('pipeline.description') }}
             |
             a(href="https://docs.greptime.com/reference/pipeline/pipeline-config" target="_blank") {{ t('common.readMore') }}
@@ -26,7 +26,7 @@ a-layout.full-height-layout.pipefile-view
       a-button(type="text" size="small" @click="showCreateTableModal")
         | {{ t('pipeline.createTableFromPipeline') }}
 
-    a-form(
+    a-form.pipeline-form(
       ref="formRef"
       layout="vertical"
       :model="currFile"
@@ -45,7 +45,7 @@ a-layout.full-height-layout.pipefile-view
       a-form-item.pipeline-content-item(field="content" :label="t('pipeline.yamlContent')")
         template(#help)
           div
-        .full-width-height-editor.pipeline-editor.gpt-light-editor.gpt-square-editor(:class="editorHeightClass")
+        .full-width-height-editor.pipeline-editor.gpt-light-editor.gpt-square-editor
           LangEditor(v-model="currFile.content" style="width: 100%; height: 100%")
   a-layout-content.content-wrapper
     a-card.light-editor-card(:title="t('pipeline.input')" :bordered="false")
@@ -299,10 +299,6 @@ transform:
   const extensions = [basicSetup, json()]
   const debugResponse = ref('')
 
-  const editorHeightClass = computed(() => {
-    return isCreating.value ? 'creating' : 'editing'
-  })
-
   const outputViewMode = ref('table')
   const parsedOutputData = ref({
     records: {
@@ -407,7 +403,7 @@ transform:
 
 <style lang="less" scoped>
   .pipefile-view {
-    height: calc(100vh - 24px);
+    height: 100%;
     background: var(--gpt-bg-app);
     font-size: var(--gpt-font-md);
   }
@@ -422,9 +418,16 @@ transform:
     }
   }
 
-  .pipefile-view :deep(.arco-layout-sider-children) {
-    height: auto;
-    overflow: visible;
+  .pipeline-sidebar :deep(.arco-layout-sider-children) {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+
+    > .arco-card {
+      height: auto;
+      flex: none;
+    }
   }
 
   .content-wrapper {
@@ -442,11 +445,23 @@ transform:
   // ===================
   // EDITOR COMPONENTS
   // ===================
-  .full-width-height-editor.pipeline-editor {
-    height: calc(100vh - 195px);
+  .pipeline-form,
+  .pipeline-content-item,
+  .pipeline-content-item :deep(.arco-form-item-wrapper-col),
+  .pipeline-content-item :deep(.arco-form-item-content-wrapper) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    align-items: stretch;
+  }
 
-    &.editing {
-      height: calc(100vh - 241px);
+  .pipeline-content-item {
+    min-height: 160px;
+
+    :deep(.arco-form-item-content) {
+      flex: 1;
+      min-height: 0;
     }
   }
 
@@ -524,6 +539,8 @@ transform:
 
     .card-title {
       margin-bottom: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
       color: var(--gpt-text-primary);
       font-size: var(--gpt-font-md);
       font-weight: 700;
@@ -654,7 +671,8 @@ transform:
 
     :deep(.arco-card-body) {
       display: flex;
-      gap: 8px;
+      gap: var(--gpt-gap-md);
+      flex-wrap: wrap;
       padding: var(--gpt-toolbar-padding);
     }
   }

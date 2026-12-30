@@ -250,7 +250,7 @@
       background: transparent;
 
       &:hover {
-        background: var(--gpt-nav-active-bg);
+        background: var(--gpt-nav-hover-bg);
       }
 
       &.arco-menu-selected {
@@ -455,16 +455,15 @@
   }
 
   > .layout-content > .arco-layout-header {
-    flex: 0 0 var(--gpt-size-region-bar);
-    height: var(--gpt-size-region-bar);
+    flex: none;
+    height: auto;
     min-height: var(--gpt-size-region-bar);
     padding: 0;
     line-height: normal;
     background: var(--gpt-bg-panel);
 
     .gpt-content-toolbar {
-      height: 100%;
-      min-height: 0;
+      height: auto;
     }
   }
 

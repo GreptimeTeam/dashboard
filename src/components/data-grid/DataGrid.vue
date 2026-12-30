@@ -47,7 +47,7 @@
         .dg-loading
           a-spin
       template(#empty)
-        ResultState.dg-empty(table :description="emptyDescription")
+        ResultState.dg-empty(v-if="!loading" table :description="emptyDescription")
   button.dg-load-more(
     v-if="loadMore.showLoadMoreBar.value"
     type="button"
@@ -214,7 +214,7 @@
       pageSize?: number
       /**
        * When false, the grid sizes to its content and the page scrolls
-       * (e.g. Flow `gpt-table-page`). Default fills the parent panel height.
+       * Default fills the parent panel height.
        */
       fillHeight?: boolean
       /**

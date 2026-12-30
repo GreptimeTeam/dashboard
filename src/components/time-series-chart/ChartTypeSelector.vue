@@ -56,63 +56,7 @@
     white-space: nowrap;
   }
 
-  .chart-type-toggle.arco-radio-group-button {
-    height: var(--gpt-control-height-sm);
-    padding: 0;
-    overflow: visible;
-    background: var(--gpt-bg-panel);
-    border: 1px solid var(--gpt-border-strong);
-    border-radius: var(--gpt-radius-sm);
-    box-shadow: none;
-
-    :deep(.arco-radio-button) {
-      position: relative;
-      z-index: 0;
-      height: 100%;
-      margin: 0;
-      border: none;
-      border-radius: var(--gpt-radius-sm);
-      color: var(--gpt-text-secondary);
-
-      &::before {
-        display: none;
-      }
-
-      &:first-of-type,
-      &:last-of-type {
-        border-radius: var(--gpt-radius-sm);
-      }
-
-      &:not(.arco-radio-checked):not(.arco-radio-disabled):hover {
-        z-index: 1;
-        color: var(--gpt-text-primary);
-        background: var(--grey-bg-color);
-      }
-    }
-
-    :deep(.arco-radio-button-content) {
-      height: 100%;
-      display: flex;
-      align-items: center;
-      padding: 0 10px;
-    }
-
-    :deep(.arco-radio-button.arco-radio-checked) {
-      z-index: 2;
-      color: var(--brand-color);
-      background: var(--light-brand-color);
-      border: none;
-
-      &::after {
-        content: '';
-        position: absolute;
-        right: 0px;
-        bottom: 0px;
-        left: 0px;
-        height: 2px;
-        background: var(--brand-color);
-        border-radius: 1px;
-      }
-    }
+  .chart-type-toggle :deep(.arco-radio-button-content) {
+    padding: 0 10px;
   }
 </style>

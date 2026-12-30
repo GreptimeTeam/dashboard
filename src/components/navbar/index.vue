@@ -419,7 +419,7 @@ CommandPalette(ref="commandPaletteRef")
 
   :deep(.navbar-menu .arco-menu-item:hover) {
     color: var(--gpt-brand-900);
-    background: var(--gpt-nav-active-bg);
+    background: var(--gpt-nav-hover-bg);
   }
 
   :deep(.navbar-menu .arco-menu-item.arco-menu-selected) {

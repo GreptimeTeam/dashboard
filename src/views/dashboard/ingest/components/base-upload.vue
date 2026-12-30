@@ -27,8 +27,8 @@ a-layout-content.main-content.gpt-ingest-upload
           align="center"
           :size="30"
         )
-          .tip {{ config.dragText || 'Drop or click to upload' }} ({{ config.maxSize || 10 }}MB max)
-          a-button(type="primary" size="large") {{ config.buttonText || 'Upload' }}
+          .tip {{ config.dragText || $t('ingest.dropFile') }} ({{ $t('ingest.sizeLimit', { size: config.maxSize || 10 }) }})
+          a-button(type="primary" size="large") {{ config.buttonText || $t('menu.dashboard.upload') }}
         a-space(
           v-else
           direction="vertical"
@@ -39,14 +39,14 @@ a-layout-content.main-content.gpt-ingest-upload
             .reupload
               svg.icon-30
                 use(href="#mistake30")
-            .tip {{ `${file.name} (${fileSize}) is too large` }}
-            .file-info {{ `The file size limit is ${config.maxSize || 10}MB` }}
-          a-button(type="primary" size="large") {{ config.buttonText || 'Upload' }}
+            .tip {{ $t('ingest.tooLarge', { name: file.name, size: fileSize }) }}
+            .file-info {{ $t('ingest.sizeLimit', { size: config.maxSize || 10 }) }}
+          a-button(type="primary" size="large") {{ config.buttonText || $t('menu.dashboard.upload') }}
 
   a-modal(
     v-model:visible="visible"
     modal-class="file-modal"
-    :title="config.modalTitle || 'Preview file content'"
+    :title="config.modalTitle || $t('ingest.preview')"
     :footer="false"
     @close="resetFile"
   )
@@ -66,7 +66,7 @@ a-layout-content.main-content.gpt-ingest-upload
 
     a-spin.file-preview-spin(
       style="width: 100%"
-      :tip="config.readingTip || 'Reading file...'"
+      :tip="config.readingTip || $t('ingest.reading')"
       :loading="isReadingFile"
     )
       a-card.file-scrollbar.gpt-light-editor-card(:bordered="false")
@@ -81,8 +81,8 @@ a-layout-content.main-content.gpt-ingest-upload
             :disabled="true"
           )
       span.load(v-if="collapsed && remainingLines")
-        a.text ...{{ remainingLines }} lines more
-        a.button(type="text" size="mini" @click="loadMore") {{ config.expandText || 'Expand' }}
+        a.text {{ $t('ingest.moreLines', { count: remainingLines }) }}
+        a.button(type="text" size="mini" @click="loadMore") {{ config.expandText || $t('ingest.expand') }}
 
   a-drawer.ingest(
     v-if="config.hasDoc"
@@ -305,6 +305,10 @@ a-layout-content.main-content.gpt-ingest-upload
 <style lang="less">
   .arco-modal.file-modal {
     width: 800px;
+    max-width: calc(100vw - 32px);
+    .gpt-content-toolbar {
+      height: auto;
+    }
     .arco-modal-header {
       height: auto;
       padding: var(--gpt-gap-lg) var(--gpt-page-padding-x) 0;

@@ -1,12 +1,13 @@
 <template lang="pug">
-a-space.top-bar.gpt-content-toolbar
-  a-space(:size="15")
+.top-bar.gpt-content-toolbar
+  .top-bar-fields
     slot(name="selector")
     a-button(
       v-if="hasButtons"
       type="primary"
       size="medium"
       :loading="loading"
+      :disabled="disabled"
       @click="emitSubmit"
     ) {{ submitLabel }}
   slot(name="extra")
@@ -40,13 +41,25 @@ a-space.top-bar.gpt-content-toolbar
 </script>
 
 <style lang="less" scoped>
+  .top-bar-fields {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    flex: 1;
+    min-width: 0;
+    gap: var(--gpt-gap-md) var(--gpt-gap-lg);
+  }
+
   .top-bar {
     :deep(.arco-select-view-value) {
       font-size: var(--gpt-font-md);
       color: var(--gpt-text-primary);
     }
+    .top-bar-fields > :deep(.arco-select) {
+      width: 140px;
+    }
     :deep(.arco-select-view-single) {
-      width: 130px;
+      max-width: 100%;
       border-color: var(--gpt-border-default);
     }
   }

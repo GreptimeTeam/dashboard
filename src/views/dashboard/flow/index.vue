@@ -1,5 +1,5 @@
 <template lang="pug">
-.query-layout.query-layout--surface.flow-page.query-container
+.query-layout.query-layout--stack.flow-page.query-container
   .page-header.gpt-page-header.flow-page-header
     .page-header-main
       | {{ $t('menu.dashboard.flow') }}
@@ -18,58 +18,56 @@
         icon-plus
       | {{ $t('flow.new') }}
 
-  .content-wrapper.query-layout-cards
-    a-card.flow-results-card.gpt-surface-card(:bordered="false")
-      template(#title)
-        span.gpt-surface-card__title {{ $t('logsQuery.results') }}
-        ResultCount(:count="totalResults")
-      .flow-filter-toolbar.gpt-results-toolbar
-        a-space.flow-filter-controls(:size="12")
-          a-input.flow-filter-search(
-            v-model="searchKeyword"
-            size="small"
-            allow-clear
-            :style="{ width: '240px' }"
-            :placeholder="$t('flow.filterSearchPlaceholder')"
-          )
-            template(#prefix)
-              svg.icon-12.icon-color
-                use(href="#search")
-          a-select.flow-filter-select(
-            v-model="sourceTableFilter"
-            size="small"
-            allow-clear
-            allow-search
-            :style="{ width: '240px' }"
-            :placeholder="$t('flow.filterSourcePlaceholder')"
-            :options="sourceTableOptions"
-          )
-          a-select.flow-filter-select(
-            v-model="sinkTableFilter"
-            size="small"
-            allow-clear
-            allow-search
-            :style="{ width: '240px' }"
-            :placeholder="$t('flow.filterSinkPlaceholder')"
-            :options="sinkTableOptions"
-          )
-      DataGrid.flow-table.gpt-table-page(
-        leftover-strategy="last-column"
-        :fill-height="false"
-        :fit-container="true"
-        :pagination="true"
-        :data="filteredFlows"
-        :columns="columns"
-        :loading="loading"
-        :show-context-menu="false"
-      )
-        template(#column-flow_name="{ record }")
-          button.flow-name-link(type="button" @click="showEdit(record)") {{ record.flow_name }}
-        template(#column-operate="{ record }")
-          a-space(:size="8")
-            a-button(size="small" @click="showEdit(record)") {{ $t('common.edit') }}
-            a-popconfirm(type="warning" :content="$t('common.deleteConfirm')" @ok="del(record)")
-              a-button(size="small" status="danger") {{ $t('common.delete') }}
+  .content-wrapper
+    .flow-filter-toolbar.gpt-results-toolbar
+      .flow-filter-controls
+        a-input.flow-filter-search(
+          v-model="searchKeyword"
+          size="small"
+          allow-clear
+          :placeholder="$t('flow.filterSearchPlaceholder')"
+        )
+          template(#prefix)
+            svg.icon-12.icon-color
+              use(href="#search")
+        a-select.flow-filter-select(
+          v-model="sourceTableFilter"
+          size="small"
+          allow-clear
+          allow-search
+          :placeholder="$t('flow.filterSourcePlaceholder')"
+          :options="sourceTableOptions"
+        )
+        a-select.flow-filter-select(
+          v-model="sinkTableFilter"
+          size="small"
+          allow-clear
+          allow-search
+          :placeholder="$t('flow.filterSinkPlaceholder')"
+          :options="sinkTableOptions"
+        )
+      ResultCount(:count="totalResults")
+    DataGrid.flow-table.gpt-table-panel(
+      leftover-strategy="last-column"
+      :fit-container="true"
+      :pagination="true"
+      :data="filteredFlows"
+      :empty-description="allFlows.length ? $t('common.noResults') : $t('common.noData')"
+      :columns="columns"
+      :loading="loading"
+      :show-context-menu="false"
+    )
+      template(#column-flow_name="{ record }")
+        button.flow-name-link(type="button" :title="record.flow_name" @click="showEdit(record)") {{ record.flow_name }}
+      template(#column-sink_table_name="{ record }")
+        span.dg-cell-text(:title="record.sink_table_name") {{ toDbTableName(record.sink_table_name || '') }}
+      template(#column-source_table_names="{ record }")
+        span.dg-cell-text(:title="record.source_table_names") {{ splitSourceTables(record.source_table_names).map(toDbTableName).join(', ') }}
+      template(#column-operate="{ record }")
+        a-space(:size="8")
+          a-button(size="small" @click="showEdit(record)") {{ $t('common.edit') }}
+          a-popconfirm(type="warning" :content="$t('common.deleteConfirm')" @ok="del(record)")
+            a-button(size="small" status="danger") {{ $t('common.delete') }}
 
     FlowDetailModal(
       :key="modalInstanceKey"
@@ -94,23 +92,30 @@
 
   const { t } = useI18n()
 
-  const displayedColumns = [
-    'flow_name',
-    'sink_table_name',
-    'source_table_names',
-    'comment',
-    'created_time',
-    'updated_time',
-    'operate',
-  ]
-
-  const columns = shallowRef<Array<ColumnType>>([])
   const allFlows = shallowRef<Array<any>>([])
   const loading = ref(false)
   const modalVisible = ref(false)
   const modalInstanceKey = ref(0)
   const editData = ref(null)
   const schemaColumns = shallowRef<Array<ColumnType>>([])
+
+  // Share space between text columns so long identifiers cannot squeeze out
+  // timestamp headers or row actions. Older servers may omit some fields.
+  const columns = computed(() => {
+    const fields = [
+      { name: 'flow_name', title: t('flow.name'), width: 144 },
+      { name: 'sink_table_name', title: t('flow.filterSinkPlaceholder'), width: 168 },
+      { name: 'source_table_names', title: t('flow.filterSourcePlaceholder'), width: 168 },
+      { name: 'comment', title: t('flow.commentColumn'), width: 108 },
+      { name: 'created_time', title: t('flow.createdColumn') },
+      { name: 'updated_time', title: t('flow.updatedColumn') },
+    ]
+    const visible = fields.flatMap((field) => {
+      const column = schemaColumns.value.find((col) => col.name === field.name)
+      return column ? [{ ...column, ...field, flex: Boolean(field.width) }] : []
+    })
+    return [...visible, { name: 'operate', title: t('common.actions'), data_type: 'string', width: 168 }]
+  })
 
   const searchKeyword = ref('')
   const sourceTableFilter = ref<string | undefined>()
@@ -190,34 +195,6 @@
           title: v.name,
           data_type: v.data_type,
         }))
-
-        const operateColumn = {
-          name: 'operate',
-          title: t('common.actions'),
-          data_type: 'string',
-          // Two buttons + gap + cell padding; estimated width only sees "Actions".
-          width: 168,
-        }
-
-        const allColumns = [...schemaColumns.value, operateColumn]
-
-        columns.value = displayedColumns
-          .map((columnName) => {
-            const col = allColumns.find((c) => c.name === columnName)
-            if (!col) return null
-            if (columnName === 'flow_name') {
-              return { ...col, cellClass: 'flow-name-cell' }
-            }
-            if (columnName === 'sink_table_name') {
-              return { ...col, cellClass: 'flow-sink-cell' }
-            }
-            // Absorb leftover here instead of stretching the Actions column.
-            if (columnName === 'comment') {
-              return { ...col, flex: true }
-            }
-            return col
-          })
-          .filter(Boolean) as ColumnType[]
 
         allFlows.value = result.output[0].records.rows.map((row, index) => {
           const obj = toObj(row, schemas, index, null)
@@ -299,24 +276,6 @@
 </style>
 
 <style scoped lang="less">
-  .flow-page {
-    height: auto;
-    min-height: 100%;
-    overflow: visible;
-    background: var(--gpt-bg-app);
-
-    &.query-container {
-      height: auto;
-      min-height: calc(100vh - var(--footer-height));
-      overflow: visible;
-    }
-
-    .content-wrapper {
-      flex: 0 0 auto;
-      overflow: visible;
-    }
-  }
-
   .flow-page-header {
     flex-shrink: 0;
     justify-content: space-between;
@@ -341,7 +300,16 @@
   }
 
   .flow-filter-toolbar {
-    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .flow-filter-controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+    flex: 1 1 540px;
+    min-width: 0;
+    max-width: 840px;
+    gap: var(--gpt-gap-lg);
   }
 
   .flow-table {
@@ -360,21 +328,17 @@
       border: 0;
       overflow: hidden;
       background: transparent;
-      color: var(--gpt-accent-ts);
+      color: var(--gpt-link-color);
       font: inherit;
       text-align: left;
       text-overflow: ellipsis;
       white-space: nowrap;
       cursor: pointer;
 
-      &:hover {
+      &:hover,
+      &:focus-visible {
         text-decoration: underline;
       }
-    }
-
-    :deep(.flow-sink-cell .cell-content) {
-      color: var(--gpt-brand-600);
-      font-weight: 600;
     }
   }
 </style>

@@ -88,7 +88,7 @@
     margin: 0 0 0 -1px;
     border: 1px solid var(--radio-border);
     border-radius: 0;
-    color: var(--gpt-text-secondary);
+    color: var(--gpt-text-label);
     background-color: transparent;
 
     &::before {
@@ -120,17 +120,27 @@
     padding: 0 12px;
   }
 
-  .arco-radio-button.arco-radio-checked {
+  .arco-radio-button.arco-radio-checked:not(.arco-radio-disabled) {
     z-index: 2;
     color: var(--gpt-text-inverse);
     background-color: var(--gpt-main-dark);
     border-color: var(--gpt-main-dark);
 
-    &:not(.arco-radio-disabled):hover {
+    &:hover {
       color: var(--gpt-text-inverse);
       background-color: var(--gpt-main-purple);
       border-color: var(--gpt-main-purple);
     }
+  }
+
+  .arco-radio-button:has(input:focus-visible) {
+    outline: 2px solid var(--gpt-main-purple);
+    outline-offset: -2px;
+  }
+
+  .arco-radio-button.arco-radio-disabled {
+    color: var(--gpt-text-disabled);
+    background-color: var(--gpt-bg-disabled);
   }
 }
 

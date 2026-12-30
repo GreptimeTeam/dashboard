@@ -153,7 +153,7 @@
   padding: 0;
 }
 
-// PanelTable: fill flex parent; PageTable: grow with page scroll
+// Table inside a height-constrained workspace
 .gpt-table-panel {
   flex: 1;
   min-height: 0;
@@ -165,44 +165,6 @@
   > .arco-table-container {
     flex: 1;
     min-height: 0;
-  }
-}
-
-.gpt-table-page {
-  height: auto;
-  overflow: visible;
-
-  .data-table-container,
-  :deep(.arco-table-container),
-  :deep(.arco-table-wrapper),
-  :deep(.arco-table-body) {
-    height: auto !important;
-  }
-}
-
-// Surface card (Flow)
-.gpt-surface-card {
-  border: 1px solid var(--gpt-border-default);
-  border-radius: var(--gpt-radius-md);
-  background: var(--gpt-bg-panel);
-  box-shadow: var(--gpt-shadow-sm);
-  overflow: hidden;
-
-  > .arco-card-header {
-    min-height: 44px;
-    padding: var(--gpt-toolbar-padding);
-    border-bottom: 1px solid var(--gpt-border-default);
-    background: var(--gpt-bg-panel);
-
-    .arco-card-header-title {
-      display: flex;
-      align-items: center;
-      gap: var(--gpt-gap-md);
-    }
-  }
-
-  > .arco-card-body {
-    padding: 0;
   }
 }
 
@@ -238,27 +200,6 @@
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-}
-
-.gpt-surface-card__title {
-  font-size: var(--gpt-font-md);
-  font-weight: 700;
-  color: var(--gpt-text-primary);
-}
-
-.gpt-surface-card__badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  min-height: 20px;
-  padding: 0 var(--gpt-gap-sm);
-  border-radius: var(--gpt-radius-lg);
-  background: var(--gpt-bg-app);
-  color: var(--gpt-text-secondary);
-  font-size: var(--gpt-font-sm);
-  font-weight: 600;
-  line-height: 1;
 }
 
 .gpt-popover-panel {
@@ -360,7 +301,7 @@
   background-color: var(--gpt-bg-surface);
 }
 
-// --- query-layout: stack (Logs Query, Traces) ---
+// --- query-layout: stack (Logs Query, Traces, Flow) ---
 
 .query-layout.query-layout--stack {
   .content-wrapper,
@@ -423,30 +364,6 @@
     .gpt-toolbar-checkbox .arco-checkbox-label {
       color: var(--gpt-text-primary);
       font-weight: var(--gpt-font-weight-control);
-    }
-  }
-}
-
-// --- query-layout: surface (Flow) ---
-
-.query-layout.query-layout--surface {
-  background: var(--gpt-bg-app);
-
-  .content-wrapper {
-    flex: 0 0 auto;
-    padding: var(--gpt-page-padding-y) var(--gpt-page-padding-x);
-    overflow: visible;
-  }
-
-  .query-layout-cards .gpt-surface-card,
-  .query-layout-cards .flow-results-card {
-    flex: none;
-    height: auto;
-
-    .arco-card-body {
-      flex: none;
-      height: auto;
-      min-height: 0;
     }
   }
 }

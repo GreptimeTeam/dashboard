@@ -138,6 +138,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
     a-modal(
       :visible="createModalVisible"
       :title="$t('dashboard.perses.createModalTitle')"
+      :ok-text="$t('common.create')"
       :ok-loading="isCreating"
       @ok="handleCreateDashboard"
       @cancel="handleCreateModalCancel"

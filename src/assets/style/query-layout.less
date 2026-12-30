@@ -1,5 +1,4 @@
 // Shared styles for query layout pages (logs query, traces, flow, etc.)
-// Visual variants: --stack (ui-regions.less), --surface (ui-regions.less)
 
 .query-layout {
   display: flex;
@@ -10,10 +9,10 @@
   // that imports the layout gets it regardless of which page was visited first.
   position: relative;
 
-  // Same-element (`.query-layout.query-container`) and nested both need a viewport height.
+  // The outer layout already accounts for the optional footer.
   &.query-container,
   .query-container {
-    height: calc(100vh - 30px);
+    height: 100%;
     display: flex;
     flex-direction: column;
     overflow: hidden;

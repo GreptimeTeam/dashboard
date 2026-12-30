@@ -2,12 +2,12 @@
   <div class="result-state" :class="{ 'result-state--overlay': overlay }">
     <a-spin v-if="loading" :loading="true" />
     <span v-else-if="error" class="result-error" role="alert">{{ error }}</span>
-    <a-empty v-else :description="description || $t('common.noData')">
+    <a-empty v-else>
       <template #image>
         <img v-if="table" class="result-icon" alt="" :src="tableEmptyIcon" />
         <svg v-else class="result-icon" aria-hidden="true"><use href="#chart-line" /></svg>
       </template>
-      <slot />
+      <slot>{{ description || $t('common.noData') }}</slot>
     </a-empty>
   </div>
 </template>
@@ -25,7 +25,7 @@
     justify-content: center;
     flex: 1;
     min-width: 0;
-    color: var(--gpt-text-muted);
+    color: var(--gpt-text-label);
     font-size: var(--gpt-font-base);
     text-align: center;
   }
@@ -46,6 +46,6 @@
   }
   .result-state :deep(.arco-empty-description) {
     font-size: var(--gpt-font-base);
-    color: var(--gpt-text-muted);
+    color: var(--gpt-text-label);
   }
 </style>
