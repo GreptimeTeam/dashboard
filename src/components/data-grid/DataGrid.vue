@@ -1,6 +1,7 @@
 <template lang="pug">
 .data-grid(
   ref="rootEl"
+  :aria-busy="loading || loadingMore"
   :tabindex="enableCellCopy ? 0 : undefined"
   :class="{ 'data-grid--metadata': showColumnMetadata, 'data-grid--wrap': wrapLine, 'data-grid--paged': paginationEnabled, 'data-grid--auto-height': !fillHeight, 'data-grid--cell-copy': enableCellCopy }"
   :style="cellTypographyStyle"
@@ -44,10 +45,14 @@
       // vxe-table 4.7+ splits Loading into vxe-pc-ui; without VxeLoading registered,
       // :loading=true warns unless a #loading slot is provided.
       template(#loading)
-        .dg-loading
-          a-spin
+        ResultState.dg-loading(loading)
       template(#empty)
-        ResultState.dg-empty(v-if="!loading" table :description="emptyDescription")
+        ResultState.dg-empty(
+          v-if="!loading"
+          table
+          :description="emptyDescription"
+          :error="loadError"
+        )
   button.dg-load-more(
     v-if="loadMore.showLoadMoreBar.value"
     type="button"
@@ -183,6 +188,7 @@
       loading?: boolean
       size?: 'small' | 'mini' | 'medium' | 'large'
       emptyDescription?: string
+      loadError?: string
       showHeader?: boolean
       activeRowKey?: number | null
       linkColumn?: string
@@ -965,12 +971,29 @@
     }
 
     .dg-loading {
-      display: flex;
-      align-items: center;
-      justify-content: center;
       width: 100%;
       height: 100%;
-      background: rgba(255, 255, 255, 0.6);
+      background: color-mix(in srgb, var(--gpt-bg-panel) 60%, transparent);
+    }
+
+    // VXE sizes this wrapper to the body, excluding the header and scrollbar.
+    :deep(.vxe-table--empty-place-wrapper) {
+      container: grid-empty / size;
+    }
+
+    :deep(.vxe-table--empty-content) {
+      max-height: 100%;
+      overflow: auto;
+    }
+
+    @container grid-empty (height < 88px) {
+      .dg-empty :deep(.arco-empty-image) {
+        display: none;
+      }
+
+      .dg-empty :deep(.arco-empty) {
+        padding: 0;
+      }
     }
 
     :deep(.vxe-table),

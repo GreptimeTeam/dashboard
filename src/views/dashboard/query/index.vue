@@ -31,14 +31,11 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
             :focus-mode="focusMode"
             @toggle-focus-mode="toggleFocusMode"
           )
-          .data-view-placeholder(v-else)
-            a-empty(:description="$t('dashboard.queryResultsEmpty')")
-              template(#image)
-                svg.icon-32.query-results-empty-icon
-                  use(href="#tableview")
+          ResultState(v-else table :description="$t('dashboard.queryResultsEmpty')")
 </template>
 
 <script lang="ts" setup name="query">
+  import ResultState from '@/components/result-toolbar/ResultState.vue'
   import { useMagicKeys, useActiveElement } from '@vueuse/core'
   import { useRoute } from 'vue-router'
   import { useQueryFocusMode } from '@/composables/use-query-focus-mode'
@@ -248,32 +245,6 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
       flex: 1;
       min-height: 0;
       height: 100%;
-    }
-  }
-
-  .data-view-placeholder {
-    flex: 1;
-    min-height: 0;
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    :deep(.arco-empty) {
-      padding: 0;
-    }
-
-    :deep(.arco-empty-image) {
-      margin-bottom: 12px;
-    }
-
-    :deep(.arco-empty-description) {
-      color: var(--gpt-text-secondary);
-      font-size: var(--gpt-font-base);
-    }
-
-    .query-results-empty-icon {
-      color: var(--gpt-text-secondary);
     }
   }
 </style>

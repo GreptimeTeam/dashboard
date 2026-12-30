@@ -49,7 +49,11 @@
 
     :deep(.arco-pagination) {
       color: var(--gpt-text-secondary);
-      font-size: 12px;
+      font-size: var(--gpt-font-base);
+      max-width: 100%;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      row-gap: var(--gpt-gap-sm);
     }
 
     :deep(.arco-pagination-total) {
@@ -69,7 +73,7 @@
       line-height: 24px;
     }
 
-    :deep(.arco-pagination-item:hover),
+    :deep(.arco-pagination-item:not(.arco-pagination-item-disabled, .arco-pagination-item-active):hover),
     :deep(.arco-pagination-item-previous:not(.arco-pagination-item-disabled):hover),
     :deep(.arco-pagination-item-next:not(.arco-pagination-item-disabled):hover) {
       color: var(--gpt-brand-900);

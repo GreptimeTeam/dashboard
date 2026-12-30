@@ -3,7 +3,8 @@ import { runTableSql, visit } from '../helpers'
 
 test('Flow keeps its pager in the viewport across pages and filtering', async ({ app }) => {
   const sqlEndpoint = '**/v1/sql*'
-  const rows = Array.from({ length: 21 }, (_, index) => [`layout_${index}`, 'sink', 'source'])
+  const originalSize = app.viewportSize()!
+  const rows = Array.from({ length: 700 }, (_, index) => [`layout_${index}`, 'sink', 'source'])
   const schema = {
     column_schemas: ['flow_name', 'sink_table_name', 'source_table_names'].map((name) => ({
       name,
@@ -27,10 +28,16 @@ test('Flow keeps its pager in the viewport across pages and filtering', async ({
     await expect(app.locator('.flow-name-link')).toHaveText('layout_0')
     await expect(pager).toBeInViewport({ ratio: 1 })
     expect(await pager.evaluate((el) => el.getBoundingClientRect().top)).toBe(top)
+    await search.fill('')
+    await app.setViewportSize({ width: 820, height: 640 })
+    await pager.locator('.arco-pagination-item-next').click()
+    await expect(pager.locator('.arco-pagination-jumper-input')).toBeInViewport({ ratio: 1 })
+    await expect(pager.locator('.arco-pagination-total')).toBeInViewport({ ratio: 1 })
     await search.fill('absent')
     await expect(app.locator('.flow-table .dg-empty:visible')).toContainText('No results found')
   } finally {
     await app.unroute(sqlEndpoint)
+    await app.setViewportSize(originalSize)
   }
 })
 
@@ -150,5 +157,48 @@ test('InfluxDB input and upload expose the same dismissible help drawer', async 
     await drawer.locator('.arco-drawer-close-btn').click()
     await expect(drawer).toBeHidden()
     await expect(help).toHaveAttribute('aria-expanded', 'false')
+  }
+})
+
+test('Flow distinguishes pending and failed requests from an empty result', async ({ app }) => {
+  const sqlEndpoint = '**/v1/sql*'
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await app.route(sqlEndpoint, async (route) => {
+    const sql = new URLSearchParams(route.request().postData() || '').get('sql')
+    if (!sql?.includes('information_schema.flows')) return route.fallback()
+    await pending
+    await route.fulfill({ json: { code: 500, error: 'Flow metadata unavailable' } })
+  })
+  try {
+    await visit(app, '/dashboard/flow')
+    const grid = app.locator('.flow-table')
+    await expect(grid).toHaveAttribute('aria-busy', 'true')
+    await expect(grid.locator('.dg-loading .arco-spin')).toBeVisible()
+    await expect(grid.locator('.dg-empty')).toBeHidden()
+    release()
+    await expect(grid).toHaveAttribute('aria-busy', 'false')
+    await expect(grid.getByRole('alert')).toContainText('Flow metadata unavailable')
+    await expect(grid.locator('.arco-empty')).toBeHidden()
+    await expect(app.locator('.flow-filter-toolbar .result-count')).toBeHidden()
+  } finally {
+    release()
+    await app.unroute(sqlEndpoint)
+  }
+})
+
+test('Logs keeps the empty message readable in a short results pane', async ({ app }) => {
+  const originalSize = app.viewportSize()!
+  try {
+    await app.setViewportSize({ width: 820, height: 640 })
+    await visit(app, '/dashboard/logs-query')
+    const empty = app.locator('#log-table-container .dg-empty:visible')
+    await expect(empty.locator('.arco-empty-description')).toBeInViewport({ ratio: 1 })
+    await app.setViewportSize({ width: 1440, height: 900 })
+    await expect(empty.locator('.result-icon')).toBeInViewport({ ratio: 1 })
+  } finally {
+    await app.setViewportSize(originalSize)
   }
 })

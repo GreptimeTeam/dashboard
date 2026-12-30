@@ -46,6 +46,7 @@ a-layout.new-layout.new-layout--workspace
           .table-section.gpt-table-panel
             DataGrid(
               :data="tableData"
+              :empty-description="tableResults == null ? t('dashboard.queryResultsEmpty') : undefined"
               :size="compactRows ? 'mini' : 'medium'"
               :wrap-line="wrap"
               :columns="tableColumns"

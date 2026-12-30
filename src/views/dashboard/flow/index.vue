@@ -46,12 +46,13 @@
           :placeholder="$t('flow.filterSinkPlaceholder')"
           :options="sinkTableOptions"
         )
-      ResultCount(:count="totalResults")
+      ResultCount(v-if="!loadError && !loading" :count="totalResults")
     DataGrid.flow-table.gpt-table-panel(
       leftover-strategy="last-column"
       :fit-container="true"
       :pagination="true"
       :data="filteredFlows"
+      :load-error="loadError"
       :empty-description="allFlows.length ? $t('common.noResults') : $t('common.noData')"
       :columns="columns"
       :loading="loading"
@@ -94,6 +95,7 @@
 
   const allFlows = shallowRef<Array<any>>([])
   const loading = ref(false)
+  const loadError = ref('')
   const modalVisible = ref(false)
   const modalInstanceKey = ref(0)
   const editData = ref(null)
@@ -184,6 +186,7 @@
   const FLOW_LIST_SQL = `SELECT * FROM information_schema.flows ORDER BY created_time DESC`
 
   function list() {
+    loadError.value = ''
     loading.value = true
     editorAPI
       .runSQL(FLOW_LIST_SQL, undefined, { suppressErrorToast: true })
@@ -204,14 +207,14 @@
           }
           return obj
         })
-
-        loading.value = false
       })
       .catch((error) => {
         console.error('Failed to load flows:', error)
-        loading.value = false
         allFlows.value = []
-        Message.error(t('flow.loadFailed', { msg: apiErrorMessage(error, t('common.unknownError')) }))
+        loadError.value = t('flow.loadFailed', { msg: apiErrorMessage(error, t('common.unknownError')) })
+      })
+      .finally(() => {
+        loading.value = false
       })
   }
 
