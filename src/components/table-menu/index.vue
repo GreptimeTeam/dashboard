@@ -94,7 +94,7 @@ a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopu
 
 <style lang="less" scoped>
   :deep(.arco-btn-text[type='button']) {
-    color: var(--main-font-color);
+    color: var(--gpt-text-primary);
     border-radius: 0;
     width: 100%;
     justify-content: flex-start;
@@ -114,7 +114,7 @@ a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopu
   .tables {
     .arco-dropdown {
       .arco-dropdown-option {
-        color: var(--main-font-color);
+        color: var(--gpt-text-primary);
       }
 
       .arco-dropdown-option {
@@ -124,7 +124,7 @@ a-dropdown.tables(trigger="click" position="right" @popup-visible-change="onPopu
         .arco-dropdown-option-content {
           .arco-btn-text[type='button'] {
             padding: 0 16px 0 0;
-            color: var(--main-font-color);
+            color: var(--gpt-text-primary);
             &:hover {
               background: transparent;
             }

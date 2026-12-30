@@ -237,3 +237,33 @@ test('workspace editors wrap long tokens beside their line numbers', async ({ ap
     await app.setViewportSize(originalSize)
   }
 })
+
+test('Metrics aligns all label values and keeps row actions available', async ({ app }) => {
+  const labels = '**/api/v1/labels*'
+  const values = '**/api/v1/label/instance/values*'
+  const hosts = ['host-1', 'host-2', 'long-host-name-'.repeat(6)]
+  await app.route(labels, (route) => route.fulfill({ json: { status: 'success', data: ['__name__', 'instance'] } }))
+  await app.route(values, (route) => route.fulfill({ json: { status: 'success', data: hosts } }))
+  try {
+    await visit(app, '/dashboard/metrics-query')
+    const tree = app.locator('.metrics-tree')
+    await tree.locator('.tree-data').first().click()
+    const label = tree.locator('.data-title[title="instance"]')
+    await label.click()
+    const leaves = tree.locator('.arco-tree-node-is-leaf .tree-data')
+    await expect(leaves.locator('.data-title')).toHaveText(hosts)
+    await leaves.first().click()
+    await leaves.last().hover()
+    await expect(leaves.last().getByTitle('Insert')).toBeVisible()
+    await expect(leaves.last().getByTitle('Copy')).toBeVisible()
+    const left = await label.evaluate((el) => el.getBoundingClientRect().left)
+    expect(
+      await leaves.locator('.data-title').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left))
+    ).toEqual(hosts.map(() => left))
+    await label.click()
+    await expect(leaves).toHaveCount(0)
+  } finally {
+    await app.unroute(labels)
+    await app.unroute(values)
+  }
+})

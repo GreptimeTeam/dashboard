@@ -142,7 +142,7 @@ a-card(:bordered="false")
   }
 
   .chart-menu-trigger {
-    color: var(--main-font-color);
+    color: var(--gpt-text-primary);
     border: 1px solid rgb(209, 213, 219);
   }
 </style>

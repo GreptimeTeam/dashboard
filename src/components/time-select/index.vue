@@ -201,8 +201,8 @@ a-trigger#time-select(
   }
 
   .trigger {
-    border: 1px solid var(--border-color);
-    background-color: var(--card-bg-color);
+    border: 1px solid var(--gpt-border-default);
+    background-color: var(--gpt-bg-panel);
     box-shadow: 0 1px 10px 0 var(--box-shadow-color);
     padding: 4px 0;
     border-radius: var(--gpt-radius-sm);
@@ -219,14 +219,14 @@ a-trigger#time-select(
       }
     }
     :deep(.arco-space-item:last-of-type) {
-      border-top: 1px solid var(--light-border-color);
+      border-top: 1px solid var(--gpt-border-subtle);
       margin-top: 2px;
       padding-top: 4px;
     }
   }
 
   .timezone {
-    color: var(--brand-color);
+    color: var(--gpt-main-purple);
     font-size: 12px;
     font-weight: 600;
     line-height: 2;

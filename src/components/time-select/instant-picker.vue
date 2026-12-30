@@ -90,7 +90,7 @@ a-date-picker(
 
 <style scoped lang="less">
   .timezone-label {
-    color: var(--brand-color);
+    color: var(--gpt-main-purple);
     font-size: 12px;
     font-weight: 600;
     margin-left: 4px;

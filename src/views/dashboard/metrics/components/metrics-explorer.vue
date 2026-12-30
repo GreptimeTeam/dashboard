@@ -187,8 +187,8 @@ a-modal(
           margin-bottom: 4px;
 
           .highlight {
-            background: var(--light-brand-color);
-            color: var(--brand-color);
+            background: var(--gpt-nav-active-bg);
+            color: var(--gpt-main-purple);
             padding: 2px 4px;
             border-radius: var(--gpt-radius-sm);
             font-weight: 600;

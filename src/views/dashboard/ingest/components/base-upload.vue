@@ -210,7 +210,7 @@ a-layout-content.main-content.gpt-ingest-upload
   .upload-box {
     width: 100%;
     height: 262px;
-    border: 2px dashed var(--border-color);
+    border: 2px dashed var(--gpt-border-default);
     display: flex;
     justify-content: center;
     align-items: center;
@@ -277,7 +277,7 @@ a-layout-content.main-content.gpt-ingest-upload
   }
 
   :deep(.arco-spin-tip) {
-    color: var(--brand-color);
+    color: var(--gpt-main-purple);
   }
 </style>
 
@@ -308,12 +308,12 @@ a-layout-content.main-content.gpt-ingest-upload
         font-size: var(--gpt-font-md);
       }
       .text {
-        color: var(--main-font-color);
+        color: var(--gpt-text-primary);
         padding-right: 4px;
       }
       .button {
         cursor: pointer;
-        color: var(--brand-color);
+        color: var(--gpt-main-purple);
         text-decoration-line: underline;
       }
     }

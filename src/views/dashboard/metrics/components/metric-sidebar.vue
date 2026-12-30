@@ -80,9 +80,6 @@ a-card.metrics-sidebar.gpt-page-sidebar.gpt-sidebar-header-card(:bordered="false
             use(href="#down")
         template(#title="nodeData")
           .tree-data
-            a-tooltip(v-if="nodeData.type === 'label'" :content="$t('metrics.labelTooltip')")
-              svg.icon-11.metric-tree-icon--label
-                use(href="#primary-key")
             .data-title(:title="nodeData.title") {{ nodeData.title }}
             MetricMenu(
               :nodeData="nodeData"
@@ -140,8 +137,7 @@ a-card.metrics-sidebar.gpt-page-sidebar.gpt-sidebar-header-card(:bordered="false
       treeHeight.value = 0
       return
     }
-    // clientHeight includes the container's 8px bottom padding; the virtual list
-    // must match the content box or it would overflow exactly like .table-tree did.
+    // Match the virtual list to the content box, excluding both vertical gaps.
     const style = getComputedStyle(element)
     const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
     treeHeight.value = Math.max(0, element.clientHeight - padding)

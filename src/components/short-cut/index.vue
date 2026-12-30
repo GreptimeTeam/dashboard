@@ -115,7 +115,7 @@ a-tooltip(position="right" :content="generated?.sql || ''")
 
 <style lang="less" scoped>
   .short-cut-btn.arco-btn-text[type='button'] {
-    color: var(--main-font-color);
+    color: var(--gpt-text-primary);
     font-weight: 400;
     font-size: 13px;
 

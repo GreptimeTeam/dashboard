@@ -205,16 +205,16 @@ a-card.log(:bordered="false")
     padding: var(--gpt-toolbar-padding);
   }
   :deep(.arco-list-item) {
-    border-bottom: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--gpt-border-default);
   }
 
   :deep(.arco-list-item:not(:last-child)) {
-    border-color: var(--border-color);
+    border-color: var(--gpt-border-default);
   }
   :deep(.arco-list) {
     border-radius: 0;
     font-size: var(--gpt-font-base);
-    color: var(--main-font-color);
+    color: var(--gpt-text-primary);
   }
 
   :deep(.arco-list:not(.simple)) {
@@ -223,7 +223,7 @@ a-card.log(:bordered="false")
 
   .total-time {
     display: inline-block;
-    background: var(--th-bg-color);
+    background: var(--gpt-table-head-bg);
     border-radius: var(--gpt-radius-sm);
     padding: 0 4px;
     overflow-wrap: anywhere;

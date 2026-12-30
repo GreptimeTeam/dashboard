@@ -76,7 +76,7 @@ a-list-item.smaller-divider
   }
 
   .popup {
-    color: var(--small-font-color);
+    color: var(--gpt-text-secondary);
     border: 0;
     border-radius: var(--gpt-radius-sm);
     font-size: var(--gpt-font-base);
@@ -92,7 +92,7 @@ a-list-item.smaller-divider
   }
 
   .total-time {
-    background: var(--th-bg-color);
+    background: var(--gpt-table-head-bg);
     border-radius: var(--gpt-radius-sm);
     padding: 0 var(--gpt-gap-xs);
     min-width: max-content;
@@ -110,7 +110,7 @@ a-list-item.smaller-divider
 
   .arco-btn-text[type='button']:hover {
     .arco-btn-icon .icon-color {
-      color: var(--brand-color);
+      color: var(--gpt-main-purple);
     }
   }
 </style>
@@ -120,7 +120,7 @@ a-list-item.smaller-divider
     font-size: var(--gpt-font-base);
     padding: var(--gpt-gap-xs) var(--gpt-gap-lg);
     .arco-popover-content {
-      color: var(--small-font-color);
+      color: var(--gpt-text-secondary);
     }
   }
 </style>

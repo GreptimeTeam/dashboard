@@ -39,7 +39,7 @@ a-drawer.ingest(
   .arco-drawer-container.ingest {
     .arco-drawer {
       top: 20px;
-      border: 1px solid var(--border-color);
+      border: 1px solid var(--gpt-border-default);
       border-radius: var(--gpt-radius-sm);
       height: calc(100% - 20px - 26px);
       margin-right: 20px;
@@ -57,7 +57,7 @@ a-drawer.ingest(
       font-size: var(--gpt-font-md);
       padding: 0 var(--gpt-page-padding-x) var(--gpt-page-padding-x);
       a {
-        color: var(--brand-color);
+        color: var(--gpt-main-purple);
         font-size: var(--gpt-font-md);
         margin-left: var(--gpt-gap-xs);
       }

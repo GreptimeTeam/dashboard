@@ -78,7 +78,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
       )
         template(#icon="node")
           a-tooltip(v-if="node.node.iconType === 'TAG'" content="TAG")
-            IconTag.table-tag-icon(:size="14")
+            IconTag.tree-tag-icon(:size="14")
           a-tooltip(v-else-if="getNodeIcon(node.node)" :content="getTableIconTooltip(node.node)")
             svg.icon(:class="getTableIconClass(node.node)")
               use(:href="getNodeIcon(node.node)")
@@ -377,10 +377,6 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
   }
 
   .table-tree {
-    .table-tag-icon {
-      color: var(--gpt-semantic-tag);
-    }
-
     :deep(.arco-tree-node-icon .icon:has(use[href='#table'])) {
       color: var(--gpt-accent-ts);
     }

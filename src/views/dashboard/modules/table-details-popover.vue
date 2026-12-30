@@ -222,8 +222,8 @@ Teleport(to="body")
       height: 10px;
       box-sizing: border-box;
       background: var(--color-bg-popup);
-      border-left: 1px solid var(--border-color);
-      border-bottom: 1px solid var(--border-color);
+      border-left: 1px solid var(--gpt-border-default);
+      border-bottom: 1px solid var(--gpt-border-default);
       transform: translate(-50%, -50%) rotate(45deg);
       pointer-events: none;
     }
@@ -238,7 +238,7 @@ Teleport(to="body")
     color: var(--gpt-text-primary);
     font-size: var(--gpt-font-base);
     padding: 14px 16px;
-    border: 1px solid var(--border-color);
+    border: 1px solid var(--gpt-border-default);
     border-radius: var(--gpt-radius-md);
     box-shadow: 0 6px 24px rgba(35, 22, 57, 0.14);
 
@@ -265,7 +265,7 @@ Teleport(to="body")
       display: grid;
       grid-template-columns: min(36%, 134px) minmax(0, 1fr);
       margin: 0;
-      border: 1px solid var(--border-color);
+      border: 1px solid var(--gpt-border-default);
       border-radius: var(--gpt-radius-sm);
       overflow: hidden;
       line-height: 18px;
@@ -276,13 +276,13 @@ Teleport(to="body")
       padding: 6px 10px;
       overflow-wrap: anywhere;
       &:nth-child(n + 3) {
-        border-top: 1px solid var(--border-color);
+        border-top: 1px solid var(--gpt-border-default);
       }
     }
     dt {
       color: var(--gpt-text-secondary);
       background: var(--color-fill-1);
-      border-right: 1px solid var(--border-color);
+      border-right: 1px solid var(--gpt-border-default);
     }
     dd {
       text-align: left;
@@ -291,7 +291,7 @@ Teleport(to="body")
     :deep(.cm-editor) {
       max-height: min(200px, 30vh);
       font-size: var(--gpt-font-sm);
-      border: 1px solid var(--border-color);
+      border: 1px solid var(--gpt-border-default);
       border-radius: var(--gpt-radius-sm);
     }
     :deep(.cm-scroller) {

@@ -98,7 +98,7 @@ a-dropdown.dashboard-sidebar-menu(
   }
 
   :deep(.arco-dropdown-open) .menu-button {
-    color: var(--brand-color);
+    color: var(--gpt-main-purple);
     background: var(--gpt-nav-active-bg);
   }
 
@@ -107,7 +107,7 @@ a-dropdown.dashboard-sidebar-menu(
     opacity: 1 !important;
     visibility: visible !important;
     pointer-events: auto !important;
-    color: var(--brand-color);
+    color: var(--gpt-main-purple);
     background: var(--gpt-nav-active-bg);
   }
 </style>
