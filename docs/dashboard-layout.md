@@ -16,7 +16,7 @@ Choose a layout by the primary task. The application shell owns the navigation a
 
 ## Shared states
 
-- Use 26px controls with 12px text for compact filters and row actions. Use 32px controls for page actions and regular forms, with 13px field text and labels.
+- Use 26px controls for compact filters and row actions and 32px controls for page actions and regular forms. Preserve the existing Arco typography and padding. Scope any toolbar-specific adjustments to that toolbar.
 - Align resource sidebar titles and single-line query toolbars at 49px including the divider. Let the toolbar expand for multiline queries or wrapped controls.
 - Use neutral hover and tinted selection for menus. In button radio groups, show the selected mode with white text on `--gpt-main-dark`. Keep keyboard focus visible.
 - Use `--gpt-text-label` for labels and `--gpt-placeholder-color` for hints. Use `--gpt-link-color` for links and keep timestamp styling specific to time values.
