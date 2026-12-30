@@ -123,6 +123,7 @@ a-layout-content.layout-content
     fetchTraceServices,
     hasMissingColumns,
     rootSpanDefaultColumns,
+    rootSpanRequestedColumns,
     type RedMetric,
     type RootSpanRow,
     type RootSpanListResult,
@@ -284,6 +285,7 @@ a-layout-content.layout-content
    * readiness flaps; rapid parameter changes drop stale responses via requestId.
    */
   let rowsRequestId = 0
+  let inFlightColumns: Array<Pick<ColumnType, 'name'>> | null = null
 
   const loadRows = async (): Promise<void> => {
     if (!overviewActive.value || ctx.ui.focusTraceId.value) {
@@ -297,6 +299,7 @@ a-layout-content.layout-content
     loadingMore.value = false
     loadMoreFailed.value = false
     if (!ctx.semantics.traces.table.value) {
+      inFlightColumns = null
       loading.value = false
       rows.value = []
       columns.value = []
@@ -305,6 +308,7 @@ a-layout-content.layout-content
     loading.value = true
     try {
       const visibleColumns = displayedColumnsFor(pickerColumns.value.map((col) => col.name))
+      inFlightColumns = rootSpanRequestedColumns(ctx, visibleColumns)
       const result = await fetchRootSpanList(ctx, {
         redMetric: selectedRedMetric.value,
         columns: visibleColumns,
@@ -320,6 +324,7 @@ a-layout-content.layout-content
       await resolveServiceTargets()
     } finally {
       if (requestId === rowsRequestId) {
+        inFlightColumns = null
         loading.value = false
       }
     }
@@ -435,7 +440,7 @@ a-layout-content.layout-content
   })
 
   const onVisibleColumnsChange = (visibleNames: string[]) => {
-    if (hasMissingColumns(visibleNames, columns.value)) {
+    if (hasMissingColumns(visibleNames, inFlightColumns ?? columns.value)) {
       reload()
     }
   }

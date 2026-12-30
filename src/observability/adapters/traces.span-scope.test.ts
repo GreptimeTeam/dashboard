@@ -9,6 +9,7 @@ import {
   fetchRootSpanList,
   hasMissingColumns,
   rootSpanDefaultColumns,
+  rootSpanRequestedColumns,
 } from './traces'
 import type { DrilldownContext } from '../context'
 import type { SpanScope } from '../traces/red-queries'
@@ -451,6 +452,27 @@ describe('span scope', () => {
       expect(names.slice(0, 5)).toEqual(['timestamp', 'trace_id', 'service_name', 'span_name', 'duration_nano'])
       expect(names).toContain('attr_1')
       expect(picker.find((c) => c.name === 'duration_nano')?.data_type).toBe('Int64')
+    })
+
+    it('detects re-enabled columns missing from an in-flight query and returns null on SELECT * fallback', () => {
+      const ctx = fakeCtx('root')
+      ctx.semantics.traces.columns.value = ['timestamp', 'trace_id', 'service_name', 'attr_a', 'attr_b']
+      const previousFetched = [
+        { name: 'timestamp' },
+        { name: 'trace_id' },
+        { name: 'service_name' },
+        { name: 'attr_a' },
+      ]
+
+      // User hides attr_a (no reload), refreshes (in-flight omits attr_a), then re-enables attr_a before response.
+      const inFlight = rootSpanRequestedColumns(ctx, ['service_name', 'unknown_col'])
+      expect(inFlight).toEqual([{ name: 'timestamp' }, { name: 'trace_id' }, { name: 'service_name' }])
+      expect(hasMissingColumns(['service_name', 'attr_a'], inFlight ?? previousFetched)).toBe(true)
+      expect(hasMissingColumns(['service_name'], inFlight ?? previousFetched)).toBe(false)
+
+      // When schema has not loaded yet (SELECT * fallback), returns null so caller falls back to fetched columns.
+      ctx.semantics.traces.columns.value = []
+      expect(rootSpanRequestedColumns(ctx, ['attr_a'])).toBeNull()
     })
   })
 })

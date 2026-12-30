@@ -258,6 +258,39 @@ export function hasMissingColumns(requested: readonly string[], fetched: readonl
   return requested.some((name) => !fetchedSet.has(name))
 }
 
+/**
+ * Columns that `fetchRootSpanList` will request for the current schema and visible selection,
+ * or `null` when the schema has not loaded yet (`SELECT *` fallback).
+ */
+export function rootSpanRequestedColumns(
+  ctx: DrilldownContext,
+  extraColumns?: readonly string[]
+): Array<Pick<ColumnType, 'name'>> | null {
+  const schemaColumns = ctx.semantics.traces.columns.value
+  if (!schemaColumns?.length) {
+    return null
+  }
+  const schemaSet = new Set(schemaColumns)
+  const seen = new Set<string>()
+  const result: Array<Pick<ColumnType, 'name'>> = []
+
+  const add = (name: string) => {
+    if (!seen.has(name)) {
+      seen.add(name)
+      result.push({ name })
+    }
+  }
+
+  rootSpanDefaultColumns(ctx).forEach(add)
+  extraColumns?.forEach((name) => {
+    if (schemaSet.has(name)) {
+      add(name)
+    }
+  })
+
+  return result
+}
+
 function recordsToObjects(records: {
   schema?: { column_schemas?: Array<{ name: string }> }
   rows?: unknown[][]
