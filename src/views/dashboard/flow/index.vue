@@ -58,7 +58,7 @@
       :show-context-menu="false"
     )
       template(#column-flow_name="{ record }")
-        button.flow-name-link(type="button" :title="record.flow_name" @click="showEdit(record)") {{ record.flow_name }}
+        button.flow-name-link.dg-link(type="button" :title="record.flow_name" @click="showEdit(record)") {{ record.flow_name }}
       template(#column-sink_table_name="{ record }")
         span.dg-cell-text(:title="record.sink_table_name") {{ toDbTableName(record.sink_table_name || '') }}
       template(#column-source_table_names="{ record }")
@@ -320,25 +320,6 @@
     :deep(.vxe-grid) {
       width: 100%;
       max-width: 100%;
-    }
-
-    .flow-name-link {
-      max-width: 100%;
-      padding: 0;
-      border: 0;
-      overflow: hidden;
-      background: transparent;
-      color: var(--gpt-link-color);
-      font: inherit;
-      text-align: left;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      cursor: pointer;
-
-      &:hover,
-      &:focus-visible {
-        text-decoration: underline;
-      }
     }
   }
 </style>

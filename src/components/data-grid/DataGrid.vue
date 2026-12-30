@@ -1068,7 +1068,7 @@
     }
 
     :deep(.dg-link) {
-      color: var(--gpt-accent-ts);
+      color: var(--gpt-link-color);
       cursor: pointer;
       background: none;
       border: none;
@@ -1079,6 +1079,11 @@
       text-overflow: ellipsis;
       white-space: nowrap;
       max-width: 100%;
+    }
+
+    :deep(.dg-link:hover),
+    :deep(.dg-link:focus-visible) {
+      text-decoration: underline;
     }
 
     :deep(.dg-merged-key) {
