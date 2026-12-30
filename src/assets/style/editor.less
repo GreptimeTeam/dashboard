@@ -1,7 +1,8 @@
 .editor-card {
   .ͼ1 .cm-content {
     padding: 10px 0 !important;
-    width: calc(100% - 33px);
+    flex-shrink: 1;
+    min-width: 0;
     white-space: pre-wrap;
   }
 
@@ -36,7 +37,8 @@
   }
 
   /* 圆角：边框画在 cm-editor 上，overflow 裁剪 gutter，避免左角「断点」 */
-  &:not(.gpt-square-editor) {
+  // A nested LangEditor inherits the surrounding workspace frame.
+  &:not(.gpt-square-editor, .gpt-square-editor *) {
     .cm-editor,
     .ͼ1.cm-editor {
       border: 1px solid var(--gpt-editor-border);
@@ -224,8 +226,10 @@
       box-sizing: border-box !important;
     }
 
-    // Ensure content area respects bounds
+    // Let the gutter take its actual width before wrapping the code.
     .cm-content {
+      flex-shrink: 1;
+      min-width: 0;
       white-space: pre-wrap;
       word-wrap: break-word;
       overflow-wrap: break-word;
@@ -248,47 +252,8 @@
     }
   }
 
-  &.card-editor {
+  &.card-editor:not(.gpt-square-editor) {
     border-radius: var(--gpt-radius-sm);
-  }
-
-  &.gpt-light-editor:not(.gpt-square-editor):not(.pipeline-editor):not(.pipeline-side-editor) {
-    .cm-editor,
-    .ͼ1.cm-editor {
-      background: var(--gpt-bg-code);
-      color: var(--gpt-text-primary);
-      border: 1px solid var(--gpt-editor-border);
-      border-radius: var(--gpt-radius-sm);
-      overflow: hidden;
-    }
-
-    .cm-gutters,
-    .ͼ1 .cm-gutters {
-      border-top-left-radius: var(--gpt-radius-sm);
-      border-bottom-left-radius: var(--gpt-radius-sm);
-      border-right: 1px solid var(--gpt-border-default);
-    }
-  }
-
-  &.gpt-square-editor,
-  &.pipeline-editor,
-  &.pipeline-side-editor {
-    &.card-editor {
-      border-radius: 0;
-    }
-
-    .cm-editor,
-    .ͼ1.cm-editor,
-    .gpt-light-editor .cm-editor,
-    .gpt-light-editor .ͼ1.cm-editor {
-      border: none !important;
-      border-radius: 0;
-    }
-
-    .gpt-light-editor .cm-gutters,
-    .gpt-light-editor .ͼ1 .cm-gutters {
-      border-right: 1px solid var(--gpt-border-default);
-    }
   }
 
   // Query：圆角/边框由内部 .cm-editor 统一处理，外层仅裁剪

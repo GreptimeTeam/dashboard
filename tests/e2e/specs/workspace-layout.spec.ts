@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { runTableSql, visit } from '../helpers'
+import { runTableSql, visit, visitCreate } from '../helpers'
 
 test('Flow keeps its pager in the viewport across pages and filtering', async ({ app }) => {
   const sqlEndpoint = '**/v1/sql*'
@@ -198,6 +198,41 @@ test('Logs keeps the empty message readable in a short results pane', async ({ a
     await expect(empty.locator('.arco-empty-description')).toBeInViewport({ ratio: 1 })
     await app.setViewportSize({ width: 1440, height: 900 })
     await expect(empty.locator('.result-icon')).toBeInViewport({ ratio: 1 })
+  } finally {
+    await app.setViewportSize(originalSize)
+  }
+})
+
+test('workspace editors wrap long tokens beside their line numbers', async ({ app }) => {
+  const originalSize = app.viewportSize()!
+  try {
+    await app.setViewportSize({ width: 1024, height: 720 })
+    for (const [route, selector] of [
+      ['query', '.query-editor-surface'],
+      ['ingest/log-ingestion/input', '.card-editor'],
+      ['logs-pipelines', '.pipeline-side-editor'],
+    ]) {
+      if (route === 'logs-pipelines') {
+        await visitCreate(app, '/dashboard/logs-pipelines')
+        await expect(app.locator('.pipeline-editor .cm-editor')).toHaveCSS('border-radius', '0px')
+      } else {
+        await visit(app, '/dashboard/' + route)
+      }
+      const editor = app.locator(selector + ' .cm-editor').first()
+      const content = editor.locator('.cm-content')
+      await content.fill('x'.repeat(240) + '\nsecond')
+      await expect(editor.locator('.cm-line').nth(1)).toHaveText('second')
+      await expect.poll(() => editor.locator('.cm-scroller').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+      await expect
+        .poll(() =>
+          editor
+            .locator('.cm-line')
+            .first()
+            .evaluate((el) => el.clientHeight)
+        )
+        .toBeGreaterThan(22)
+      await content.fill('')
+    }
   } finally {
     await app.setViewportSize(originalSize)
   }

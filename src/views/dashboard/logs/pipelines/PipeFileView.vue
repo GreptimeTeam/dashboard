@@ -639,15 +639,6 @@ transform:
     flex-shrink: 0;
   }
 
-  .full-width-height-editor :deep(.cm-editor) {
-    border-right: 0;
-    border-left: 0;
-  }
-
-  .pipeline-side-editor :deep(.cm-editor) {
-    border-top: 0;
-  }
-
   .section-divider {
     height: 1px;
     margin: 0;
