@@ -240,15 +240,23 @@ test('workspace editors wrap long tokens beside their line numbers', async ({ ap
 
 test('Metrics aligns all label values and keeps row actions available', async ({ app }) => {
   const labels = '**/api/v1/labels*'
-  const values = '**/api/v1/label/instance/values*'
-  const hosts = ['host-1', 'host-2', 'long-host-name-'.repeat(6)]
-  await app.route(labels, (route) => route.fulfill({ json: { status: 'success', data: ['__name__', 'instance'] } }))
+  const values = '**/api/v1/label/service_instance_id/values*'
+  const hosts = ['d8f57386-96fc-48bb-9abc-364e8a7ee749', 'host-"2"\\east', 'long-host-name-'.repeat(6)]
+  await app.route(labels, (route) =>
+    route.fulfill({ json: { status: 'success', data: ['__name__', 'service_instance_id'] } })
+  )
   await app.route(values, (route) => route.fulfill({ json: { status: 'success', data: hosts } }))
   try {
     await visit(app, '/dashboard/metrics-query')
     const tree = app.locator('.metrics-tree')
     await tree.locator('.tree-data').first().click()
-    const label = tree.locator('.data-title[title="instance"]')
+    const label = tree.locator('.data-title[title="service_instance_id"]')
+    const metric = await tree.locator('.data-title').first().getAttribute('title')
+    const editor = app.locator('.cm-content:visible').first()
+    const labelRow = tree.locator('.tree-data').filter({ hasText: /^service_instance_id$/ })
+    await labelRow.hover()
+    await labelRow.getByTitle('Insert').click()
+    await expect(editor).toHaveText(`${metric}{service_instance_id!=""}`)
     await label.click()
     const leaves = tree.locator('.arco-tree-node-is-leaf .tree-data')
     await expect(leaves.locator('.data-title')).toHaveText(hosts)
@@ -260,6 +268,12 @@ test('Metrics aligns all label values and keeps row actions available', async ({
     expect(
       await leaves.locator('.data-title').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left))
     ).toEqual(hosts.map(() => left))
+    for (const index of [0, 1]) {
+      const leaf = leaves.nth(index)
+      await leaf.hover()
+      await leaf.getByTitle('Insert').click()
+      await expect(editor).toHaveText(`${metric}{service_instance_id=${JSON.stringify(hosts[index])}}`)
+    }
     await label.click()
     await expect(leaves).toHaveCount(0)
   } finally {

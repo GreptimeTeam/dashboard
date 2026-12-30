@@ -27,7 +27,7 @@
       title: string
       labelName?: string
       value?: string
-      metricName?: string
+      metricName: string
       children?: Array<{
         metricName: string
         labelName?: string
@@ -47,13 +47,20 @@
       return props.nodeData.metricName || props.nodeData.title
     }
     if (props.nodeData.type === 'value') {
-      return `${props.nodeData.labelName}="${props.nodeData.value}"`
+      return `${props.nodeData.labelName}=${JSON.stringify(props.nodeData.value ?? '')}`
     }
     return props.nodeData.labelName || props.nodeData.title
   }
 
   const handleInsert = () => {
-    emits('insertText', getNodeExpression())
+    const expression = getNodeExpression()
+    const { type, metricName } = props.nodeData
+    if (type === 'metric') {
+      emits('insertText', expression)
+      return
+    }
+    const matcher = type === 'label' ? `${expression}!=""` : expression
+    emits('insertText', `${metricName}{${matcher}}`)
   }
 
   const handleCopy = () => {
