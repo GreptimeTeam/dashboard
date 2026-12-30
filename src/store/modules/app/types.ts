@@ -56,6 +56,8 @@ export interface UiConfig {
   traceTableCompactRows?: boolean
   traceTableWrapLines?: boolean
   traceTableColumns?: ColumnLayoutMap
+  /** Per-table allowlist layout for Explore traces root span list. */
+  exploreTraceTableColumns?: ColumnLayoutMap
   /** @deprecated Global deny list, drained into logsTableColumns per table. */
   logsTableHiddenColumns?: string[]
   /** @deprecated Global deny list, drained into traceTableColumns per table. */

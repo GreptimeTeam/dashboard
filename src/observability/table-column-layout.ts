@@ -20,8 +20,10 @@
  */
 
 export interface ColumnLayoutEntry {
-  /** Column names that are hidden. Empty/absent → nothing hidden. */
+  /** Column names that are hidden (denylist mode). Empty/absent → nothing hidden. */
   hidden?: string[]
+  /** Column names that are visible (allowlist mode). Empty array → all hidden. */
+  visible?: string[]
   /** Display order of every column (visible and hidden). Absent → schema order. */
   order?: string[]
 }
@@ -55,11 +57,14 @@ export function sanitizeLayoutMap(value: unknown): ColumnLayoutMap {
     if (hiddenNames.length) {
       entry.hidden = hiddenNames
     }
+    if (Array.isArray((rawEntry as ColumnLayoutEntry).visible)) {
+      entry.visible = names((rawEntry as ColumnLayoutEntry).visible)
+    }
     const orderNames = names((rawEntry as ColumnLayoutEntry).order)
     if (orderNames.length) {
       entry.order = orderNames
     }
-    if (entry.hidden || entry.order) {
+    if (entry.hidden || entry.visible !== undefined || entry.order) {
       map[table] = entry
     }
   })
@@ -89,9 +94,25 @@ export function resolveLayoutOrder(columnNames: string[], entry: ColumnLayoutEnt
 }
 
 /** Visible columns for `columnNames`, in display order. */
-export function resolveLayoutColumns(columnNames: string[], entry: ColumnLayoutEntry | undefined | null): string[] {
+export function resolveLayoutColumns(
+  columnNames: string[],
+  entry: ColumnLayoutEntry | undefined | null,
+  defaultVisible?: readonly string[]
+): string[] {
+  if (entry && Array.isArray(entry.visible)) {
+    const visible = new Set(entry.visible)
+    return resolveLayoutOrder(columnNames, entry).filter((name) => visible.has(name))
+  }
   if (!entry) {
+    if (defaultVisible !== undefined) {
+      const visible = new Set(defaultVisible)
+      return columnNames.filter((name) => visible.has(name))
+    }
     return columnNames.slice()
+  }
+  if (defaultVisible !== undefined && !Array.isArray(entry.hidden)) {
+    const visible = new Set(defaultVisible)
+    return resolveLayoutOrder(columnNames, entry).filter((name) => visible.has(name))
   }
   const hidden = new Set(Array.isArray(entry.hidden) ? entry.hidden : [])
   return resolveLayoutOrder(columnNames, entry).filter((name) => !hidden.has(name))
@@ -99,7 +120,8 @@ export function resolveLayoutColumns(columnNames: string[], entry: ColumnLayoutE
 
 /**
  * Entry describing a layout, or `undefined` when it is the default (everything
- * visible, schema order) so callers can drop the entry instead of storing a full list.
+ * visible, schema order — or `defaultVisible` in allowlist mode) so callers can drop
+ * the entry instead of storing a full list.
  *
  * `orderedNames` is the full display order (visible + hidden), `visibleNames` the
  * subset that is shown.
@@ -107,7 +129,8 @@ export function resolveLayoutColumns(columnNames: string[], entry: ColumnLayoutE
 export function toColumnLayoutEntry(
   columnNames: string[],
   orderedNames: string[],
-  visibleNames: string[]
+  visibleNames: string[],
+  defaultVisible?: readonly string[]
 ): ColumnLayoutEntry | undefined {
   const current = new Set(columnNames)
   const seen = new Set<string>()
@@ -127,9 +150,28 @@ export function toColumnLayoutEntry(
   })
 
   const visible = new Set(visibleNames.filter((name) => current.has(name)))
-  const hidden = columnNames.filter((name) => !visible.has(name))
   const orderChanged =
     ordered.length !== columnNames.length || ordered.some((name, index) => name !== columnNames[index])
+
+  if (defaultVisible !== undefined) {
+    const defaultSet = new Set(defaultVisible.filter((name) => current.has(name)))
+    const effectiveVisible = columnNames.filter((name) => visible.has(name))
+    const defaultList = columnNames.filter((name) => defaultSet.has(name))
+    const visibilityChanged = !sameNames(effectiveVisible, defaultList)
+    if (!visibilityChanged && !orderChanged) {
+      return undefined
+    }
+    const entry: ColumnLayoutEntry = {}
+    if (visibilityChanged) {
+      entry.visible = effectiveVisible
+    }
+    if (orderChanged) {
+      entry.order = ordered
+    }
+    return entry
+  }
+
+  const hidden = columnNames.filter((name) => !visible.has(name))
   if (!hidden.length && !orderChanged) {
     return undefined
   }
@@ -187,7 +229,12 @@ export function layoutEntriesEqual(
   a: ColumnLayoutEntry | undefined | null,
   b: ColumnLayoutEntry | undefined | null
 ): boolean {
-  return sameNames(a?.hidden, b?.hidden) && sameNames(a?.order, b?.order)
+  const aVisible = Array.isArray(a?.visible) ? a.visible : undefined
+  const bVisible = Array.isArray(b?.visible) ? b.visible : undefined
+  const sameVisible =
+    (aVisible === undefined && bVisible === undefined) ||
+    (aVisible !== undefined && bVisible !== undefined && sameNames(aVisible, bVisible))
+  return sameNames(a?.hidden, b?.hidden) && sameVisible && sameNames(a?.order, b?.order)
 }
 
 /**

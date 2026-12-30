@@ -14,8 +14,16 @@ import {
   type ColumnLayoutMap,
 } from './table-column-layout'
 
-type ModernKey = 'logsTableColumns' | 'traceTableColumns'
+type ModernKey = 'logsTableColumns' | 'traceTableColumns' | 'exploreTraceTableColumns'
 type HiddenKey = 'logsTableHiddenColumns' | 'traceTableHiddenColumns'
+
+export interface TableColumnLayoutPrefOptions {
+  /**
+   * When set, switches to allowlist mode: only these columns are visible by default,
+   * customizations are stored in `entry.visible`, and newly added schema columns stay hidden.
+   */
+  defaultVisible?: MaybeRefOrGetter<readonly string[] | undefined>
+}
 
 /**
  * Per-table visibility + order prefs for Logs / Traces tables.
@@ -29,10 +37,14 @@ type HiddenKey = 'logsTableHiddenColumns' | 'traceTableHiddenColumns'
  */
 export default function useTableColumnLayoutPref(
   modernKey: ModernKey,
-  legacyHiddenKey: HiddenKey,
-  tableSource: MaybeRefOrGetter<string> = ''
+  legacyHiddenKey: HiddenKey | undefined,
+  tableSource: MaybeRefOrGetter<string> = '',
+  options?: TableColumnLayoutPrefOptions
 ) {
   const store = useAppStore()
+  const defaultVisible = computed(() =>
+    options?.defaultVisible !== undefined ? toValue(options.defaultVisible) : undefined
+  )
 
   /** Bare table name so Logs Query and drilldown Logs share one layout per table. */
   const tableKey = computed(() => {
@@ -45,6 +57,9 @@ export default function useTableColumnLayoutPref(
 
   /** Released versions stored one global deny list; it applies until a table is customized. */
   const legacyHidden = computed<string[]>(() => {
+    if (!legacyHiddenKey) {
+      return []
+    }
     const stored = store.getUiConfigValue(legacyHiddenKey)
     return Array.isArray(stored) ? stored.filter((name): name is string => typeof name === 'string') : []
   })
@@ -61,6 +76,9 @@ export default function useTableColumnLayoutPref(
 
   function displayedColumnsFor(columnNames: string[]): string[] {
     const entry = entryForTable()
+    if (defaultVisible.value !== undefined) {
+      return resolveLayoutColumns(columnNames, entry, defaultVisible.value)
+    }
     if (entry) {
       return resolveLayoutColumns(columnNames, entry)
     }
@@ -90,9 +108,9 @@ export default function useTableColumnLayoutPref(
       // No table identity yet (e.g. text mode before any query) — nothing to key on.
       return
     }
-    const next = toColumnLayoutEntry(columnNames, orderedNames, visibleNames)
-    const drainedLegacy = drainLegacyHidden(legacyHidden.value, columnNames)
-    const legacyChanged = drainedLegacy.length !== legacyHidden.value.length
+    const next = toColumnLayoutEntry(columnNames, orderedNames, visibleNames, defaultVisible.value)
+    const drainedLegacy = legacyHiddenKey ? drainLegacyHidden(legacyHidden.value, columnNames) : []
+    const legacyChanged = Boolean(legacyHiddenKey) && drainedLegacy.length !== legacyHidden.value.length
     if (layoutEntriesEqual(layoutMap.value[key], next) && !legacyChanged) {
       return
     }
@@ -109,7 +127,7 @@ export default function useTableColumnLayoutPref(
       store.removeUiConfigKeys([modernKey])
     }
 
-    if (legacyChanged) {
+    if (legacyChanged && legacyHiddenKey) {
       if (drainedLegacy.length) {
         store.setUiConfigValue(legacyHiddenKey, drainedLegacy)
       } else {

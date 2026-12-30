@@ -93,6 +93,8 @@ a-layout-content.layout-content
                   :logs-ambiguous="logsAmbiguous"
                   :data="rows"
                   :columns="columns"
+                  :picker-columns="pickerColumns"
+                  :default-visible-columns="defaultVisibleColumns"
                   :loading="loading"
                   :total-row-count="totalRowCount"
                   :has-more="!!nextPage"
@@ -104,6 +106,7 @@ a-layout-content.layout-content
                   @logs-trace-click="openLogsForTrace"
                   @open-logs-settings="traceLogsSettingsVisible = true"
                   @filter-condition-add="onFilterConditionAdd"
+                  @visible-columns-change="onVisibleColumnsChange"
                 )
   TraceLogsSettingsModal(v-model:visible="traceLogsSettingsVisible" @saved="onTraceLogsSettingsSaved")
 </template>
@@ -117,10 +120,13 @@ a-layout-content.layout-content
   import {
     fetchRootSpanList,
     fetchTraceServices,
+    hasMissingColumns,
+    rootSpanDefaultColumns,
     type RedMetric,
     type RootSpanRow,
     type RootSpanListResult,
   } from '@/observability/adapters/traces'
+  import useTraceTablePrefs from '@/observability/use-trace-table-prefs'
   import { isDrilldownFilterOp } from '@/observability/filters'
   import resolveLogsRoles from '@/observability/logs/resolved-roles'
   import { resolveTraceLogsForServices, type TraceLogsTarget } from '@/observability/traces/logs-association'
@@ -245,6 +251,26 @@ a-layout-content.layout-content
     editorType: 'builder' as const,
   }))
 
+  const defaultVisibleColumns = computed(() => rootSpanDefaultColumns(ctx))
+  const pickerColumns = computed<ColumnType[]>(() => {
+    const schemaNames = ctx.semantics.traces.columns.value
+    if (!schemaNames.length) {
+      return columns.value
+    }
+    const types = ctx.semantics.traces.columnTypes.value || {}
+    const byName = new Map<string, ColumnType>()
+    columns.value.forEach((col) => byName.set(col.name, col))
+    schemaNames.forEach((name) => {
+      if (!byName.has(name)) {
+        byName.set(name, { name, data_type: types[name] || 'String', title: name })
+      }
+    })
+    return Array.from(byName.values())
+  })
+  const { displayedColumnsFor } = useTraceTablePrefs(() => ctx.semantics.traces.table.value || '', {
+    defaultVisible: defaultVisibleColumns,
+  })
+
   watch(
     () => ctx.semantics.traces.table.value,
     (value) => {
@@ -291,7 +317,11 @@ a-layout-content.layout-content
     }
     loading.value = true
     try {
-      const result = await fetchRootSpanList(ctx, { redMetric: selectedRedMetric.value })
+      const visibleColumns = displayedColumnsFor(pickerColumns.value.map((col) => col.name))
+      const result = await fetchRootSpanList(ctx, {
+        redMetric: selectedRedMetric.value,
+        columns: visibleColumns,
+      })
       if (requestId !== rowsRequestId) {
         return
       }
@@ -411,11 +441,17 @@ a-layout-content.layout-content
   }
 
   // 唯一的行加载管线：输入（含 refreshKey 的手动刷新）变化即重跑，immediate 覆盖首载。
-  useSignalQuery(ctx, 'traces', {
+  const { reload } = useSignalQuery(ctx, 'traces', {
     enabled: () => overviewActive.value && !ctx.ui.focusTraceId.value,
     params: () => ({ redMetric: selectedRedMetric.value, spanScope: spanScope.value }),
     run: () => loadRows(),
   })
+
+  const onVisibleColumnsChange = (visibleNames: string[]) => {
+    if (hasMissingColumns(visibleNames, columns.value)) {
+      reload()
+    }
+  }
 </script>
 
 <style scoped lang="less">
