@@ -2,7 +2,7 @@
 a-drawer.custom-drawer(
   v-model:visible="visible"
   popup-container=".query-layout"
-  :width="900"
+  width="min(900px, 100%)"
   :mask="true"
   :mask-closable="true"
   :hide-cancel="true"

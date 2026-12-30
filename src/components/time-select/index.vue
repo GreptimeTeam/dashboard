@@ -45,7 +45,7 @@ a-trigger#time-select(
           :class="isSingleTimeSelected(time.value) ? 'selected' : ''"
           @click="selectTimeLength(time.value)"
         ) {{ time.label }}
-        a-doption(:class="!isRelative ? 'selected' : ''" @click="rangePickerVisible = !rangePickerVisible") {{ t('time-select.custom') }}
+        a-doption(:class="{ selected: timeRange.length === 2 }" @click="rangePickerVisible = !rangePickerVisible") {{ t('time-select.custom') }}
 </template>
 
 <script lang="ts" setup name="TimeSelect">
@@ -212,13 +212,11 @@ a-trigger#time-select(
   .relative-time-dropdown {
     .arco-dropdown-option {
       width: 135px;
-      &.selected {
-        background-color: var(--list-hover-color);
+      &.selected,
+      &.selected:hover {
+        background-color: var(--gpt-nav-active-bg);
         font-weight: 600;
       }
-    }
-    .arco-dropdown-option:not(.arco-dropdown-option-disabled):hover {
-      background-color: var(--list-hover-color);
     }
     :deep(.arco-space-item:last-of-type) {
       border-top: 1px solid var(--light-border-color);

@@ -81,3 +81,41 @@ test('Metrics aligns its single-line editor with the sidebar and expands for mul
     await app.setViewportSize(originalSize)
   }
 })
+
+test('Flow drawer fits the workspace when navigation is expanded', async ({ app }) => {
+  const originalSize = app.viewportSize()!
+  try {
+    await app.setViewportSize({ width: 1024, height: 720 })
+    await visit(app, '/dashboard/flow')
+    await app.getByRole('button', { name: 'New Flow' }).click()
+    const drawer = app.locator('.query-layout .arco-drawer')
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+    await expect(drawer.locator('.arco-drawer-footer .arco-btn-primary')).toBeInViewport({ ratio: 1 })
+    await app.setViewportSize({ width: 1440, height: 900 })
+    await expect(drawer).toHaveCSS('width', '900px')
+    await drawer.getByRole('button', { name: 'Cancel' }).click()
+  } finally {
+    await app.setViewportSize(originalSize)
+  }
+})
+
+for (const route of ['logs-query', 'traces']) {
+  test(`${route} marks only the applied time option, even when browsing custom dates`, async ({ app }) => {
+    await visit(app, '/dashboard/' + route)
+    const toolbar = app.locator('.toolbar')
+    const menu = app.locator('.relative-time-dropdown:visible')
+    await toolbar.getByRole('button', { name: /Last 10 minutes/ }).click()
+    await menu.getByText('Any time', { exact: true }).click()
+    await toolbar.getByRole('button', { name: /Any time/ }).click()
+    const selected = menu.locator('.selected')
+    await expect(selected).toHaveText(['Any time'])
+    const custom = menu.getByText('Custom', { exact: true })
+    await custom.click()
+    await expect(app.locator('.arco-picker-footer:visible')).toBeVisible()
+    await expect(selected).toHaveText(['Any time'])
+    await menu.locator('.arco-dropdown-option').last().hover()
+    const activeColor = await selected.evaluate((el) => getComputedStyle(el).backgroundColor)
+    await expect(menu.locator('.arco-dropdown-option').last()).not.toHaveCSS('background-color', activeColor)
+    await toolbar.getByRole('button', { name: /Any time/ }).click()
+  })
+}

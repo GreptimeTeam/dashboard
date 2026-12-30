@@ -363,18 +363,6 @@ a-tabs.panel-tabs(
   watch(activeTabKey, (key) => syncActiveResultKey(key), { immediate: true })
 </script>
 
-<style lang="less">
-  .data-view-tabs {
-    width: 100%;
-    .arco-tabs-nav::before {
-      background-color: transparent;
-    }
-    > .arco-tabs-content > .arco-tabs-content-list > .arco-tabs-content-item {
-      padding: var(--gpt-section-padding-y) 0;
-    }
-  }
-</style>
-
 <style lang="less" scoped>
   .result-tab-title {
     display: inline-flex;
@@ -431,27 +419,8 @@ a-tabs.panel-tabs(
     }
   }
 
-  .arco-tabs.panel-tabs {
-    .arco-tabs-content .arco-tabs-content-item {
-      height: 100%;
-      // TODO: better scrollbar style
-      max-height: none;
-    }
-    :deep(> .arco-tabs-content) {
-      > .arco-tabs-content-list > .arco-tabs-content-item {
-        padding: 0;
-        overflow: hidden;
-        .arco-tabs-nav-ink {
-          background: transparent;
-        }
-
-        .arco-tabs-tab {
-          &.arco-tabs-tab-active {
-            color: var(--brand-color);
-            font-weight: 600;
-          }
-        }
-      }
-    }
+  .panel-tabs :deep(> .arco-tabs-content > .arco-tabs-content-list > .arco-tabs-content-item) {
+    padding: 0;
+    overflow: hidden;
   }
 </style>
