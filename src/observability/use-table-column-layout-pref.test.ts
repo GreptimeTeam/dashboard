@@ -175,4 +175,34 @@ describe('useTableColumnLayoutPref', () => {
     table.value = 'otel_spans_other'
     expect(prefs.displayedColumnsFor(['x', 'y'])).toEqual(['x', 'y'])
   })
+
+  it('supports allowlist mode (defaultVisible) without colliding with traceTableColumns', () => {
+    table.value = 'otel_traces'
+    const defaults = ['service_name', 'span_name']
+    const schema = ['service_name', 'span_name', 'attr_1', 'attr_2']
+    const prefs = useTableColumnLayoutPref('exploreTraceTableColumns', undefined, () => table.value, {
+      defaultVisible: defaults,
+    })
+
+    // Default shows only the allowlist, not all 200+ columns.
+    expect(prefs.displayedColumnsFor(schema)).toEqual(defaults)
+    expect(prefs.hiddenColumnCountFor(schema)).toBe(2)
+
+    // Adding a column persists { visible: [...] } and keeps future columns hidden.
+    prefs.setVisibleColumns(schema, ['service_name', 'span_name', 'attr_1'])
+    expect(hoisted.state.exploreTraceTableColumns).toEqual({
+      otel_traces: { visible: ['service_name', 'span_name', 'attr_1'] },
+    })
+    expect(hoisted.state.traceTableColumns).toBeUndefined()
+    expect(prefs.displayedColumnsFor([...schema, 'attr_3'])).toEqual(['service_name', 'span_name', 'attr_1'])
+
+    // Deselect All persists visible: [].
+    prefs.setVisibleColumns(schema, [])
+    expect(hoisted.state.exploreTraceTableColumns).toEqual({ otel_traces: { visible: [] } })
+    expect(prefs.displayedColumnsFor(schema)).toEqual([])
+
+    // Resetting back to defaults removes the entry.
+    prefs.setVisibleColumns(schema, defaults)
+    expect(hoisted.state.exploreTraceTableColumns).toBeUndefined()
+  })
 })

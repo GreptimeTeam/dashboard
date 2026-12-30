@@ -149,12 +149,146 @@ function rootSpanSelectColumns(ctx: DrilldownContext): Array<{ alias: string; co
   return [
     { alias: 'timestamp', column: timeColumn(ctx) },
     { alias: 'trace_id', column: map.traceId || map.trace_id || 'trace_id' },
+    { alias: 'span_id', column: map.spanId || map.span_id || 'span_id' },
     { alias: 'service_name', column: map.service || map.service_name || 'service_name' },
     { alias: 'span_name', column: map.spanName || map.span_name || 'span_name' },
     { alias: 'duration_nano', column: durationColumn(ctx) },
     { alias: 'span_status_code', column: statusColumn(ctx) },
     { alias: 'span_kind', column: map.kind || map.span_kind || 'span_kind' },
   ]
+}
+
+/**
+ * Default visible canonical columns for the root span list: the 8 role columns that exist
+ * in the table schema (or all 8 if the schema has not loaded yet).
+ */
+export function rootSpanDefaultColumns(ctx: DrilldownContext): string[] {
+  const roles = rootSpanSelectColumns(ctx)
+  const schemaColumns = ctx.semantics.traces.columns.value
+  if (!schemaColumns?.length) {
+    return roles.map(({ alias }) => alias)
+  }
+  const schemaSet = new Set(schemaColumns)
+  return roles.filter(({ column }) => schemaSet.has(column)).map(({ alias }) => alias)
+}
+
+/**
+ * Build the Columns picker list in a deterministic schema-driven order (independent of the
+ * last fetched query's column order, so custom column ordering is never collapsed after a
+ * refetch). Present canonical role aliases are included before the remaining schema columns
+ * so custom fieldMap aliases remain available even before the first list response arrives,
+ * and `data_type` is enriched from `fetchedColumns` when available.
+ */
+export function buildRootSpanPickerColumns(ctx: DrilldownContext, fetchedColumns: readonly ColumnType[]): ColumnType[] {
+  const schemaNames = ctx.semantics.traces.columns.value
+  if (!schemaNames?.length) {
+    return [...fetchedColumns]
+  }
+  const types = ctx.semantics.traces.columnTypes.value || {}
+  const fetchedByName = new Map<string, ColumnType>()
+  fetchedColumns.forEach((col) => fetchedByName.set(col.name, col))
+
+  const schemaSet = new Set(schemaNames)
+  const seen = new Set<string>()
+  const result: ColumnType[] = []
+
+  rootSpanSelectColumns(ctx).forEach(({ alias, column }) => {
+    if (!schemaSet.has(column) || seen.has(alias)) {
+      return
+    }
+    seen.add(alias)
+    result.push(fetchedByName.get(alias) ?? { name: alias, data_type: types[column] || 'String', title: alias })
+  })
+
+  schemaNames.forEach((name) => {
+    if (seen.has(name)) {
+      return
+    }
+    seen.add(name)
+    result.push(fetchedByName.get(name) ?? { name, data_type: types[name] || 'String', title: name })
+  })
+
+  return result
+}
+
+/**
+ * Build the SELECT projection for `fetchRootSpanList`: only the existing role columns
+ * (aliased when the physical name differs), the cursor columns (`rankColumn`, `traceId`),
+ * and any requested extra columns present in the schema. Falls back to `*` only when the
+ * schema has not loaded yet.
+ */
+export function buildRootSpanSelectSql(
+  ctx: DrilldownContext,
+  rankColumn: string,
+  extraColumns?: readonly string[]
+): string {
+  const roles = rootSpanSelectColumns(ctx)
+  const schemaColumns = ctx.semantics.traces.columns.value
+  if (!schemaColumns?.length) {
+    const roleAliases = roles.filter(({ alias, column }) => alias !== column)
+    return ['*', ...roleAliases.map(({ alias, column }) => `${quoteIdent(column)} AS ${quoteIdent(alias)}`)].join(', ')
+  }
+
+  const schemaSet = new Set(schemaColumns)
+  const emitted = new Set<string>()
+  const parts: string[] = []
+
+  const addColumn = (column: string, alias = column) => {
+    if (!schemaSet.has(column) || emitted.has(alias)) {
+      return
+    }
+    emitted.add(alias)
+    parts.push(alias === column ? quoteIdent(column) : `${quoteIdent(column)} AS ${quoteIdent(alias)}`)
+  }
+
+  roles.forEach(({ alias, column }) => addColumn(column, alias))
+  addColumn(rankColumn)
+  addColumn(traceIdColumn(ctx))
+  extraColumns?.forEach((column) => addColumn(column))
+
+  return parts.length ? parts.join(', ') : '*'
+}
+
+/** True when any requested column is absent from the already-fetched result columns. */
+export function hasMissingColumns(requested: readonly string[], fetched: readonly Pick<ColumnType, 'name'>[]): boolean {
+  if (!requested.length) {
+    return false
+  }
+  const fetchedSet = new Set(fetched.map((col) => col.name))
+  return requested.some((name) => !fetchedSet.has(name))
+}
+
+/**
+ * Columns that `fetchRootSpanList` will request for the current schema and visible selection,
+ * or `null` when the schema has not loaded yet (`SELECT *` fallback).
+ */
+export function rootSpanRequestedColumns(
+  ctx: DrilldownContext,
+  extraColumns?: readonly string[]
+): Array<Pick<ColumnType, 'name'>> | null {
+  const schemaColumns = ctx.semantics.traces.columns.value
+  if (!schemaColumns?.length) {
+    return null
+  }
+  const schemaSet = new Set(schemaColumns)
+  const seen = new Set<string>()
+  const result: Array<Pick<ColumnType, 'name'>> = []
+
+  const add = (name: string) => {
+    if (!seen.has(name)) {
+      seen.add(name)
+      result.push({ name })
+    }
+  }
+
+  rootSpanDefaultColumns(ctx).forEach(add)
+  extraColumns?.forEach((name) => {
+    if (schemaSet.has(name)) {
+      add(name)
+    }
+  })
+
+  return result
 }
 
 function recordsToObjects(records: {
@@ -197,7 +331,7 @@ function columnsFromRecords(records: {
 /** Capture the query once. Each continuation owns its cursor, including when retried. */
 export async function fetchRootSpanList(
   ctx: DrilldownContext,
-  options?: { limit?: number; redMetric?: RedMetric }
+  options?: { limit?: number; redMetric?: RedMetric; columns?: readonly string[] }
 ): Promise<RootSpanListResult> {
   const empty: RootSpanListResult = { rows: [], columns: [] }
   const tableName = ctx.semantics.traces.table.value
@@ -222,11 +356,7 @@ export async function fetchRootSpanList(
     includeFilters: !matchByAnySpan,
     extraWhere: matchByAnySpan ? [] : extraWhere,
   })
-  const roleAliases = rootSpanSelectColumns(ctx).filter(({ alias, column }) => alias !== column)
-  const selectCols = [
-    '*',
-    ...roleAliases.map(({ alias, column }) => `${quoteIdent(column)} AS ${quoteIdent(alias)}`),
-  ].join(', ')
+  const selectCols = buildRootSpanSelectSql(ctx, rankColumn, options?.columns)
 
   async function read(sql: string) {
     const response = await editorApi.runSQL(sql, database)

@@ -18,7 +18,7 @@ const exploreUrl = (extra = '') =>
 
 /** Statements of the traces overview carry the absolute window as FROM_UNIXTIME bounds. */
 const WINDOW = `FROM "${TRACES_TABLE}" WHERE "timestamp" >= FROM_UNIXTIME\\(${TRACES_WINDOW_START}\\) AND "timestamp" <= FROM_UNIXTIME\\(${TRACES_WINDOW_END}\\)`
-const ROOT_LIST = sql(`^\\s*SELECT \\* ${WINDOW} AND "parent_span_id" IS NULL`)
+const ROOT_LIST = sql(`^\\s*SELECT (?!\\*)[^\\n]+ ${WINDOW} AND "parent_span_id" IS NULL`)
 const RATE_ROOT = sql(`COUNT\\(\\*\\) \\* 1\\.0 / \\d+ AS metric_value ${WINDOW} AND "parent_span_id" IS NULL`)
 const RATE_ANY = sql(`^(?![\\s\\S]*parent_span_id)[\\s\\S]*COUNT\\(\\*\\) \\* 1\\.0 / \\d+ AS metric_value ${WINDOW}`)
 const ERRORS = sql(`STATUS_CODE_ERROR[\\s\\S]*AS metric_value ${WINDOW}`)

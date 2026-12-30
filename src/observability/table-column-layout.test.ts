@@ -182,4 +182,33 @@ describe('sanitizeLayoutMap', () => {
   it('keeps the valid tables when one table is corrupt', () => {
     expect(sanitizeLayoutMap({ good: { hidden: ['a'] }, bad: ['a'] })).toEqual({ good: { hidden: ['a'] } })
   })
+
+  it('preserves explicit empty visible arrays in allowlist mode', () => {
+    expect(sanitizeLayoutMap({ traces: { visible: [] } })).toEqual({ traces: { visible: [] } })
+    expect(sanitizeLayoutMap({ traces: { visible: ['a', 1, ''] } })).toEqual({ traces: { visible: ['a'] } })
+  })
+})
+
+describe('allowlist mode (defaultVisible)', () => {
+  const schema = ['timestamp', 'trace_id', 'service_name', 'span_name', 'attr_1', 'attr_2']
+  const defaults = ['timestamp', 'trace_id', 'service_name', 'span_name']
+
+  it('shows only defaultVisible when no entry exists, keeping new columns hidden', () => {
+    expect(resolveLayoutColumns(schema, undefined, defaults)).toEqual(defaults)
+    expect(resolveLayoutColumns([...schema, 'attr_3'], undefined, defaults)).toEqual(defaults)
+  })
+
+  it('stores visible list when adding a column, and keeps future columns hidden', () => {
+    const entry = toColumnLayoutEntry(schema, schema, [...defaults, 'attr_1'], defaults)
+    expect(entry).toEqual({ visible: [...defaults, 'attr_1'] })
+    expect(resolveLayoutColumns([...schema, 'attr_3'], entry, defaults)).toEqual([...defaults, 'attr_1'])
+  })
+
+  it('preserves visible: [] for Deselect All and drops entry when reset to defaults', () => {
+    const none = toColumnLayoutEntry(schema, schema, [], defaults)
+    expect(none).toEqual({ visible: [] })
+    expect(resolveLayoutColumns(schema, none, defaults)).toEqual([])
+    expect(layoutEntriesEqual(none, undefined)).toBe(false)
+    expect(toColumnLayoutEntry(schema, schema, defaults, defaults)).toBeUndefined()
+  })
 })

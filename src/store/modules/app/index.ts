@@ -9,6 +9,7 @@ import type { Ref } from 'vue'
 import { getDashboardRuntimeConfig, hasRuntimeDemoAuth } from '@/utils/dashboard-runtime-config'
 import type { AppState, ConnectionConfig, DbConnectionStatus, StoredConfig, UiConfig } from './types'
 import { applyUrlInfoToConfig, consumeUrlInfo, omitAuthFromConfig } from './consume-url-info'
+import { normalizeUiConfig } from './ui-config'
 
 const useAppStore = defineStore('app', () => {
   // Persistent storage — declared first so state refs can use stored values as defaults
@@ -228,39 +229,6 @@ const useAppStore = defineStore('app', () => {
 
   const CONNECTION_KEYS = ['host', 'database', 'username', 'password', 'authHeader', 'userTimezone'] as const
   const CLOUD_KEYS = ['dbId', 'lifetime', 'serviceName', 'regionVendor', 'regionLocation', 'regionCountry'] as const
-  const UI_KEYS = [
-    'theme',
-    'navbar',
-    'hideMenu',
-    'menuCollapse',
-    'footer',
-    'menuWidth',
-    'device',
-    'hideSidebar',
-    'locale',
-    'compactRows',
-    'querySidebarWidth',
-    'metricsSidebarWidth',
-    'persesSidebarWidth',
-    'drilldownMetricsSidebarWidth',
-    'queryEditorHeight',
-    'logQueryChartExpanded',
-    'traceChartExpanded',
-    'persesSkillAlertDismissed',
-    'logsTableSingleColumn',
-    'logsTableShowKeys',
-    'logsTableCompactRows',
-    'logsTableWrapLines',
-    'logsTableColumns',
-    'metricsTableCompactRows',
-    'metricsTableWrapLines',
-    'traceTableCompactRows',
-    'traceTableWrapLines',
-    'traceTableColumns',
-    // Released global deny lists: read as a fallback and drained per table until empty.
-    'logsTableHiddenColumns',
-    'traceTableHiddenColumns',
-  ] as const
 
   const normalizeConnectionConfig = (config: Partial<StoredConfig>): Partial<StoredConfig> => {
     const normalized: Partial<StoredConfig> = {}
@@ -272,14 +240,6 @@ const useAppStore = defineStore('app', () => {
     })
     if (normalized.authHeader === '') normalized.authHeader = defaultSettings.authHeader
     if (normalized.userTimezone) normalized.userTimezone = normalized.userTimezone.trim()
-    return normalized
-  }
-
-  const normalizeUiConfig = (config: Partial<UiConfig>): Partial<UiConfig> => {
-    const normalized: Partial<UiConfig> = {}
-    UI_KEYS.forEach((key) => {
-      if (config[key] !== undefined) (normalized as Record<string, unknown>)[key] = config[key]
-    })
     return normalized
   }
 

@@ -12,7 +12,7 @@ a-card(:bordered="false")
       TableDisplayOptions(v-model:compact="compactRows" v-model:wrap="wrap")
   template(#extra)
     a-space
-      a-trigger(v-if="columns.length" trigger="click" :unmount-on-close="false")
+      a-trigger(v-if="allColumns.length" trigger="click" :unmount-on-close="false")
         a-button(type="text")
           span.gpt-text-secondary {{ $t('logsQuery.columns') }}
           span.gpt-text-secondary(v-if="hiddenColumnCount" style="margin-left: 6px; font-size: 12px") · {{ $t('logsQuery.hiddenColumnsHint', { count: hiddenColumnCount }) }}
@@ -121,6 +121,16 @@ a-card(:bordered="false")
       type: Array as PropType<ColumnType[]>,
       default: () => [],
     },
+    /** Full schema column list for the Columns picker when the query only fetches visible columns. */
+    pickerColumns: {
+      type: Array as PropType<ColumnType[]>,
+      default: undefined,
+    },
+    /** Allowlist of columns shown by default (opt-in mode; e.g. Explore traces). */
+    defaultVisibleColumns: {
+      type: Array as PropType<string[]>,
+      default: undefined,
+    },
     hasMore: Boolean,
     loadingMore: Boolean,
     loadMoreFailed: Boolean,
@@ -162,9 +172,10 @@ a-card(:bordered="false")
     (e: 'traceClick', payload: { traceId: string; timestamp?: unknown }): void
     (e: 'logsTraceClick', payload: { traceId: string; service?: string }): void
     (e: 'openLogsSettings'): void
+    (e: 'visibleColumnsChange', columns: string[]): void
   }>()
 
-  // Column layout is stored per trace table (`traceTableColumns`).
+  // Column layout is stored per trace table (`traceTableColumns`, or `exploreTraceTableColumns` in allowlist mode).
   const {
     displayedColumnsFor,
     orderedColumnsFor,
@@ -172,8 +183,12 @@ a-card(:bordered="false")
     setVisibleColumns,
     setColumnOrder,
     hiddenColumnCountFor,
-  } = useTraceTablePrefs(() => props.queryState.table || '')
-  const columnNames = computed(() => props.columns.map((column) => column.name))
+  } = useTraceTablePrefs(
+    () => props.queryState.table || '',
+    props.defaultVisibleColumns !== undefined ? { defaultVisible: () => props.defaultVisibleColumns } : undefined
+  )
+  const allColumns = computed(() => (props.pickerColumns?.length ? props.pickerColumns : props.columns))
+  const columnNames = computed(() => allColumns.value.map((column) => column.name))
   const orderableColumnNames = computed(() => columnNames.value.filter((name) => !isPinnedTraceColumn(name)))
   const visibleOrderableColumnNames = computed(() => displayedColumnsFor(orderableColumnNames.value))
   // Panel order covers hidden columns too, so their order can be dragged and kept.
@@ -201,7 +216,7 @@ a-card(:bordered="false")
   const visibleColumns = computed(() => {
     const ordered = visibleColumnNames.value
     const rank = new Map(ordered.map((name, index) => [name, index]))
-    return props.columns
+    return allColumns.value
       .filter((col) => rank.has(col.name))
       .sort((a, b) => (rank.get(a.name) ?? 0) - (rank.get(b.name) ?? 0))
   })
@@ -212,6 +227,7 @@ a-card(:bordered="false")
 
   function onPanelVisible(names: string[]) {
     setVisibleColumns(orderableColumnNames.value, names)
+    emit('visibleColumnsChange', names)
   }
 
   function handleColumnOrderChange(fields: string[]) {

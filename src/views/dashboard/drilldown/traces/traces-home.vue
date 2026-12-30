@@ -93,6 +93,8 @@ a-layout-content.layout-content
                   :logs-ambiguous="logsAmbiguous"
                   :data="rows"
                   :columns="columns"
+                  :picker-columns="pickerColumns"
+                  :default-visible-columns="defaultVisibleColumns"
                   :loading="loading"
                   :total-row-count="totalRowCount"
                   :has-more="!!nextPage"
@@ -104,6 +106,7 @@ a-layout-content.layout-content
                   @logs-trace-click="openLogsForTrace"
                   @open-logs-settings="traceLogsSettingsVisible = true"
                   @filter-condition-add="onFilterConditionAdd"
+                  @visible-columns-change="onVisibleColumnsChange"
                 )
   TraceLogsSettingsModal(v-model:visible="traceLogsSettingsVisible" @saved="onTraceLogsSettingsSaved")
 </template>
@@ -115,12 +118,17 @@ a-layout-content.layout-content
   import { useDrilldownContext } from '@/observability/context'
   import { loadDrilldownSettings } from '@/observability/drilldown-settings'
   import {
+    buildRootSpanPickerColumns,
     fetchRootSpanList,
     fetchTraceServices,
+    hasMissingColumns,
+    rootSpanDefaultColumns,
+    rootSpanRequestedColumns,
     type RedMetric,
     type RootSpanRow,
     type RootSpanListResult,
   } from '@/observability/adapters/traces'
+  import useTraceTablePrefs from '@/observability/use-trace-table-prefs'
   import { isDrilldownFilterOp } from '@/observability/filters'
   import resolveLogsRoles from '@/observability/logs/resolved-roles'
   import { resolveTraceLogsForServices, type TraceLogsTarget } from '@/observability/traces/logs-association'
@@ -245,6 +253,12 @@ a-layout-content.layout-content
     editorType: 'builder' as const,
   }))
 
+  const defaultVisibleColumns = computed(() => rootSpanDefaultColumns(ctx))
+  const pickerColumns = computed<ColumnType[]>(() => buildRootSpanPickerColumns(ctx, columns.value))
+  const { displayedColumnsFor } = useTraceTablePrefs(() => ctx.semantics.traces.table.value || '', {
+    defaultVisible: defaultVisibleColumns,
+  })
+
   watch(
     () => ctx.semantics.traces.table.value,
     (value) => {
@@ -271,6 +285,7 @@ a-layout-content.layout-content
    * readiness flaps; rapid parameter changes drop stale responses via requestId.
    */
   let rowsRequestId = 0
+  let inFlightColumns: Array<Pick<ColumnType, 'name'>> | null = null
 
   const loadRows = async (): Promise<void> => {
     if (!overviewActive.value || ctx.ui.focusTraceId.value) {
@@ -284,6 +299,7 @@ a-layout-content.layout-content
     loadingMore.value = false
     loadMoreFailed.value = false
     if (!ctx.semantics.traces.table.value) {
+      inFlightColumns = null
       loading.value = false
       rows.value = []
       columns.value = []
@@ -291,7 +307,12 @@ a-layout-content.layout-content
     }
     loading.value = true
     try {
-      const result = await fetchRootSpanList(ctx, { redMetric: selectedRedMetric.value })
+      const visibleColumns = displayedColumnsFor(pickerColumns.value.map((col) => col.name))
+      inFlightColumns = rootSpanRequestedColumns(ctx, visibleColumns)
+      const result = await fetchRootSpanList(ctx, {
+        redMetric: selectedRedMetric.value,
+        columns: visibleColumns,
+      })
       if (requestId !== rowsRequestId) {
         return
       }
@@ -303,6 +324,7 @@ a-layout-content.layout-content
       await resolveServiceTargets()
     } finally {
       if (requestId === rowsRequestId) {
+        inFlightColumns = null
         loading.value = false
       }
     }
@@ -411,11 +433,17 @@ a-layout-content.layout-content
   }
 
   // 唯一的行加载管线：输入（含 refreshKey 的手动刷新）变化即重跑，immediate 覆盖首载。
-  useSignalQuery(ctx, 'traces', {
+  const { reload } = useSignalQuery(ctx, 'traces', {
     enabled: () => overviewActive.value && !ctx.ui.focusTraceId.value,
     params: () => ({ redMetric: selectedRedMetric.value, spanScope: spanScope.value }),
     run: () => loadRows(),
   })
+
+  const onVisibleColumnsChange = (visibleNames: string[]) => {
+    if (hasMissingColumns(visibleNames, inFlightColumns ?? columns.value)) {
+      reload()
+    }
+  }
 </script>
 
 <style scoped lang="less">
