@@ -165,11 +165,50 @@ function rootSpanSelectColumns(ctx: DrilldownContext): Array<{ alias: string; co
 export function rootSpanDefaultColumns(ctx: DrilldownContext): string[] {
   const roles = rootSpanSelectColumns(ctx)
   const schemaColumns = ctx.semantics.traces.columns.value
-  if (!schemaColumns.length) {
+  if (!schemaColumns?.length) {
     return roles.map(({ alias }) => alias)
   }
   const schemaSet = new Set(schemaColumns)
   return roles.filter(({ column }) => schemaSet.has(column)).map(({ alias }) => alias)
+}
+
+/**
+ * Build the Columns picker list in a deterministic schema-driven order (independent of the
+ * last fetched query's column order, so custom column ordering is never collapsed after a
+ * refetch). Present canonical role aliases are included before the remaining schema columns
+ * so custom fieldMap aliases remain available even before the first list response arrives,
+ * and `data_type` is enriched from `fetchedColumns` when available.
+ */
+export function buildRootSpanPickerColumns(ctx: DrilldownContext, fetchedColumns: readonly ColumnType[]): ColumnType[] {
+  const schemaNames = ctx.semantics.traces.columns.value
+  if (!schemaNames?.length) {
+    return [...fetchedColumns]
+  }
+  const types = ctx.semantics.traces.columnTypes.value || {}
+  const fetchedByName = new Map<string, ColumnType>()
+  fetchedColumns.forEach((col) => fetchedByName.set(col.name, col))
+
+  const schemaSet = new Set(schemaNames)
+  const seen = new Set<string>()
+  const result: ColumnType[] = []
+
+  rootSpanSelectColumns(ctx).forEach(({ alias, column }) => {
+    if (!schemaSet.has(column) || seen.has(alias)) {
+      return
+    }
+    seen.add(alias)
+    result.push(fetchedByName.get(alias) ?? { name: alias, data_type: types[column] || 'String', title: alias })
+  })
+
+  schemaNames.forEach((name) => {
+    if (seen.has(name)) {
+      return
+    }
+    seen.add(name)
+    result.push(fetchedByName.get(name) ?? { name, data_type: types[name] || 'String', title: name })
+  })
+
+  return result
 }
 
 /**
@@ -185,7 +224,7 @@ export function buildRootSpanSelectSql(
 ): string {
   const roles = rootSpanSelectColumns(ctx)
   const schemaColumns = ctx.semantics.traces.columns.value
-  if (!schemaColumns.length) {
+  if (!schemaColumns?.length) {
     const roleAliases = roles.filter(({ alias, column }) => alias !== column)
     return ['*', ...roleAliases.map(({ alias, column }) => `${quoteIdent(column)} AS ${quoteIdent(alias)}`)].join(', ')
   }

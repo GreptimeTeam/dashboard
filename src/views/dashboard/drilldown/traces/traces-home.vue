@@ -118,6 +118,7 @@ a-layout-content.layout-content
   import { useDrilldownContext } from '@/observability/context'
   import { loadDrilldownSettings } from '@/observability/drilldown-settings'
   import {
+    buildRootSpanPickerColumns,
     fetchRootSpanList,
     fetchTraceServices,
     hasMissingColumns,
@@ -252,21 +253,7 @@ a-layout-content.layout-content
   }))
 
   const defaultVisibleColumns = computed(() => rootSpanDefaultColumns(ctx))
-  const pickerColumns = computed<ColumnType[]>(() => {
-    const schemaNames = ctx.semantics.traces.columns.value
-    if (!schemaNames.length) {
-      return columns.value
-    }
-    const types = ctx.semantics.traces.columnTypes.value || {}
-    const byName = new Map<string, ColumnType>()
-    columns.value.forEach((col) => byName.set(col.name, col))
-    schemaNames.forEach((name) => {
-      if (!byName.has(name)) {
-        byName.set(name, { name, data_type: types[name] || 'String', title: name })
-      }
-    })
-    return Array.from(byName.values())
-  })
+  const pickerColumns = computed<ColumnType[]>(() => buildRootSpanPickerColumns(ctx, columns.value))
   const { displayedColumnsFor } = useTraceTablePrefs(() => ctx.semantics.traces.table.value || '', {
     defaultVisible: defaultVisibleColumns,
   })

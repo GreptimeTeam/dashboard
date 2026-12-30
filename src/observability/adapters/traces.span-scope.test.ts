@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref } from 'vue'
 
 import {
+  buildRootSpanPickerColumns,
+  buildRootSpanSelectSql,
   buildTracesContextWhere,
   fetchRedTimeseries,
   fetchRootSpanList,
@@ -394,6 +396,61 @@ describe('span scope', () => {
       expect(hasMissingColumns(['service_name'], fetched)).toBe(false)
       expect(hasMissingColumns([], fetched)).toBe(false)
       expect(hasMissingColumns(['service_name', 'span_attributes.http.method'], fetched)).toBe(true)
+    })
+
+    it('handles undefined schema columns before bindTable without throwing', () => {
+      const ctx = fakeCtx('root')
+      ctx.semantics.traces.columns.value = undefined as unknown as string[]
+      expect(rootSpanDefaultColumns(ctx)).toEqual([
+        'timestamp',
+        'trace_id',
+        'span_id',
+        'service_name',
+        'span_name',
+        'duration_nano',
+        'span_status_code',
+        'span_kind',
+      ])
+      expect(buildRootSpanSelectSql(ctx, 'timestamp')).toBe('*')
+      expect(
+        buildRootSpanPickerColumns(ctx, [{ name: 'timestamp', data_type: 'Timestamp', title: 'timestamp' }])
+      ).toEqual([{ name: 'timestamp', data_type: 'Timestamp', title: 'timestamp' }])
+    })
+
+    it('keeps pickerColumns in deterministic schema order regardless of fetched order and enriches data_type', () => {
+      const ctx = fakeCtx('root')
+      ctx.semantics.traces.columns.value = ['timestamp', 'trace_id', 'service_name', 'attr_a', 'attr_b', 'attr_c']
+      ctx.semantics.traces.columnTypes.value = { attr_a: 'String', attr_b: 'Int64', attr_c: 'String' }
+      const fetched = [
+        { name: 'attr_b', data_type: 'Int64', title: 'attr_b' },
+        { name: 'attr_a', data_type: 'Utf8', title: 'attr_a' },
+        { name: 'timestamp', data_type: 'TimestampNanosecond', title: 'timestamp' },
+      ]
+
+      const picker = buildRootSpanPickerColumns(ctx, fetched)
+      expect(picker.map((c) => c.name)).toEqual(['timestamp', 'trace_id', 'service_name', 'attr_a', 'attr_b', 'attr_c'])
+      expect(picker.find((c) => c.name === 'attr_a')?.data_type).toBe('Utf8')
+      expect(picker.find((c) => c.name === 'timestamp')?.data_type).toBe('TimestampNanosecond')
+      expect(picker.find((c) => c.name === 'attr_c')?.data_type).toBe('String')
+    })
+
+    it('includes canonical role aliases in pickerColumns for custom fieldMap before the first response', () => {
+      const ctx = fakeCtx('root')
+      ctx.semantics.traces.columns.value = ['ts', 'tid', 'svc', 'op', 'dur', 'attr_1']
+      ctx.semantics.traces.columnTypes.value = { svc: 'String', op: 'String', dur: 'Int64', attr_1: 'String' }
+      ctx.semantics.traces.fieldMap.value = {
+        time: 'ts',
+        traceId: 'tid',
+        service: 'svc',
+        spanName: 'op',
+        duration: 'dur',
+      }
+
+      const picker = buildRootSpanPickerColumns(ctx, [])
+      const names = picker.map((c) => c.name)
+      expect(names.slice(0, 5)).toEqual(['timestamp', 'trace_id', 'service_name', 'span_name', 'duration_nano'])
+      expect(names).toContain('attr_1')
+      expect(picker.find((c) => c.name === 'duration_nano')?.data_type).toBe('Int64')
     })
   })
 })
