@@ -79,6 +79,16 @@
     border-radius: var(--gpt-radius-sm);
     background: var(--grey-bg-color);
 
+    &:hover {
+      box-shadow: inset 0 0 0 1px var(--gpt-main-dark);
+    }
+
+    &:focus-within,
+    &:has(.arco-select-view-focus) {
+      box-shadow: inset 0 0 0 1px var(--gpt-main-purple);
+      background: var(--gpt-bg-panel);
+    }
+
     .arco-select,
     .arco-input-wrapper {
       width: 100%;
@@ -111,6 +121,54 @@
 
     .arco-input-wrapper > .arco-input-suffix {
       padding-left: var(--gpt-gap-md);
+    }
+  }
+}
+
+.gpt-table-sidebar-header__pager {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gpt-gap-md);
+  min-height: 22px;
+  padding: 0 6px;
+
+  .page-range {
+    font-size: var(--gpt-font-base);
+    color: var(--gpt-text-label);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .header-pager {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--gpt-gap-xs);
+    font-size: var(--gpt-font-base);
+    color: var(--gpt-text-primary);
+
+    .pager-arrow {
+      width: 18px;
+      height: 20px;
+      padding: 0;
+    }
+
+    .page-input {
+      width: 40px;
+
+      .arco-input {
+        height: 20px;
+        padding: 0 4px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+    }
+
+    .page-total {
+      font-size: var(--gpt-font-base);
+      white-space: nowrap;
     }
   }
 }
@@ -350,6 +408,7 @@
   }
 
   .toolbar {
+    flex-wrap: wrap;
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -363,6 +422,7 @@
     /* Inline checkbox (e.g. Live): match adjacent outline button label */
     .gpt-toolbar-checkbox .arco-checkbox-label {
       color: var(--gpt-text-primary);
+      font-size: var(--gpt-font-base);
       font-weight: var(--gpt-font-weight-control);
     }
   }

@@ -51,16 +51,8 @@
   }
 
   .top-bar {
-    :deep(.arco-select-view-value) {
-      font-size: var(--gpt-font-md);
-      color: var(--gpt-text-primary);
-    }
     .top-bar-fields > :deep(.arco-select) {
       width: 140px;
-    }
-    :deep(.arco-select-view-single) {
-      max-width: 100%;
-      border-color: var(--gpt-border-default);
     }
   }
 </style>

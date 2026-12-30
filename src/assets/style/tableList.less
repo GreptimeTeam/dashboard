@@ -19,10 +19,24 @@
   height: 100%;
 }
 
+// Keep the bottom gap outside the measured virtual list.
+.table-tree-container,
+.metrics-tree-container {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  padding-bottom: var(--gpt-gap-md);
+}
+
 .table-tree,
 .metrics-tree {
-  height: calc(100% - 68px);
-  padding: 0 0 8px 10px;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  padding: 0 0 0 10px;
 
   .arco-tree-node {
     line-height: 36px;
@@ -73,7 +87,7 @@
     height: 36px;
     min-width: 0;
     padding: 0 4px;
-    border-radius: var(--gpt-radius-md);
+    border-radius: var(--gpt-radius-sm);
 
     .data-type {
       display: none;
@@ -88,7 +102,8 @@
     }
   }
 
-  .tree-data:hover {
+  .arco-tree-node-title-text > .tree-data:hover,
+  .arco-tree-node-title-text > .tree-data:focus-within {
     background: var(--gpt-nav-hover-bg);
 
     .data-type,
@@ -109,11 +124,21 @@
     white-space: nowrap;
   }
 
+  .arco-tree-node-selected .arco-tree-node-title-text > .tree-data {
+    background: var(--gpt-nav-active-bg);
+
+    .data-title {
+      color: var(--gpt-main-purple);
+      font-weight: var(--gpt-font-weight-control);
+    }
+  }
+
   &.metrics-tree {
     .tree-data {
       position: relative;
 
-      &:hover .data-title {
+      &:hover .data-title,
+      &:focus-within .data-title {
         padding-right: 48px;
       }
 

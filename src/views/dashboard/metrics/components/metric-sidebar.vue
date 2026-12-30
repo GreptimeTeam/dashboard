@@ -1,16 +1,18 @@
 <template lang="pug">
 a-card.metrics-sidebar.gpt-page-sidebar.gpt-sidebar-header-card(:bordered="false")
   template(#title)
-    a-space.metric-sidebar-title(fill :size="10")
+    a-space(fill :size="4")
       span.gpt-sidebar-heading Metrics
       a-button.metric-sidebar-refresh(
         type="text"
-        size="mini"
+        size="small"
+        :aria-label="$t('common.refresh')"
+        :title="$t('common.refresh')"
         :loading="loading"
         @click="refreshData"
       )
         template(#icon)
-          svg.icon-11.brand-color
+          svg.icon-16
             use(href="#refresh")
 
   a-spin(style="width: 100%" :loading="loading")
@@ -357,104 +359,6 @@ a-card.metrics-sidebar.gpt-page-sidebar.gpt-sidebar-header-card(:bordered="false
 </script>
 
 <style scoped lang="less">
-  .metric-sidebar-title {
-    width: 100%;
-  }
-
-  .metric-sidebar-refresh.arco-btn-text.arco-btn-only-icon {
-    width: var(--gpt-control-height-sm);
-    height: var(--gpt-control-height-sm);
-    padding: 0;
-    border: none;
-    background: transparent;
-  }
-
-  /* Mirror the table sidebar flex chain so the virtual list always receives the
-     remaining card height, not its content height. */
-  :deep(.arco-card-body > .arco-spin) {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    width: 100%;
-  }
-
-  :deep(.arco-card-body > .arco-spin > .arco-spin-children) {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    width: 100%;
-  }
-
-  .gpt-table-sidebar-header__pager {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 22px;
-    padding: 0 6px;
-
-    .page-range {
-      font-size: 12px;
-      color: var(--small-font-color);
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
-    }
-  }
-
-  .header-pager {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    color: var(--main-font-color);
-
-    .pager-arrow {
-      width: 18px;
-      height: 20px;
-      padding: 0;
-    }
-
-    .page-input {
-      width: 40px;
-
-      :deep(.arco-input) {
-        height: 20px;
-        padding: 0 4px;
-        text-align: center;
-        font-variant-numeric: tabular-nums;
-      }
-    }
-
-    .page-total {
-      font-size: 12px;
-      white-space: nowrap;
-    }
-  }
-
-  .metrics-tree-container {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    width: 100%;
-    overflow: hidden;
-    /* Keep spacing below the last row outside the virtual list. */
-    padding-bottom: 8px;
-  }
-
-  .metrics-tree {
-    flex: 1;
-    min-height: 0;
-    height: auto;
-    /* Global .metrics-tree adds 8px bottom padding; the virtual list would
-       overflow its container by exactly that amount. */
-    padding: 0 0 0 10px;
-  }
-
   .empty {
     display: flex;
     align-items: center;

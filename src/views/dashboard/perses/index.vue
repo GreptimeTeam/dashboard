@@ -8,13 +8,18 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
     @moving-end="onSidebarResizeEnd"
   )
     a-layout-sider(style="height: 100%" :width="actualSidebarWidth")
-      a-card.gpt-page-sidebar(:bordered="false")
+      a-card.gpt-page-sidebar.gpt-sidebar-header-card(:bordered="false")
         template(#title)
           a-space.space-between(fill style="width: 100%")
             a-space(:size="4")
               span {{ $t('menu.dashboard.perses') }}
               a-tooltip(mini position="bottom" :content="$t('common.refresh')")
-                a-button(type="text" size="small" @click="handleRefresh")
+                a-button(
+                  type="text"
+                  size="small"
+                  :aria-label="$t('common.refresh')"
+                  @click="handleRefresh"
+                )
                   template(#icon)
                     svg.icon-16
                       use(href="#refresh")
@@ -29,7 +34,12 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
                   template(#icon)
                     svg.icon-16
                       use(href="#question")
-              a-button(type="text" size="small" @click="openCreateModal")
+              a-button(
+                type="text"
+                size="small"
+                :aria-label="$t('dashboard.perses.createModalTitle')"
+                @click="openCreateModal"
+              )
                 template(#icon)
                   svg.icon-16
                     use(href="#file-add")

@@ -1,16 +1,18 @@
 <template lang="pug">
 a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-card(:bordered="false")
   template(#title)
-    a-space.table-sidebar-title(fill :size="10")
+    a-space(fill :size="4")
       span.gpt-sidebar-heading {{ $t('tables.sidebar.title') }}
       a-button.table-sidebar-refresh(
         type="text"
-        size="mini"
+        size="small"
+        :aria-label="$t('common.refresh')"
+        :title="$t('common.refresh')"
         :loading="totalTablesLoading || isRefreshing"
         @click="refreshTablesTree()"
       )
         template(#icon)
-          svg.icon-11.brand-color
+          svg.icon-16
             use(href="#refresh")
   a-spin(style="width: 100%" :loading="tablesLoading")
     .gpt-table-sidebar-header
@@ -374,25 +376,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
     opacity: 0;
   }
 
-  .table-tree-container {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-    flex-direction: column;
-    overflow: hidden;
-    /* Keep the breathing room below the last row, but outside the
-       virtual list so its height matches the measured content box. */
-    padding-bottom: 8px;
-  }
-
   .table-tree {
-    flex: 1;
-    min-height: 0;
-    height: auto;
-    /* global .table-tree adds 8px bottom padding; the virtual list would
-       overflow the container by exactly that amount. */
-    padding: 0 0 0 10px;
-
     .table-tag-icon {
       color: var(--gpt-semantic-tag);
     }
@@ -419,65 +403,5 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
     align-items: center;
     justify-content: center;
     flex-direction: column;
-  }
-
-  .table-sidebar-title {
-    width: 100%;
-  }
-
-  .gpt-table-sidebar-header__pager {
-    grid-column: 1 / -1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 22px;
-    padding: 0 6px;
-
-    .page-range {
-      font-size: 12px;
-      color: var(--small-font-color);
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
-    }
-  }
-
-  .header-pager {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    color: var(--main-font-color);
-
-    .pager-arrow {
-      width: 18px;
-      height: 20px;
-      padding: 0;
-    }
-
-    .page-input {
-      width: 40px;
-
-      :deep(.arco-input) {
-        height: 20px;
-        padding: 0 4px;
-        text-align: center;
-        font-variant-numeric: tabular-nums;
-      }
-    }
-
-    .page-total {
-      font-size: 12px;
-      white-space: nowrap;
-    }
-  }
-
-  .table-sidebar-refresh.arco-btn-text.arco-btn-only-icon {
-    width: var(--gpt-control-height-sm);
-    height: var(--gpt-control-height-sm);
-    padding: 0;
-    border: none;
-    background: transparent;
   }
 </style>

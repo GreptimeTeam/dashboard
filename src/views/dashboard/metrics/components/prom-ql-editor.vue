@@ -16,7 +16,7 @@
     a-tooltip(position="right" :content="$t('metrics.enterHint')")
       a-button.query-run-button(
         type="primary"
-        size="large"
+        size="medium"
         :loading="queryLoading"
         @click="handleQuery"
       )
@@ -401,8 +401,8 @@
   }
 
   :deep(.cm-content) {
-    padding: 6px var(--gpt-gap-md);
-    min-height: var(--gpt-control-height-md);
+    padding: 5px var(--gpt-gap-md);
+    min-height: calc(var(--gpt-control-height-md) - 2px);
     box-sizing: border-box;
     font-family: inherit;
     font-size: inherit;

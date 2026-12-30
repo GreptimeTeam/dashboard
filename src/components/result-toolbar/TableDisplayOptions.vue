@@ -17,3 +17,9 @@
     (e: 'update:wrap', value: boolean): void
   }>()
 </script>
+
+<style scoped>
+  .table-display-options :deep(.arco-checkbox-label) {
+    font-size: var(--gpt-font-base);
+  }
+</style>

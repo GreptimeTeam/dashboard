@@ -16,7 +16,8 @@ Choose a layout by the primary task. The application shell owns the navigation a
 
 ## Shared states
 
-- Use the 26px compact size for filters and row actions, and the 32px regular size for forms and page actions.
+- Use 26px controls with 12px text for compact filters and row actions. Use 32px controls for page actions and regular forms, with 13px field text and labels.
+- Align resource sidebar titles and single-line query toolbars at 49px including the divider. Let the toolbar expand for multiline queries or wrapped controls.
 - Use neutral hover and tinted selection for menus. In button radio groups, show the selected mode with white text on `--gpt-main-dark`. Keep keyboard focus visible.
 - Use `--gpt-text-label` for labels and `--gpt-placeholder-color` for hints. Use `--gpt-link-color` for links and keep timestamp styling specific to time values.
 - Use `ResultState` for loading, empty or error messages. Distinguish an empty list from a filter with no matches.

@@ -8,7 +8,12 @@ a-spin(style="width: 100%; height: 100%")
             | {{ $t('menu.dashboard.logPipeline') }}
             a-button-group
               a-tooltip(mini position="bl" :content="$t('logsQuery.newFile')")
-                a-button#new-file.icon-button(type="text" size="small" @click="clickNewFile")
+                a-button#new-file(
+                  type="text"
+                  size="small"
+                  :aria-label="$t('logsQuery.newFile')"
+                  @click="clickNewFile"
+                )
                   template(#icon)
                     svg.icon-16
                       use(href="#file-add")

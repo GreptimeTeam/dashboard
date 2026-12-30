@@ -54,3 +54,30 @@ test('log ingestion keeps Write visible and distinguishes hover from selection',
     await app.setViewportSize(originalSize)
   }
 })
+
+test('Metrics aligns its single-line editor with the sidebar and expands for multiline input', async ({ app }) => {
+  const originalSize = app.viewportSize()!
+  try {
+    await app.setViewportSize({ width: 1024, height: 720 })
+    await visit(app, '/dashboard/metrics-query')
+    const header = app.locator('.metrics-sidebar .arco-card-header')
+    const strip = app.locator('.gpt-query-strip')
+    const editor = strip.locator('.cm-content')
+    const run = strip.locator('.query-run-button')
+    await expect(editor).toBeVisible()
+    const height = await header.evaluate((el) => el.getBoundingClientRect().height)
+    await expect(strip).toHaveCSS('height', height + 'px')
+    await expect(run).toBeInViewport({ ratio: 1 })
+    const search = app.locator('.search-metric input')
+    const control = app.locator('.gpt-table-sidebar-header__control').filter({ has: search })
+    await search.focus()
+    await expect(control).not.toHaveCSS('box-shadow', 'none')
+    await editor.fill('sum(\n  up\n)')
+    await expect.poll(() => strip.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(height)
+    await expect(run).toBeInViewport({ ratio: 1 })
+    await editor.fill('')
+    await expect(strip).toHaveCSS('height', height + 'px')
+  } finally {
+    await app.setViewportSize(originalSize)
+  }
+})
