@@ -4,12 +4,7 @@ a-layout-header
     template(#selector)
       slot(name="selector" :config="config")
     template(#extra)
-      slot(
-        name="extra"
-        :toggleDoc="toggleDoc"
-        :docVisible="docVisible"
-        :config="config"
-      )
+      slot(name="extra" :config="config")
 a-layout-content.main-content.gpt-ingest-upload
   a-upload(
     action="/"
@@ -83,16 +78,6 @@ a-layout-content.main-content.gpt-ingest-upload
       span.load(v-if="collapsed && remainingLines")
         a.text {{ $t('ingest.moreLines', { count: remainingLines }) }}
         a.button(type="text" size="mini" @click="loadMore") {{ config.expandText || $t('ingest.expand') }}
-
-  a-drawer.ingest(
-    v-if="config.hasDoc"
-    v-model:visible="docVisible"
-    placement="right"
-    title=""
-    :width="510"
-    :footer="false"
-  )
-    slot(name="doc-content" :config="config")
 </template>
 
 <script lang="ts" setup>
@@ -119,12 +104,6 @@ a-layout-content.main-content.gpt-ingest-upload
   const dataFromFile = ref('')
   const codeInEditor = ref('')
   const errorMessage = ref('')
-
-  const docVisible = ref(false)
-
-  const toggleDoc = () => {
-    docVisible.value = !docVisible.value
-  }
 
   onActivated(() => {
     activeTab.value = props.config.tabKey

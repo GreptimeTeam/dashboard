@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { visit } from '../helpers'
+import { runTableSql, visit } from '../helpers'
 
 test('Flow keeps its pager in the viewport across pages and filtering', async ({ app }) => {
   const sqlEndpoint = '**/v1/sql*'
@@ -119,3 +119,36 @@ for (const route of ['logs-query', 'traces']) {
     await toolbar.getByRole('button', { name: /Any time/ }).click()
   })
 }
+
+test('row details stay inside the query workspace on resize', async ({ app }) => {
+  const originalSize = app.viewportSize()!
+  try {
+    await app.setViewportSize({ width: 960, height: 600 })
+    await runTableSql(app, 'SELECT CAST(1700000000000 AS TIMESTAMP(3)) AS ts, 42 AS value')
+    await app.locator('.query-result-table-container .ts-cell-detail-link:visible').last().click()
+    const drawer = app.locator('.table-query-container .arco-drawer:visible')
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+    await expect(drawer.locator('.log-detail-nav')).toBeInViewport({ ratio: 1 })
+    await app.setViewportSize({ width: 1440, height: 900 })
+    await expect(drawer).toHaveCSS('width', '800px')
+    await app.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
+  } finally {
+    await app.setViewportSize(originalSize)
+  }
+})
+
+test('InfluxDB input and upload expose the same dismissible help drawer', async ({ app }) => {
+  for (const mode of ['input', 'upload']) {
+    await visit(app, '/dashboard/ingest/influxdb-line-protocol/' + mode)
+    const help = app.getByRole('button', { name: 'About InfluxDB Line Protocol' })
+    await help.click()
+    const drawer = app.locator('.ingest .arco-drawer')
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+    await expect(drawer.locator('.markdown-container')).toContainText('InfluxDB')
+    await expect(help).toHaveAttribute('aria-expanded', 'true')
+    await drawer.locator('.arco-drawer-close-btn').click()
+    await expect(drawer).toBeHidden()
+    await expect(help).toHaveAttribute('aria-expanded', 'false')
+  }
+})

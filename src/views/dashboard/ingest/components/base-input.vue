@@ -9,12 +9,7 @@ a-layout-header
     template(#selector)
       slot(name="selector" :config="config")
     template(#extra)
-      slot(
-        name="extra"
-        :toggleDoc="toggleDoc"
-        :docVisible="docVisible"
-        :config="config"
-      )
+      slot(name="extra" :config="config")
 a-layout-content.main-content
   a-card.editor-card.gpt-light-editor-card(:bordered="false")
     .full-width-height-editor.card-editor.gpt-light-editor.gpt-square-editor
@@ -28,16 +23,6 @@ a-layout-content.main-content
         :indent-with-tab="true"
         :tabSize="2"
       )
-
-a-drawer.ingest(
-  v-if="config.hasDoc"
-  v-model:visible="docVisible"
-  placement="right"
-  title=""
-  :width="510"
-  :footer="false"
-)
-  slot(name="doc-content" :config="config")
 </template>
 
 <script lang="ts" setup>
@@ -56,7 +41,6 @@ a-drawer.ingest(
 
   const loading = ref(false)
   const content = ref('')
-  const docVisible = ref(false)
 
   const extensions = computed(() => {
     const contentType = props.config?.params?.contentType
@@ -67,10 +51,6 @@ a-drawer.ingest(
 
     return [basicSetup]
   })
-
-  const toggleDoc = () => {
-    docVisible.value = !docVisible.value
-  }
 
   onActivated(() => {
     activeTab.value = props.config.tabKey
@@ -98,25 +78,6 @@ a-drawer.ingest(
     .editor-card {
       flex: 1;
       min-height: 0;
-    }
-  }
-
-  .ingest {
-    :deep(.arco-drawer-header) {
-      display: none;
-    }
-
-    :deep(.arco-drawer-body) {
-      font-size: var(--gpt-font-lg);
-      color: var(--gpt-text-primary);
-      padding: var(--gpt-gap-xl);
-      display: flex;
-      flex-direction: column;
-      line-height: 24px;
-    }
-
-    .markdown-container {
-      margin-bottom: var(--gpt-gap-xl);
     }
   }
 </style>

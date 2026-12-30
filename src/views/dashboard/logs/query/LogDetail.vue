@@ -1,9 +1,9 @@
 <template lang="pug">
 a-drawer.custom-drawer(
   v-if="currRow"
+  width="min(800px, 100%)"
   :popup-container="popupContainer"
   :ok-text="$t('common.close')"
-  :width="800"
   :visible="props.visible"
   :mask="true"
   :mask-closable="true"
