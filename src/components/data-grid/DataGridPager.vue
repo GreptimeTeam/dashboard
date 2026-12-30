@@ -43,7 +43,7 @@
     align-items: center;
     padding: var(--gpt-toolbar-padding);
     border-top: 1px solid var(--gpt-border-default);
-    background: var(--gpt-bg-header);
+    background: var(--gpt-bg-panel);
     min-height: 40px;
     flex-shrink: 0;
 

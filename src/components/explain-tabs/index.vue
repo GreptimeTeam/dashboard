@@ -1,6 +1,6 @@
 <template lang="pug">
 .explain-container
-  .explain-toolbar.gpt-results-toolbar
+  .explain-toolbar.gpt-results-toolbar.gpt-results-toolbar--navigation
     .view-switch
       a-button-group
         a-button(

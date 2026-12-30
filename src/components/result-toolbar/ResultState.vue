@@ -4,7 +4,7 @@
     <span v-else-if="error" class="result-error" role="alert">{{ error }}</span>
     <a-empty v-else>
       <template #image>
-        <img v-if="table" class="result-icon" alt="" :src="tableEmptyIcon" />
+        <TableEmptyIcon v-if="table" class="result-icon" aria-hidden="true" />
         <svg v-else class="result-icon" aria-hidden="true"><use href="#chart-line" /></svg>
       </template>
       <slot>{{ description || $t('common.noData') }}</slot>
@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-  import tableEmptyIcon from '@/assets/images/table-empty.svg?url'
+  import TableEmptyIcon from '@/assets/images/table-empty.svg'
 
   defineProps<{ table?: boolean; loading?: boolean; overlay?: boolean; description?: string; error?: string | null }>()
 </script>
@@ -25,7 +25,6 @@
     justify-content: center;
     flex: 1;
     min-width: 0;
-    color: var(--gpt-text-label);
     font-size: var(--gpt-font-base);
     text-align: center;
   }
@@ -43,9 +42,10 @@
   .result-icon {
     width: 44px;
     height: 44px;
+    color: var(--gpt-text-secondary);
   }
   .result-state :deep(.arco-empty-description) {
     font-size: var(--gpt-font-base);
-    color: var(--gpt-text-label);
+    color: var(--gpt-text-secondary);
   }
 </style>

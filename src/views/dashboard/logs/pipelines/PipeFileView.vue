@@ -653,7 +653,7 @@ transform:
   .pipeline-actions-card {
     margin: 0;
     padding: 0;
-    background: var(--gpt-bg-header);
+    background: var(--gpt-bg-panel);
     border-top: 0;
     border-right: 0;
     border-bottom: 1px solid var(--gpt-border-default);

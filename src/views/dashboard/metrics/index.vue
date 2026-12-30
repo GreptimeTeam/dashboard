@@ -9,7 +9,7 @@ a-layout.new-layout.new-layout--workspace
     a-layout-sider(style="height: 100%" :width="actualSidebarWidth")
       MetricSidebar(@copyText="handleCopyText" @insertText="handleInsertText")
 
-  a-layout-content.layout-content
+  a-layout-content.layout-content.gpt-query-workspace
     a-card(:bordered="false")
       .query-section.gpt-query-strip
         PromQLEditor(
@@ -21,7 +21,7 @@ a-layout.new-layout.new-layout--workspace
         )
 
     a-card.metrics-result-card.gpt-results-pane(:bordered="false")
-      .metrics-result-toolbar.gpt-results-toolbar
+      .metrics-result-toolbar.gpt-results-toolbar.gpt-results-toolbar--navigation
         ResultViewSwitch(
           :model-value="activeTab === 'graph' ? 'chart' : 'table'"
           @update:model-value="setActiveTab($event === 'chart' ? 'graph' : 'table')"

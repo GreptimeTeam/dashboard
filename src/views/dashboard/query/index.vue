@@ -8,7 +8,7 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
   )
     a-layout-sider(style="height: 100%" :width="actualSidebarWidth")
       TableManager(:databaseList="databaseList")
-  a-layout-content.layout-content.has-panel
+  a-layout-content.layout-content.has-panel.gpt-query-workspace
     a-space.layout-space(direction="vertical" fill :size="0")
       a-space.editor-space(
         align="start"

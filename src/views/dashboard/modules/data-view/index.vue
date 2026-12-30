@@ -35,7 +35,7 @@ a-tabs.panel-tabs(
     template(#title)
       span.result-tab-title {{ resultTabLabel(result) }}
     .result-container.gpt-table-panel
-      .result-toolbar.gpt-results-toolbar(v-if="result.query")
+      .result-toolbar.gpt-results-toolbar.gpt-results-toolbar--navigation(v-if="result.query")
         ResultViewSwitch(
           :model-value="getResultView(result)"
           :chart-disabled="!canChartResult(result)"

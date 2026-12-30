@@ -14,6 +14,14 @@ Choose a layout by the primary task. The application shell owns the navigation a
 - **Split workspace** — Use `.gpt-page-sidebar` and the shared sidebar menu or tree. Keep primary actions beside the controls they affect. Allow secondary actions to wrap as the user resizes a pane. Let the editor fill the space below the toolbar.
 - **Multiple panels** — Use one shared header and filter region. Group each independent visualization with its own title and controls. Keep grouping separate from background, radius and shadow styles so panels can also be separated by lines.
 
+## Workspace backgrounds
+
+- Use `--gpt-bg-panel` for continuous work areas, including empty results. Apply `.gpt-query-workspace` to the content pane in Table Query and Metrics Query. Keep the app background for gaps between independent panels.
+- Keep query controls, filters, editor actions, pagination and secondary result controls white. Separate adjacent rows with one default border.
+- Use `.gpt-results-toolbar--navigation` for result view switches. In Table Query, the tabs and view switch share a continuous `--gpt-bg-surface` background. In Metrics Query, tint the view switch and keep the time controls white.
+- Keep the Logs and Traces results bars white. The divider band above each bar already separates the results from the chart.
+- Reserve `--gpt-table-head-bg` for column headers. Keep existing resize handles and divider bands between independent sections.
+
 ## Shared states
 
 - Use 26px controls for compact filters and row actions and 32px controls for page actions and regular forms. Preserve the existing Arco typography and padding. Scope any toolbar-specific adjustments to that toolbar.

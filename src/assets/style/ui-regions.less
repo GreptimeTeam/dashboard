@@ -191,8 +191,13 @@
   min-height: var(--gpt-size-region-bar);
   padding: var(--gpt-toolbar-padding);
   gap: var(--gpt-gap-md);
-  background: var(--gpt-table-toolbar-bg);
+  background: var(--gpt-bg-panel);
   border-bottom: 1px solid var(--gpt-border-default);
+}
+
+// Group result view switches with the tabs above them, when present.
+.gpt-results-toolbar--navigation {
+  background: var(--gpt-bg-surface);
 }
 
 .gpt-content-padded {
@@ -440,8 +445,8 @@
     background: var(--gpt-bg-app);
   }
 
-  > .arco-layout-content.layout-content.has-panel {
-    background: var(--gpt-bg-app);
+  > .arco-layout-content.layout-content.gpt-query-workspace {
+    background: var(--gpt-bg-panel);
   }
 
   .gpt-query-strip {
