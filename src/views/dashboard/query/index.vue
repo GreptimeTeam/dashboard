@@ -232,6 +232,7 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
 
   .editor-block {
     width: 100%;
+    background: var(--gpt-bg-panel);
   }
 
   .query-results-panel {
