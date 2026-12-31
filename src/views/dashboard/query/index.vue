@@ -59,7 +59,7 @@ a-layout.new-layout.new-layout--workspace.table-query-container(:class="{ 'query
   const { queryType, codes, runQuery, inputFromNewLineToQueryCode, sqlView } = useQueryCode(session.database)
   const focusMode = useQueryFocusMode()
 
-  const sidebarWidth = useUiPref('querySidebarWidth', 260)
+  const sidebarWidth = useUiPref('querySidebarWidth', 228)
 
   /** `?sql=` payload — same deep-link as before; `queryId` replaces `tourApply` as the run trigger. */
   const routeSql = computed(() => {

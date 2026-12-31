@@ -36,12 +36,12 @@
 
 // Table Query sidebar: 2×2 header (database label + select, count + search)
 .gpt-table-sidebar-header {
+  --gpt-table-sidebar-label-col-width: 92px;
+
   flex-shrink: 0;
   display: grid;
-  // Never shrink the label column below the old 92px design width: a 5-digit table count
-  // (e.g. "12345 tables") must fit unchanged. Larger localized labels can still grow it.
-  grid-template-columns: minmax(92px, max-content) minmax(0, 1fr);
-  gap: var(--gpt-gap-sm) var(--gpt-gap-xs);
+  grid-template-columns: var(--gpt-table-sidebar-label-col-width) 1fr;
+  gap: var(--gpt-gap-sm);
   padding: var(--gpt-gap-md) var(--gpt-gap-lg);
   border-bottom: 1px solid var(--gpt-border-default);
 
@@ -121,11 +121,11 @@
   }
 }
 
+// Keep 80px of the 92px column for four-digit counts without narrowing search.
 .gpt-sidebar-header-card .gpt-table-sidebar-header {
   &__label,
   &__meta {
-    // The chip's text now starts on the same 16px inset as the card title.
-    padding-inline: var(--gpt-gap-xs);
+    padding-inline: var(--gpt-gap-sm);
     font-size: var(--gpt-font-base);
   }
 

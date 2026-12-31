@@ -362,15 +362,6 @@ a-card.metrics-chart(:bordered="false")
       white-space: nowrap;
     }
 
-    // Reclaim the row space the wider table sidebar needs without wrapping at 1440px.
-    .section-title :deep(.chart-type-option) {
-      gap: var(--gpt-gap-xs);
-    }
-
-    .section-title :deep(.arco-radio-button-content) {
-      padding: 0 var(--gpt-gap-md);
-    }
-
     .chart-section {
       position: relative;
       flex: 1;

@@ -117,38 +117,6 @@ test('Metrics chart controls wrap as whole controls in a narrow workspace', asyn
   }
 })
 
-test('resource sidebar shows the full database name on the title text line', async ({ app }) => {
-  await visit(app, '/dashboard/query')
-  const header = app.locator('.gpt-table-sidebar-header')
-  const value = header.locator('.arco-select-view-value')
-  await expect.poll(() => value.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
-  const insets = await app.evaluate(() => {
-    const textStart = (el: Element) => {
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      return range.getBoundingClientRect().left
-    }
-    const label = document.querySelector('.gpt-table-sidebar-header__label')!
-    return {
-      title: textStart(document.querySelector('.gpt-sidebar-header-card .arco-card-header-title')!),
-      label: textStart(label),
-    }
-  })
-  expect(Math.abs(insets.label - insets.title)).toBeLessThan(0.5)
-
-  const meta = header.locator('.gpt-table-sidebar-header__meta')
-  const originalCount = (await meta.textContent())?.trim() ?? ''
-  expect(await header.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns))).toBeGreaterThanOrEqual(92)
-  await meta.evaluate((el) => {
-    el.firstElementChild!.textContent = '12345 tables'
-  })
-  await expect.poll(() => meta.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
-  expect(await header.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns))).toBeGreaterThanOrEqual(92)
-  await meta.evaluate((el, text) => {
-    el.firstElementChild!.textContent = text
-  }, originalCount)
-})
-
 test('fixed workspace siders use their border, not an overlay shadow', async ({ app }) => {
   await visit(app, '/dashboard/query')
   await expect(app.locator('.app-layout .main-sider')).toHaveCSS('box-shadow', 'none')
