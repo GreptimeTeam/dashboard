@@ -23,7 +23,7 @@
       a-doption(
         v-for="option in configureOptions"
         :key="option.key"
-        :class="{ 'is-active': isConfigureActive(option) }"
+        :class="{ selected: isConfigureActive(option) }"
         @click="onConfigureSelect(option)"
       ) {{ configureLabel(option.key) }}
 
@@ -155,10 +155,5 @@
   .configure-caret {
     flex-shrink: 0;
     font-size: var(--gpt-font-base);
-  }
-
-  :deep(.arco-dropdown-option.is-active) {
-    color: var(--gpt-main-purple);
-    font-weight: var(--gpt-font-weight-control);
   }
 </style>

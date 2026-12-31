@@ -7,12 +7,17 @@ a-card(:bordered="false")
           | {{ menuStr }} &nbsp;
           icon-down
         template(#content)
-          a-doption(value="count") {{ $t('logsQuery.rowCountOverTime') }}
-          a-dsubmenu(trigger="hover" position="lt")
+          a-doption(value="count" :class="{ selected: currChart === 'count' }") {{ $t('logsQuery.rowCountOverTime') }}
+          a-dsubmenu(trigger="hover" position="lt" :option-props="{ class: { selected: currChart === 'frequency' } }")
             template(#default)
               | {{ $t('logsQuery.frequencyDistribution') }}
             template(#content)
-              a-doption(v-for="field in filterFields" :value="`frequency_${field}`") {{ field }}
+              a-doption(
+                v-for="field in filterFields"
+                :key="field"
+                :value="`frequency_${field}`"
+                :class="{ selected: currChart === 'frequency' && frequencyField === field }"
+              ) {{ field }}
       a-button(type="text" size="small" @click="toggleChart")
         template(#icon)
           icon-down(v-if="chartExpanded")

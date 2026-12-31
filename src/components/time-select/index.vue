@@ -239,11 +239,6 @@ a-trigger#time-select(
   .relative-time-dropdown {
     .arco-dropdown-option {
       width: 135px;
-      &.selected,
-      &.selected:hover {
-        background-color: var(--gpt-nav-active-bg);
-        font-weight: 600;
-      }
     }
     :deep(.arco-space-item:last-of-type) {
       border-top: 1px solid var(--gpt-border-subtle);

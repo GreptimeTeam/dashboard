@@ -192,6 +192,37 @@ test('Flow drawer fits the workspace when navigation is expanded', async ({ app 
   }
 })
 
+test('single-select and dropdown selections keep their tint while browsing other options', async ({ app }) => {
+  await visit(app, '/dashboard/query')
+  const selectedColor = await app
+    .locator('.navbar-menu .arco-menu-selected')
+    .evaluate((el) => getComputedStyle(el).backgroundColor)
+  await app.locator('.query-type-select').click()
+  const selected = app.locator('.arco-select-option-selected:visible')
+  const other = app.locator('.arco-select-option:not(.arco-select-option-selected):visible').first()
+  await other.hover()
+  await expect(selected).toHaveCSS('background-color', selectedColor)
+  await expect(other).not.toHaveCSS('background-color', selectedColor)
+  await selected.hover()
+  await selected.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)))
+  await expect(selected).toHaveCSS('background-color', selectedColor)
+  await app.keyboard.press('Escape')
+
+  await visit(app, '/dashboard/metrics-query?tab=graph')
+  const step = app.locator('.step-selector-trigger')
+  await step.click()
+  const options = app.locator('.arco-dropdown-option:visible')
+  await options.getByText('1m', { exact: true }).click()
+  await step.click()
+  await options.first().hover()
+  const current = options.filter({ hasText: /^1m$/ })
+  await expect(current).toHaveCSS('background-color', selectedColor)
+  await expect(current).toHaveCSS('font-weight', '600')
+  await current.hover()
+  await expect(current).toHaveCSS('background-color', selectedColor)
+  await step.click()
+})
+
 for (const route of ['logs-query', 'traces']) {
   test(`${route} marks only the applied time option, even when browsing custom dates`, async ({ app }) => {
     await visit(app, '/dashboard/' + route)

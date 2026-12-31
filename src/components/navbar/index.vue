@@ -87,7 +87,12 @@ a-layout.navbar(:class="{ 'navbar--collapsed': navbarCollapsed }")
                   svg.icon-16
                     use(href="#Language")
             template(#content)
-              a-doption(v-for="opt in LOCALE_OPTIONS" :key="opt.value" :value="opt.value")
+              a-doption(
+                v-for="opt in LOCALE_OPTIONS"
+                :key="opt.value"
+                :value="opt.value"
+                :class="{ selected: currentLocale === opt.value }"
+              )
                 span {{ opt.label }}
                 span.locale-current(v-if="currentLocale === opt.value") ✓
         .footer-end

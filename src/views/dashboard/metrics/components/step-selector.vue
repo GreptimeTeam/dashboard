@@ -13,6 +13,7 @@
         v-for="option in stepOptions"
         :key="option.value"
         style="width: 130px"
+        :class="{ selected: currentSelection === option.value }"
         :value="option.value"
       )
         | {{ option.label }}

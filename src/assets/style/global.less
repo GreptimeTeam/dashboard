@@ -658,6 +658,17 @@ samp {
   }
 }
 
+.arco-select-dropdown
+  .arco-select-option.arco-select-option-selected:not(.arco-select-option-multiple):not(.arco-select-option-disabled),
+.arco-dropdown-option.selected:not(.arco-dropdown-option-disabled) {
+  &,
+  &:hover {
+    background-color: var(--gpt-nav-active-bg);
+    color: var(--gpt-text-primary);
+    font-weight: var(--gpt-font-weight-control);
+  }
+}
+
 .arco-menu-horizontal {
   height: 100%;
 
