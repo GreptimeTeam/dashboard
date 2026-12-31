@@ -206,8 +206,12 @@
   }
 }
 
+// Arco sets the size on the input, while its wrapper owns the horizontal padding.
+.arco-input-wrapper:has(> .arco-input-size-small) {
+  padding-inline: var(--gpt-gap-md);
+}
+
 .arco-input-wrapper .arco-input.arco-input-size-medium {
-  font-size: 13px;
   color: var(--gpt-text-primary);
 }
 

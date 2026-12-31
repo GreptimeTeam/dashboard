@@ -44,17 +44,15 @@
 }
 
 .arco-btn-size-medium:not(.arco-btn-only-icon) .arco-btn-icon {
-  margin-right: 10px;
+  margin-right: var(--gpt-gap-md);
   line-height: 1;
 }
 
-/* medium only-icon：Arco 默认固定宽高；outline/dashed 保留横向 padding、宽度自适应 */
-.arco-btn-size-medium.arco-btn-only-icon.arco-btn-outline,
-.arco-btn-size-medium.arco-btn-only-icon.arco-btn-dashed {
-  width: auto;
-  min-width: 0;
-  padding-left: 15px;
-  padding-right: 15px;
+.arco-btn-size-medium.arco-btn-only-icon:is(.arco-btn-outline, .arco-btn-dashed):not(.arco-btn-group *) {
+  flex-shrink: 0;
+  width: var(--gpt-control-height-md);
+  height: var(--gpt-control-height-md);
+  padding: 0;
 }
 
 /* small：Button / Select / Radio-group 统一 26px（见 global --gpt-control-height-sm） */

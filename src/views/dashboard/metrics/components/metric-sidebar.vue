@@ -12,7 +12,7 @@ a-card.metrics-sidebar.gpt-page-sidebar.gpt-sidebar-header-card(:bordered="false
         @click="refreshData"
       )
         template(#icon)
-          svg.icon-16
+          svg.icon-14
             use(href="#refresh")
 
   a-spin(style="width: 100%" :loading="loading")
@@ -40,7 +40,7 @@ a-card.metrics-sidebar.gpt-page-sidebar.gpt-sidebar-header-card(:bordered="false
           :allow-clear="true"
         )
           template(#suffix)
-            svg.icon-11.icon-color
+            svg.icon-12.icon-color
               use(href="#search")
       .gpt-table-sidebar-header__pager(v-if="showPager")
         span.page-range {{ pageRangeLabel }}

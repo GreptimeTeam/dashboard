@@ -13,7 +13,7 @@
         :placeholder="t('drilldown.main.searchPlaceholder')"
       )
         template(#suffix)
-          svg.icon-11.icon-color
+          svg.icon-12.icon-color
             use(href="#search")
   MetricsCatalogControls(v-model:sort="sortModel")
 

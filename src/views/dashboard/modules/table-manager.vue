@@ -12,7 +12,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
         @click="refreshTablesTree()"
       )
         template(#icon)
-          svg.icon-16
+          svg.icon-14
             use(href="#refresh")
   a-spin(style="width: 100%" :loading="tablesLoading")
     .gpt-table-sidebar-header
@@ -40,7 +40,7 @@ a-card.table-manager.gpt-page-sidebar.gpt-sidebar-header-card.gpt-table-sidebar-
           :placeholder="$t('dashboard.input')"
         )
           template(#suffix)
-            svg.icon-11.icon-color
+            svg.icon-12.icon-color
               use(href="#search")
       .gpt-table-sidebar-header__pager(v-if="showPager")
         span.page-range {{ pageRangeLabel }}

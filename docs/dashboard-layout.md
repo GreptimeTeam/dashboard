@@ -22,9 +22,21 @@ Choose a layout by the primary task. The application shell owns the navigation a
 - Keep the Logs and Traces results bars white. The divider band above each bar already separates the results from the chart.
 - Reserve `--gpt-table-head-bg` for column headers. Keep existing resize handles and divider bands between independent sections.
 
+## Controls and icons
+
+| Context                            | Height | Input and Select font | Horizontal padding per side |
+| ---------------------------------- | ------ | --------------------- | --------------------------- |
+| Compact filters (small)            | 26px   | 14px                  | 8px                         |
+| Regular forms (medium)             | 32px   | 14px                  | 12px                        |
+| Table and Metrics resource sidebar | 30px   | 12px                  | 12px                        |
+
+- Keep Arco's input line height and vertical padding together. Changing the font size alone can change the rendered height. Allow multi-select fields to grow for extra rows.
+- Use 26px buttons for row actions and 32px buttons for page actions. Keep both at 12px/600 with 12px and 15px horizontal padding respectively. Leave 8px between a medium button's icon and text.
+- Center standalone toolbar icons in square buttons with zero padding (14px icon in 26px, 16px in 32px). Keep split-button arrows independently sized. Preserve compact pagination and narrow toolbar overrides.
+- Use 12px search icons, 14px sidebar refresh and footer icons, 16px view switches and 18px main navigation icons. Check the visible artwork for excess SVG whitespace before resizing existing icons.
+
 ## Shared states
 
-- Use 26px controls for compact filters and row actions and 32px controls for page actions and regular forms. Preserve the existing Arco typography and padding. Scope any toolbar-specific adjustments to that toolbar.
 - Align resource sidebar titles and single-line query toolbars at 49px including the divider. Let the toolbar expand for multiline queries or wrapped controls.
 - Use neutral hover and tinted selection for menus. In button radio groups, show the selected mode with white text on `--gpt-main-dark`. Keep keyboard focus visible.
 - Use `--gpt-text-label` for labels and `--gpt-placeholder-color` for hints. Use `--gpt-link-color` for links and keep timestamp styling specific to time values.

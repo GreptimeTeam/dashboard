@@ -21,7 +21,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
                   @click="handleRefresh"
                 )
                   template(#icon)
-                    svg.icon-16
+                    svg.icon-14
                       use(href="#refresh")
             a-button-group
               a-tooltip(

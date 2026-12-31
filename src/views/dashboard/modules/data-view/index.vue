@@ -21,7 +21,7 @@ a-tabs.panel-tabs(
       a-tooltip(mini :content="focusMode ? $t('dashboard.exitFullSize') : $t('dashboard.fullSizeMode')")
         a-button(type="outline" size="small" @click="emit('toggle-focus-mode')")
           template(#icon)
-            svg.icon-16
+            svg.icon-14
               use(v-if="!focusMode" href="#zoom")
               use(v-else href="#zoom-out")
   a-tab-pane(
@@ -58,7 +58,7 @@ a-tabs.panel-tabs(
                 @click="revealInEditor(result)"
               )
                 template(#icon)
-                  svg.icon-12
+                  svg.icon-14
                     use(href="#locate")
             a-tooltip(mini position="tr" :content="$t('dashboard.rerunQuery')")
               a-button(
@@ -69,7 +69,7 @@ a-tabs.panel-tabs(
                 @click="refreshSingleResult(result)"
               )
                 template(#icon)
-                  svg.icon-12
+                  svg.icon-14
                     use(href="#refresh")
             a-tooltip(mini position="tr" :content="$t('dashboard.exportCSV')")
               a-button(

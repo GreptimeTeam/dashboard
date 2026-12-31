@@ -95,13 +95,13 @@ a-card.editor-card.editor-card--inset.gpt-query-editor-inset(:bordered="false")
       )
         a-button(type="outline" @click="openTimeAssistance")
           template(#icon)
-            svg.icon-18
+            svg.icon-16
               use(href="#time")
       TimeAssistance(v-if="queryType === 'sql'" ref="tsRef" :cm="currentView")
       a-tooltip(mini :content="$t('dashboard.format')")
         a-button(type="outline" :disabled="isButtonDisabled" @click="formatSql()")
           template(#icon)
-            svg.icon-18
+            svg.icon-16
               use(href="#code")
       a-tooltip(mini :content="$t('dashboard.clearCode')")
         a-button(type="outline" :disabled="isButtonDisabled" @click="clearCode")
@@ -903,8 +903,7 @@ a-modal(
     .query-select {
       gap: 4px;
     }
-    .editor-toolbar .editor-toolbar-main :deep(.arco-btn),
-    .editor-toolbar .query-select :deep(.arco-btn) {
+    .editor-toolbar .editor-toolbar-main :deep(.arco-btn:not(.arco-btn-only-icon)) {
       padding-left: 4px;
       padding-right: 4px;
     }
@@ -927,6 +926,7 @@ a-modal(
   }
 
   .explain-toolbar-group :deep(.arco-btn:last-child) {
+    width: auto;
     padding-left: 8px;
     padding-right: 8px;
   }

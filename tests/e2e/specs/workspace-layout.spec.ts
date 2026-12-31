@@ -89,6 +89,26 @@ test('Metrics aligns its single-line editor with the sidebar and expands for mul
   }
 })
 
+test('Flow aligns compact filters and regular drawer fields', async ({ app }) => {
+  await visit(app, '/dashboard/flow')
+  const filters = app.locator('.flow-filter-controls')
+  for (const field of [filters.locator('.arco-input-wrapper'), filters.locator('.arco-select-view').first()]) {
+    await expect(field).toHaveCSS('height', '26px')
+    await expect(field).toHaveCSS('padding-left', '8px')
+  }
+  await app.getByRole('button', { name: 'New Flow' }).click()
+  const drawer = app.locator('.query-layout .arco-drawer')
+  try {
+    for (const field of [drawer.locator('.arco-input-wrapper').first(), drawer.locator('.arco-select-view').first()]) {
+      await expect(field).toHaveCSS('height', '32px')
+      await expect(field).toHaveCSS('padding-left', '12px')
+    }
+    await expect(drawer.locator('.arco-input').first()).toHaveCSS('font-size', '14px')
+  } finally {
+    await drawer.getByRole('button', { name: 'Cancel' }).click()
+  }
+})
+
 test('Flow drawer fits the workspace when navigation is expanded', async ({ app }) => {
   const originalSize = app.viewportSize()!
   try {
@@ -141,6 +161,13 @@ test('Table Query preserves field names on hover and wraps result actions in nar
   }
   await app.setViewportSize({ width: 1440, height: 900 })
   await runTableSql(app, 'SELECT 1 AS value')
+  const actions = app.locator('.editor-toolbar .query-select .arco-btn-only-icon')
+  await expect(actions).toHaveCount(3)
+  for (const action of await actions.all()) {
+    await expect(action).toHaveCSS('width', '32px')
+    await expect(action).toHaveCSS('height', '32px')
+    await expect(action.locator('svg')).toHaveCSS('width', '16px')
+  }
   const originalWidth = await tree.evaluate((el) => el.clientWidth)
   try {
     await tree.locator('[data-table="e2e_cpu_usage"]').click()
