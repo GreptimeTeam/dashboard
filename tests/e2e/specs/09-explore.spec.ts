@@ -17,6 +17,38 @@ const logsUrl = (extra = '') => `/dashboard/explore?signal=logs&logsTable=opente
 const hash = (page: Parameters<typeof visit>[0]) => page.evaluate(() => window.location.hash)
 
 test.describe('explore metrics (seeded)', () => {
+  test('Query results waits for the first response before showing headers and zero series', async ({ app }) => {
+    await visit(app, metricsUrl())
+    const card = app.locator('.metric-catalog-card', { hasText: 'e2e_cpu_usage' })
+    await expect(card).toBeVisible()
+    const endpoint = '**/query_range*'
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await app.route(endpoint, async (route) => {
+      await pending
+      await route.fulfill({ json: { status: 'success', data: { resultType: 'matrix', result: [] } } })
+    })
+    try {
+      await card.getByRole('button', { name: 'Select' }).click()
+      await app.getByText('Query results', { exact: true }).click()
+      const panel = app.locator('.query-results-panel')
+      await expect(panel.locator('.data-grid')).toHaveAttribute('aria-busy', 'true')
+      const options = panel.locator('.table-display-options')
+      const left = await options.evaluate((el) => el.getBoundingClientRect().left)
+      await expect(panel.locator('.result-count')).toBeHidden()
+      await expect(panel.locator('th:visible')).toHaveCount(0)
+      release()
+      await expect(panel.locator('.result-count')).toHaveText('0 series')
+      await expect(panel.locator('th:visible')).toHaveText(['Series', 'Value'])
+      expect(await options.evaluate((el) => el.getBoundingClientRect().left)).toBe(left)
+    } finally {
+      release()
+      await app.unroute(endpoint)
+    }
+  })
+
   test('catalog lists the seeded metrics with their kinds and default queries', async ({ app }) => {
     const gauge = waitProm(app, 'avg(e2e_cpu_usage)')
     const counter = waitProm(app, 'sum(rate(e2e_http_requests_total')

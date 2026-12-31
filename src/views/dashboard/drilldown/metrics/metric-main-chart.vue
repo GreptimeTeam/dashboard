@@ -42,6 +42,7 @@
   import DrilldownChartPanel from '../components/drilldown-chart-panel.vue'
 
   export interface MetricMainChartResult {
+    hasResult: boolean
     cached: CachedMainChart | null
     loading: boolean
     error: string | null
@@ -79,13 +80,15 @@
     isEmpty,
     unsupported,
     prefs,
+    hasResult,
     cached,
   } = useMetricMainChart(ctx, metricName, plotSize)
 
   watch(
-    [cached, loading, error, panelType, promqlQuery],
+    [cached, hasResult, loading, error, panelType, promqlQuery],
     () => {
       emit('update:result', {
+        hasResult: hasResult.value,
         cached: cached.value,
         loading: loading.value,
         error: error.value,

@@ -57,7 +57,7 @@ a-layout.new-layout.new-layout--workspace
               :columns="tableColumns"
               :loading="queryLoading"
               :show-context-menu="false"
-              :show-header="false"
+              :show-header="tableResults != null"
               :enable-cell-copy="true"
             )
               template(#column-series="{ record }")
@@ -270,10 +270,10 @@ a-layout.new-layout.new-layout--workspace
 
   const tableData = computed(() => promInstantResultToTableRows(tableResults.value))
 
-  const tableColumns = [
-    { name: 'series', data_type: 'string', title: 'Series' },
-    { name: 'values', data_type: 'string', title: 'Values' },
-  ]
+  const tableColumns = computed(() => [
+    { name: 'series', data_type: 'string', title: t('drilldown.queryResults.columnSeries') },
+    { name: 'values', data_type: 'string', title: t('drilldown.queryResults.columnValues') },
+  ])
 
   const promqlEditorRef = ref()
 

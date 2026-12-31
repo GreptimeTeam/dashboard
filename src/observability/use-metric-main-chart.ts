@@ -91,6 +91,7 @@ export default function useMetricMainChart(
   const seriesCount = ref(0)
   const legendItems = ref<MainChartLegendItem[]>([])
   const cached = ref<CachedMainChart | null>(null)
+  const hasResult = ref(false)
   const unsupported = ref(false)
   let requestVersion = 0
 
@@ -155,7 +156,8 @@ export default function useMetricMainChart(
     )
   }
 
-  const clearChart = () => {
+  const clearChart = (hasEmptyResult = false) => {
+    hasResult.value = hasEmptyResult
     cached.value = null
     chartOption.value = null
     seriesCount.value = 0
@@ -247,12 +249,14 @@ export default function useMetricMainChart(
         return
       }
 
+      // Successful empty responses have no chart cache but still have a table schema.
+      hasResult.value = true
       if (plan.panel === 'heatmap') {
         const series = parsePromMatrix(responses[0]?.data?.result)
         seriesCount.value = series.length
         const heatmap = aggregateHistogramToHeatmap(series)
         if (!heatmap.cells.length) {
-          clearChart()
+          clearChart(true)
           return
         }
         cached.value = {
@@ -299,7 +303,7 @@ export default function useMetricMainChart(
       seriesCount.value = totalRawSeries
 
       if (!builtSeries.length) {
-        clearChart()
+        clearChart(true)
         return
       }
 
@@ -368,6 +372,7 @@ export default function useMetricMainChart(
     isEmpty,
     unsupported,
     prefs,
+    hasResult,
     cached,
   }
 }

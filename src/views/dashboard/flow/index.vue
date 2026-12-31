@@ -66,7 +66,7 @@
       template(#column-source_table_names="{ record }")
         span.dg-cell-text(:title="record.source_table_names") {{ splitSourceTables(record.source_table_names).map(toDbTableName).join(', ') }}
       template(#column-operate="{ record }")
-        a-space(:size="8")
+        a-space.flow-actions(align="center" :size="8")
           a-button(size="small" @click="showEdit(record)") {{ $t('common.edit') }}
           a-popconfirm(type="warning" :content="$t('common.deleteConfirm')" @ok="del(record)")
             a-button(size="small" status="danger") {{ $t('common.delete') }}
@@ -318,6 +318,12 @@
 
   .flow-table {
     width: 100%;
+
+    :deep(.vxe-body--column .vxe-cell:has(.flow-actions)) {
+      display: flex;
+      align-items: center;
+      padding-block: 0;
+    }
 
     :deep(.dg-grid-host),
     :deep(.vxe-table),

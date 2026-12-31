@@ -21,6 +21,19 @@ test.describe('flow', () => {
     await expect(row).toHaveCount(1)
     await expect(row).toContainText('e2e_flow_sink')
     await expect(row).toContainText('e2e_flow_src')
+    const actions = row.locator('.flow-actions button')
+    await expect(actions).toHaveCount(2)
+    const offsets = await actions.evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const cell = button.closest('td')!.getBoundingClientRect()
+        const rect = button.getBoundingClientRect()
+        return [rect.top - cell.top, cell.bottom - rect.bottom]
+      })
+    )
+    expect(offsets).toEqual([
+      [5, 5],
+      [5, 5],
+    ])
   })
 
   test('search hides non-matching flows', async ({ app }) => {

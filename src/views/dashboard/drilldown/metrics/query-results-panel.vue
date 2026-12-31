@@ -2,8 +2,8 @@
   <div class="query-results-panel">
     <a-alert v-if="error" type="error" show-icon :title="error" />
     <div v-else class="gpt-results-toolbar">
-      <ResultCount series :count="rows.length" />
-      <TableDisplayOptions v-model:compact="compactRows" v-model:wrap="wrap" />
+      <ResultCount v-if="result?.hasResult && !loading" series :count="rows.length" />
+      <TableDisplayOptions v-model:compact="compactRows" v-model:wrap="wrap" class="result-options" />
     </div>
     <div v-if="!error" class="query-results-table">
       <DataGrid
@@ -14,7 +14,7 @@
         :columns="tableColumns"
         :loading="loading"
         :show-context-menu="false"
-        :show-header="true"
+        :show-header="result?.hasResult ?? false"
         :enable-cell-copy="true"
       />
     </div>
@@ -28,19 +28,11 @@
   import { computed } from 'vue'
   import { useI18n } from 'vue-i18n'
   import DataGrid from '@/components/data-grid/DataGrid.vue'
-  import type { CachedMainChart, MainChartPanelType } from '@/observability/use-metric-main-chart'
+  import type { MetricMainChartResult } from './metric-main-chart.vue'
   import mapMainChartCachedToTableRows from '@/observability/metrics/main-chart-table'
 
-  export type QueryResultsPanelResult = {
-    cached: CachedMainChart | null
-    loading: boolean
-    error: string | null
-    panelType: MainChartPanelType
-    promqlQuery: string
-  }
-
   const props = defineProps<{
-    result: QueryResultsPanelResult | null
+    result: MetricMainChartResult | null
   }>()
 
   const { t } = useI18n()
@@ -75,6 +67,10 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
+  }
+
+  .result-options {
+    margin-inline-start: auto;
   }
 
   .query-results-table {
