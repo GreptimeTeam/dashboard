@@ -20,6 +20,38 @@ async function openLogs(app: Parameters<typeof visit>[0], url: string) {
 }
 
 test.describe('logs query', () => {
+  test('merged headers wait for a result schema and remain visible for zero rows', async ({ app }) => {
+    await visit(app, '/dashboard/logs-query')
+    const merged = app.getByRole('checkbox', { name: 'Merged columns' })
+    const grid = app.locator('#log-table-container')
+    const empty = grid.locator('.dg-empty:visible')
+    const headers = grid.locator('.vxe-header--column:visible')
+    const wasMerged = await merged.isChecked()
+    try {
+      if (!wasMerged) await app.getByText('Merged columns', { exact: true }).click()
+      await expect(merged).toBeChecked()
+      await expect(empty).toBeVisible()
+      await expect(headers).toHaveCount(0)
+
+      await visit(app, '/dashboard/logs-query')
+      await expect(merged).toBeChecked()
+      await expect(empty).toBeVisible()
+      await expect(headers).toHaveCount(0)
+
+      const sql = 'SELECT severity_text FROM opentelemetry_logs WHERE 1 = 0'
+      const response = waitSql(app, sql)
+      await visit(
+        app,
+        `/dashboard/logs-query?editorType=text&timeLength=-1&editorSql=${encodeURIComponent(sql)}&queryId=empty-logs`
+      )
+      await response
+      await expect(empty).toBeVisible()
+      await expect(headers.filter({ hasText: 'message' }).first()).toBeVisible()
+    } finally {
+      if (!wasMerged && (await merged.isChecked())) await app.getByText('Merged columns', { exact: true }).click()
+    }
+  })
+
   test('lists every row in the grid', async ({ app }) => {
     await openLogs(app, logsUrl())
     await expectPageTotal(app, await dbTotal())

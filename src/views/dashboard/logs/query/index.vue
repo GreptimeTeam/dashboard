@@ -125,6 +125,7 @@
         :size="size"
         :data="rows"
         :columns="columns"
+        :show-header="columns.length > 0"
         :loading="queryLoading"
         :has-more="hasMore"
         :loading-more="loadingMore"
