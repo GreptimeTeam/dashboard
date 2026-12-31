@@ -1,5 +1,6 @@
 <template lang="pug">
 a-modal(
+  modal-class="gpt-form-modal"
   unmount-on-close
   :visible="visible"
   :title="t('drilldown.logs.settingsTitle')"

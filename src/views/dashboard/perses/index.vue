@@ -146,6 +146,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
             h3 {{ $t('dashboard.perses.noDashboardSelected') }}
             p {{ $t('dashboard.perses.selectDashboardHint') }}
     a-modal(
+      modal-class="gpt-form-modal"
       :visible="createModalVisible"
       :title="$t('dashboard.perses.createModalTitle')"
       :ok-text="$t('common.create')"
@@ -154,7 +155,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
       @cancel="handleCreateModalCancel"
     )
       a-form(layout="vertical" :model="createForm")
-        a-form-item(field="mode")
+        a-form-item(field="mode" hide-label)
           a-radio-group(v-model="createForm.mode" type="button")
             a-radio(value="blank") {{ $t('dashboard.perses.createModeBlank') }}
             a-radio(value="import") {{ $t('dashboard.perses.createModeImport') }}
@@ -198,6 +199,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
           )
             | {{ error }}
     a-modal(
+      modal-class="gpt-form-modal"
       :visible="snapshotModalVisible"
       :title="$t('dashboard.perses.snapshotModalTitle')"
       :ok-text="$t('dashboard.perses.snapshotModalOkSave')"

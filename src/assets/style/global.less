@@ -723,6 +723,25 @@ samp {
     padding: 20px;
     border-top: 0;
   }
+
+  &.gpt-form-modal {
+    // The body and footer share the 24px gap above the actions.
+    > .arco-modal-body {
+      padding: var(--gpt-gap-xl) var(--gpt-gap-2xl) var(--gpt-gap-md);
+
+      > .arco-form:last-child > .arco-form-item:last-child {
+        margin-bottom: 0;
+      }
+    }
+
+    > .arco-modal-footer {
+      padding-top: var(--gpt-gap-xl);
+
+      > .arco-btn + .arco-btn {
+        margin-left: var(--gpt-gap-md);
+      }
+    }
+  }
 }
 
 .vertical-center {

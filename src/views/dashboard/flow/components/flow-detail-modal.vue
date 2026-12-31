@@ -126,6 +126,7 @@ a-drawer.custom-drawer(
   // Create Table Modal
   a-modal(
     v-model:visible="createTableModalVisible"
+    modal-class="gpt-form-modal"
     :title="$t('flow.createSinkTable')"
     :width="700"
     @ok="createTable"
@@ -540,7 +541,7 @@ GROUP BY time_window;`
 
   .create-table-content {
     p {
-      margin-bottom: var(--gpt-gap-xl);
+      margin: 0 0 var(--gpt-gap-xl);
       line-height: 1.5;
     }
   }

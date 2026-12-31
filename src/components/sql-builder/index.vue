@@ -150,6 +150,7 @@ a-form.third-row-form(
 // Save Quick Filter Modal
 a-modal(
   v-model:visible="showSaveQuickFilter"
+  modal-class="gpt-form-modal"
   :title="t('quickFilters.saveModalTitle')"
   :width="500"
   :on-before-ok="saveCurrentAsQuickFilter"

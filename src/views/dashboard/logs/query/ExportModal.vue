@@ -1,5 +1,6 @@
 <template lang="pug">
 a-modal(
+  modal-class="gpt-form-modal"
   :visible="visible"
   :title="$t('dashboard.exportCSV')"
   :width="700"
@@ -11,31 +12,30 @@ a-modal(
       a-button(@click="handleCancel") {{ $t('common.cancel') }}
       a-button(type="primary" :loading="loading" @click="handleConfirm")
         | {{ $t('common.export') }}
-  .export-modal-content
-    a-form(layout="vertical" :model="formModel")
-      a-form-item
-        template(#label)
-          a-space(:size="4")
-            span {{ $t('logsQuery.exportSqlLabel') }}
-            a-tooltip(mini position="tl" :content="$t('logsQuery.exportSqlTip')")
-              svg.icon-12.gpt-icon-muted
-                use(href="#question")
-        pre.export-sql-display {{ formattedSql }}
-      a-form-item(:label="$t('logsQuery.exportLimit')")
-        a-space(style="width: 100%" fill)
-          a-input-number(
-            v-model="limit"
-            hide-button
-            style="flex: 1"
-            :placeholder="$t('logsQuery.limitPlaceholder')"
-            :min="1"
-          )
-          template(v-if="totalCount !== null")
-            span.gpt-text-muted.export-limit-meta
-              | / {{ totalCount }} {{ $t('logsQuery.records') }}
-          template(v-else)
-            span.gpt-text-muted.export-limit-meta
-              | {{ $t('logsQuery.records') }}
+  a-form(layout="vertical" :model="formModel")
+    a-form-item
+      template(#label)
+        a-space(:size="4")
+          span {{ $t('logsQuery.exportSqlLabel') }}
+          a-tooltip(mini position="tl" :content="$t('logsQuery.exportSqlTip')")
+            svg.icon-12.gpt-icon-muted
+              use(href="#question")
+      pre.export-sql-display {{ formattedSql }}
+    a-form-item(:label="$t('logsQuery.exportLimit')")
+      a-space(style="width: 100%" fill)
+        a-input-number(
+          v-model="limit"
+          hide-button
+          style="flex: 1"
+          :placeholder="$t('logsQuery.limitPlaceholder')"
+          :min="1"
+        )
+        template(v-if="totalCount !== null")
+          span.gpt-text-muted.export-limit-meta
+            | / {{ totalCount }} {{ $t('logsQuery.records') }}
+        template(v-else)
+          span.gpt-text-muted.export-limit-meta
+            | {{ $t('logsQuery.records') }}
 </template>
 
 <script setup lang="ts">
@@ -153,10 +153,6 @@ a-modal(
 </script>
 
 <style lang="less" scoped>
-  .export-modal-content {
-    padding: var(--gpt-gap-md) 0;
-  }
-
   .export-limit-meta {
     margin-left: var(--gpt-gap-md);
     white-space: nowrap;

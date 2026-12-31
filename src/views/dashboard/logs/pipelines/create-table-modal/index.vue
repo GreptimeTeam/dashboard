@@ -1,6 +1,7 @@
 <template lang="pug">
 a-modal(
   v-model:visible="visible"
+  modal-class="gpt-form-modal"
   title="Create Pipeline Ingestion Table"
   :width="700"
   @ok="handleCreate"
@@ -11,27 +12,25 @@ a-modal(
       a-button(@click="visible = false") Cancel
       a-button(type="primary" :loading="creating" @click="handleCreate") Create Table
 
-  .create-table-content
-    a-space.gpt-form-panel
-      span.label Table Name
-      a-input(v-model="tableName" placeholder="Enter table name" style="width: 200px; margin-right: 8px")
-      a-button(type="outline" :loading="loadingDDL" @click="handleGetDDL") Get CREATE TABLE SQL from Pipeline
+  a-form(
+    ref="formRef"
+    layout="vertical"
+    :model="formData"
+    :rules="rules"
+    @submit="handleCreate"
+  )
+    a-form-item(label="Table Name")
+      .table-name-row
+        a-input(v-model="tableName" placeholder="Enter table name" @keydown.enter.prevent)
+        a-button(type="outline" :loading="loadingDDL" @click="handleGetDDL") Get CREATE TABLE SQL from Pipeline
 
-    .sql-content-section
-      a-form(
-        ref="formRef"
-        layout="vertical"
-        :model="formData"
-        :rules="rules"
-        @submit="handleCreate"
+    a-form-item(field="createTableSQL" label="CREATE TABLE SQL" required)
+      LangEditor.gpt-code-editor-frame(
+        v-model="formData.createTableSQL"
+        language="sql"
+        style="width: 100%; height: 300px"
+        placeholder="CREATE TABLE SQL"
       )
-        a-form-item(field="createTableSQL" label="CREATE TABLE SQL" required)
-          LangEditor.gpt-code-editor-frame(
-            v-model="formData.createTableSQL"
-            language="sql"
-            style="width: 100%; height: 300px"
-            placeholder="CREATE TABLE SQL"
-          )
 </template>
 
 <script setup lang="ts">
@@ -112,15 +111,12 @@ a-modal(
 </script>
 
 <style lang="less" scoped>
-  .create-table-content {
-    p {
-      margin-bottom: 16px;
-      color: var(--gpt-text-secondary);
-    }
-  }
-
-  :deep(.arco-form-item-label) {
-    font-weight: 500;
+  .table-name-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--gpt-gap-md);
+    width: 100%;
   }
 
   :deep(.arco-form-item-help) {

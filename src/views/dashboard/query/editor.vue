@@ -142,13 +142,13 @@ a-resize-box.panel-resize(v-model:height="editorHeight" :directions="['bottom']"
           )
 a-modal(
   v-model:visible="importExplainModalVisible"
-  modal-class="import-explain-modal"
+  modal-class="import-explain-modal gpt-form-modal"
   :title="$t('explain.importModalTitle')"
   :width="800"
   @ok="handleImportExplain"
 )
   a-form(layout="vertical" :model="importExplainForm" :auto-label-width="true")
-    a-form-item(field="explainJson" validate-trigger="blur")
+    a-form-item(field="explainJson" hide-label validate-trigger="blur")
       a-textarea(
         v-model="importExplainForm.explainJson"
         :placeholder="placeholder"

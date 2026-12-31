@@ -152,6 +152,32 @@ test('Settings keeps Host and Save reachable on short screens', async ({ app }) 
   }
 })
 
+test('Pipeline table form aligns both fields and separates the editor from its actions', async ({ app }) => {
+  await visit(app, '/dashboard/logs-pipelines')
+  await app.getByText('Create Table from Pipeline', { exact: true }).click()
+  const modal = app.locator('.arco-modal:visible')
+  await expect(modal).toBeInViewport({ ratio: 1 })
+  await expect(modal.locator('.arco-form-item-label')).toHaveCount(2)
+  await expect(modal.locator('.arco-modal-body')).toHaveCSS('padding-top', '16px')
+  await expect(modal.locator('.arco-modal-footer .arco-btn-primary')).toBeInViewport()
+  const spacing = () =>
+    modal.evaluate((el) => {
+      const rect = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
+      const editor = rect('.gpt-code-editor-frame')
+      const [cancel, create] = Array.from(el.querySelectorAll('.arco-modal-footer button'), (btn) =>
+        btn.getBoundingClientRect()
+      )
+      return {
+        left: rect('.arco-input-wrapper').left - editor.left,
+        right: rect('.table-name-row button').right - editor.right,
+        contentGap: cancel.top - editor.bottom,
+        buttonGap: create.left - cancel.right,
+      }
+    })
+  await expect.poll(spacing).toEqual({ left: 0, right: 0, contentGap: 24, buttonGap: 8 })
+  await modal.getByRole('button', { name: 'Cancel' }).click()
+})
+
 test('Pipeline modal keeps its header and actions visible while the body scrolls', async ({ app }) => {
   const originalSize = app.viewportSize()!
   try {
