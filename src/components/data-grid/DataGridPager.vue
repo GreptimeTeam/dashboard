@@ -69,7 +69,7 @@
       border-radius: var(--gpt-radius-sm);
       color: var(--gpt-text-secondary);
       background: transparent;
-      font-weight: 600;
+      font-weight: var(--gpt-font-weight-regular);
       line-height: 24px;
     }
 
@@ -84,6 +84,7 @@
     :deep(.arco-pagination-item-active:hover) {
       border-color: var(--gpt-brand-900);
       color: var(--gpt-text-inverse);
+      font-weight: var(--gpt-font-weight-control);
       background: var(--gpt-brand-900);
     }
 

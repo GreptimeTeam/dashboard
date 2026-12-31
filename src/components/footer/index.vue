@@ -130,7 +130,7 @@ a-layout-footer.footer
   .database-name,
   .timezone-name {
     color: var(--main-font-color);
-    font-weight: 600;
+    font-weight: var(--gpt-font-weight-regular);
   }
 
   .footer-database {
@@ -203,6 +203,7 @@ a-layout-footer.footer
 
     &.is-connected {
       color: var(--gpt-accent-ts);
+      font-weight: var(--gpt-font-weight-medium);
     }
 
     &.is-disconnected {

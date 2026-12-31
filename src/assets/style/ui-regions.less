@@ -58,14 +58,10 @@
     background: var(--grey-bg-color);
     color: var(--gpt-text-primary);
     font-size: var(--gpt-font-sm);
-    font-weight: 600;
+    font-weight: var(--gpt-font-weight-regular);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  &__label {
-    font-weight: 400;
   }
 
   &__meta {
@@ -438,11 +434,10 @@
     border-bottom: 1px solid var(--gpt-border-default);
     background: var(--gpt-bg-panel);
 
-    /* Inline checkbox (e.g. Live): match adjacent outline button label */
     .gpt-toolbar-checkbox .arco-checkbox-label {
       color: var(--gpt-text-primary);
       font-size: var(--gpt-font-base);
-      font-weight: var(--gpt-font-weight-control);
+      font-weight: var(--gpt-font-weight-medium);
     }
   }
 }
