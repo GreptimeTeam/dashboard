@@ -19,6 +19,10 @@
 </script>
 
 <style scoped>
+  .table-display-options :deep(.arco-checkbox) {
+    min-height: var(--gpt-control-height-sm);
+  }
+
   .table-display-options :deep(.arco-checkbox-label) {
     font-size: var(--gpt-font-base);
   }

@@ -434,10 +434,14 @@
     border-bottom: 1px solid var(--gpt-border-default);
     background: var(--gpt-bg-panel);
 
-    .gpt-toolbar-checkbox .arco-checkbox-label {
-      color: var(--gpt-text-primary);
-      font-size: var(--gpt-font-base);
-      font-weight: var(--gpt-font-weight-medium);
+    .gpt-toolbar-checkbox {
+      min-height: var(--gpt-control-height-sm);
+
+      .arco-checkbox-label {
+        color: var(--gpt-text-primary);
+        font-size: var(--gpt-font-base);
+        font-weight: var(--gpt-font-weight-medium);
+      }
     }
   }
 }

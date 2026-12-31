@@ -9,7 +9,11 @@
  * Arco 默认给 size-small 的 value/input 上下 1px padding；若再给 value
  * min-height:26，总高度会变成 28。这里锁外层 26，并去掉那 2px padding。
  */
-.arco-select-view-single.arco-select-view-size-small:not(.arco-input-group .arco-select-view-single) {
+// Resource sidebar selects fill their 30px control, including the bottom edge.
+.arco-select-view-single.arco-select-view-size-small:not(
+    .arco-input-group .arco-select-view-single,
+    .gpt-table-sidebar-header__control *
+  ) {
   box-sizing: border-box;
   height: var(--gpt-control-height-sm);
   min-height: var(--gpt-control-height-sm);

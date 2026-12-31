@@ -89,6 +89,28 @@ test('Metrics aligns its single-line editor with the sidebar and expands for mul
   }
 })
 
+test('Explore database selector responds at the bottom of its sidebar control', async ({ app }) => {
+  await visit(app, '/dashboard/explore?signal=metrics')
+  const control = app
+    .locator('.gpt-table-sidebar-header__control')
+    .filter({ has: app.locator('.signal-database-select') })
+  await expect(control).toHaveCSS('height', '30px')
+  await control.click({ position: { x: 20, y: 29 } })
+  await expect(control.locator('input')).toBeFocused()
+  await app.keyboard.press('Escape')
+})
+
+test('Logs toolbar checkboxes include the space above and below their text', async ({ app }) => {
+  await visit(app, '/dashboard/logs-query')
+  const boxes = app.locator('.gpt-toolbar-checkbox, .table-display-options .arco-checkbox')
+  await expect(boxes.filter({ hasText: 'Live' })).toBeVisible()
+  await expect(boxes.filter({ hasText: 'Compact rows' })).toBeVisible()
+  for (const box of await boxes.all()) {
+    await expect(box).toHaveCSS('height', '26px')
+    await expect(box.locator('.arco-checkbox-icon')).toHaveCSS('height', '14px')
+  }
+})
+
 test('Flow aligns compact filters and regular drawer fields', async ({ app }) => {
   await visit(app, '/dashboard/flow')
   const filters = app.locator('.flow-filter-controls')
