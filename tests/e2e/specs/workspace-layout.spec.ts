@@ -131,6 +131,50 @@ test('Flow aligns compact filters and regular drawer fields', async ({ app }) =>
   }
 })
 
+test('Settings keeps Host and Save reachable on short screens', async ({ app }) => {
+  const originalSize = app.viewportSize()!
+  const drawer = app.locator('.settings-drawer .arco-drawer')
+  try {
+    await app.setViewportSize({ width: 840, height: 540 })
+    await visit(app, '/dashboard/flow?settings=1')
+    const username = drawer.locator('.arco-input').nth(1)
+    const originalUsername = await username.inputValue()
+    await username.fill('example')
+    await expect(drawer).toBeInViewport({ ratio: 1 })
+    await expect(drawer.locator('.arco-input').first()).toBeInViewport({ ratio: 1 })
+    const save = drawer.locator('.save button')
+    await save.scrollIntoViewIfNeeded()
+    await expect(save).toBeInViewport({ ratio: 1 })
+    await username.fill(originalUsername)
+  } finally {
+    await app.keyboard.press('Escape')
+    await app.setViewportSize(originalSize)
+  }
+})
+
+test('Pipeline modal keeps its header and actions visible while the body scrolls', async ({ app }) => {
+  const originalSize = app.viewportSize()!
+  try {
+    await app.setViewportSize({ width: 840, height: 540 })
+    await visit(app, '/dashboard/logs-pipelines')
+    await app.getByText('Create Table from Pipeline', { exact: true }).click()
+    const modal = app.locator('.arco-modal:visible')
+    await expect(modal).toBeInViewport({ ratio: 1 })
+    const body = modal.locator('.arco-modal-body')
+    await body.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    await expect(modal.locator('.arco-modal-header')).toBeInViewport({ ratio: 1 })
+    await expect(modal.locator('.arco-modal-footer')).toBeInViewport({ ratio: 1 })
+    const close = modal.locator('.arco-modal-close-btn')
+    await close.click({ trial: true })
+    const box = (await close.boundingBox())!
+    await app.mouse.click(box.x + box.width / 2 + 11, box.y + box.height / 2 + 11)
+    await expect(modal).toBeHidden()
+  } finally {
+    await app.setViewportSize(originalSize)
+  }
+})
+
 test('Flow drawer fits the workspace when navigation is expanded', async ({ app }) => {
   const originalSize = app.viewportSize()!
   try {

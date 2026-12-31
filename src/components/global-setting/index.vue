@@ -10,7 +10,6 @@ a-drawer.settings-drawer(
   :width="323"
   :mask-closable="true"
   :footer="false"
-  :drawer-style="{ bottom: MARGIN_BOTTOM }"
   @open="onSettingsOpen"
 )
   a-form(layout="vertical" :model="settingsForm")
@@ -88,8 +87,6 @@ a-drawer.settings-drawer(
   import { useAppStore } from '@/store'
   import { isValidTimezoneSetting } from '@/utils/timezone'
   import TimezoneSelect from '@/components/timezone-select/index.vue'
-
-  const MARGIN_BOTTOM = `${38 * 2 + 8}px`
 
   const appStore = useAppStore()
 
@@ -228,7 +225,10 @@ a-drawer.settings-drawer(
 <style lang="less">
   .settings-drawer {
     .arco-drawer {
+      --settings-bottom: calc(38px * 2 + 8px);
+      bottom: var(--settings-bottom);
       height: auto;
+      max-height: calc(100% - var(--settings-bottom) - var(--gpt-page-padding-y));
       margin-left: 18px;
       border-radius: var(--gpt-radius-sm);
       box-shadow: 0 4px 10px 0 var(--border-color);
@@ -253,6 +253,7 @@ a-drawer.settings-drawer(
       }
 
       .arco-drawer-body {
+        min-height: 0;
         padding: 16px 16px 10px 16px;
       }
     }

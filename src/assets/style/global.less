@@ -670,6 +670,32 @@ samp {
   }
 }
 
+.arco-modal-wrapper-align-center > .arco-modal:not(.arco-modal-fullscreen, .arco-modal-simple) {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: calc(100% - 2 * var(--gpt-page-padding-x));
+  max-height: calc(100dvh - 2 * var(--gpt-page-padding-y));
+
+  > .arco-modal-body {
+    min-height: 0;
+    overflow: auto;
+  }
+}
+
+// Extend the hit area without shifting the close icon or the title.
+.arco-modal-close-btn,
+.arco-drawer-close-btn {
+  .arco-icon-hover::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--gpt-control-height-sm);
+    height: var(--gpt-control-height-sm);
+    transform: translate(-50%, -50%);
+  }
+}
+
 .arco-modal {
   background-color: var(--gpt-bg-panel);
   border-radius: 10px;
