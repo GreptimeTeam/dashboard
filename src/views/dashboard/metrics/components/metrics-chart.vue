@@ -345,6 +345,21 @@ a-card.metrics-chart(:bordered="false")
 
     .section-title {
       flex: 0 0 auto;
+      // The time / step pickers and the chart display controls do not fit on one line in a
+      // 1024px window. Wrap whole controls instead of squeezing their labels into clipped text.
+      flex-wrap: wrap;
+      row-gap: var(--gpt-gap-md);
+    }
+
+    .section-title > :deep(.arco-space) {
+      flex-shrink: 0;
+      flex-wrap: wrap;
+      row-gap: var(--gpt-gap-xs);
+    }
+
+    .section-title :deep(.arco-checkbox) {
+      flex-shrink: 0;
+      white-space: nowrap;
     }
 
     .chart-section {

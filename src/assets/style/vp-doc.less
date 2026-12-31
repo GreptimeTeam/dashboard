@@ -231,14 +231,14 @@
 
 @media (min-width: 640px) {
   .markdown-container div[class*='language-'] {
-    border-radius: 8px;
+    border-radius: var(--gpt-radius-md);
     margin: 16px 0;
   }
 }
 
 @media (max-width: 639px) {
   .markdown-container li div[class*='language-'] {
-    border-radius: 8px 0 0 8px;
+    border-radius: var(--gpt-radius-md) 0 0 var(--gpt-radius-md);
   }
 }
 
@@ -346,7 +346,7 @@
 
 .markdown-container [class*='language-'] > button.copy.copied,
 .markdown-container [class*='language-'] > button.copy:hover.copied {
-  border-radius: 0 4px 4px 0;
+  border-radius: 0 var(--gpt-radius-sm) var(--gpt-radius-sm) 0;
   background-color: var(--vp-code-copy-code-hover-bg);
   background-image: var(--vp-icon-copied);
 }
@@ -356,7 +356,7 @@
   position: relative;
   left: -65px;
   display: block;
-  border-radius: 4px 0 0 4px;
+  border-radius: var(--gpt-radius-sm) 0 0 var(--gpt-radius-sm);
   padding-top: 8px;
   width: 64px;
   height: 40px;

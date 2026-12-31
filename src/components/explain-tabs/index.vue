@@ -453,7 +453,6 @@
     border: 1px solid var(--gpt-border-default);
     border-radius: var(--gpt-radius-md);
     background: var(--gpt-bg-panel);
-    box-shadow: var(--gpt-shadow-sm);
 
     .raw-json {
       font-size: var(--gpt-font-base);

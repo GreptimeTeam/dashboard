@@ -252,7 +252,7 @@
     .hot-node {
       margin-left: auto;
       padding: 0 4px;
-      border-radius: 2px;
+      border-radius: var(--gpt-radius-xs);
       font-family: var(--font-mono);
       font-size: var(--gpt-font-sm);
       color: var(--gpt-danger);
@@ -271,13 +271,13 @@
       height: 6px;
       margin-top: 6px;
       background-color: var(--gpt-table-head-bg);
-      border-radius: 2px;
+      border-radius: var(--gpt-radius-xs);
       overflow: hidden;
     }
 
     .key-metrics-bar-fill {
       height: 100%;
-      border-radius: 2px;
+      border-radius: var(--gpt-radius-xs);
     }
 
     .node-strip {

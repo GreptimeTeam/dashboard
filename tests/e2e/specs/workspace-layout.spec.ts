@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { ACTIVE_RESULT, runTableSql, visit, visitCreate } from '../helpers'
+import { ACTIVE_RESULT, metricsUrl, runTableSql, visit, visitCreate } from '../helpers'
 
 test('Flow keeps its pager in the viewport across pages and filtering', async ({ app }) => {
   const sqlEndpoint = '**/v1/sql*'
@@ -87,6 +87,65 @@ test('Metrics aligns its single-line editor with the sidebar and expands for mul
   } finally {
     await app.setViewportSize(originalSize)
   }
+})
+
+test('Metrics chart controls wrap as whole controls in a narrow workspace', async ({ app }) => {
+  const originalSize = app.viewportSize()!
+  try {
+    await app.setViewportSize({ width: 1024, height: 720 })
+    await visit(app, metricsUrl('e2e_http_requests_total'))
+    await expect(app.locator('.metrics-result-toolbar .result-count')).toContainText('2 series')
+    const title = app.locator('.metrics-chart .section-title')
+    await expect.poll(() => title.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    const layout = await title.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const label = el.querySelector('.arco-checkbox-label')!.getBoundingClientRect()
+      const controls = [...el.querySelectorAll('.arco-checkbox, .arco-radio-button')].map((node) => {
+        const rect = node.getBoundingClientRect()
+        return { left: rect.left, right: rect.right }
+      })
+      return {
+        overflow: Math.max(...controls.map((control) => control.right)) - box.right,
+        labelHeight: label.height,
+      }
+    })
+    expect(layout.labelHeight).toBeLessThan(30)
+    expect(layout.overflow).toBeLessThanOrEqual(0)
+    await expect.poll(() => title.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(60)
+  } finally {
+    await app.setViewportSize(originalSize)
+  }
+})
+
+test('resource sidebar shows the full database name on the title text line', async ({ app }) => {
+  await visit(app, '/dashboard/query')
+  const header = app.locator('.gpt-table-sidebar-header')
+  const value = header.locator('.arco-select-view-value')
+  await expect.poll(() => value.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const insets = await app.evaluate(() => {
+    const textStart = (el: Element) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getBoundingClientRect().left
+    }
+    const label = document.querySelector('.gpt-table-sidebar-header__label')!
+    return {
+      title: textStart(document.querySelector('.gpt-sidebar-header-card .arco-card-header-title')!),
+      label: textStart(label),
+    }
+  })
+  expect(Math.abs(insets.label - insets.title)).toBeLessThan(0.5)
+})
+
+test('fixed workspace siders use their border, not an overlay shadow', async ({ app }) => {
+  await visit(app, '/dashboard/query')
+  await expect(app.locator('.app-layout .main-sider')).toHaveCSS('box-shadow', 'none')
+  await visit(app, '/dashboard/logs-pipelines')
+  const siders = app.locator('.logs-pipelines-layout .arco-layout-sider')
+  expect(await siders.count()).toBeGreaterThan(1)
+  await expect
+    .poll(() => siders.evaluateAll((els) => els.map((el) => getComputedStyle(el).boxShadow)))
+    .toEqual(['none', 'none'])
 })
 
 test('Explore database selector responds at the bottom of its sidebar control', async ({ app }) => {

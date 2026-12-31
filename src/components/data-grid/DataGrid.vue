@@ -1121,7 +1121,7 @@
       width: 14px;
       height: 14px;
       margin-left: 2px;
-      border-radius: 2px;
+      border-radius: var(--gpt-radius-xs);
       cursor: pointer;
       color: var(--gpt-text-muted);
       opacity: 0.75;

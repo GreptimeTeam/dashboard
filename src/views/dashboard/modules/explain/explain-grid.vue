@@ -336,13 +336,13 @@ a-card.explain-grid(:bordered="false" :class="`explain-grid-${props.index}`")
       height: 3px;
       margin-top: 4px;
       background-color: var(--gpt-table-head-bg);
-      border-radius: 2px;
+      border-radius: var(--gpt-radius-xs);
       overflow: hidden;
     }
 
     .key-metrics-bar-fill {
       height: 100%;
-      border-radius: 2px;
+      border-radius: var(--gpt-radius-xs);
       transition: width 0.3s ease;
     }
   }

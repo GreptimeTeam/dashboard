@@ -957,7 +957,7 @@ a-card.drilldown-main-pane.gpt-results-pane.service-map-card(:bordered="false")
     width: 10px;
     height: 8px;
     border: 1.5px dashed var(--gpt-accent-ts, #00bbb2);
-    border-radius: 2px;
+    border-radius: var(--gpt-radius-xs);
   }
   .service-map-legend__health {
     border: 2.5px solid var(--gpt-success, #22c55e);

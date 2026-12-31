@@ -22,6 +22,14 @@ Choose a layout by the primary task. The application shell owns the navigation a
 - Keep the Logs and Traces results bars white. The divider band above each bar already separates the results from the chart.
 - Reserve `--gpt-table-head-bg` for column headers. Keep existing resize handles and divider bands between independent sections.
 
+## Surfaces, strokes and elevation
+
+- Use one 1px line for rows that belong to the same surface (headers, toolbars, grid rows). Use the 6px `.gpt-divider-band` only between independent result regions such as a chart and the result table. Do not pair a band with a border, and do not put a border on both sides of adjacent regions.
+- Page headers and toolbars share the 16px horizontal inset and 8px vertical inset. Sidebar chrome uses the 12px inset; inside `.gpt-table-sidebar-header` the label column sizes to its content (never a fixed pixel width), its chip text starts on the same line as the sidebar title, and the control takes the remaining width. Keep the 4px label-to-control gap so a full database name still fits at the default 228px sidebar width.
+- The radius scale is token-driven: `--gpt-radius-xs` (2px) for badges and indicators, `--gpt-radius-sm` (4px) for controls and menus, `--gpt-radius-md` (8px) for cards and popovers, `--gpt-radius-lg` (12px) for dialogs. Full-bleed workspace panes, split panes and result tables stay square.
+- Elevation is reserved for layers that float over content: dropdowns, popovers, dialogs, drawers and controls drawn over a chart or map. Fixed regions — including the main navigation sider and a split-pane sider — use their 1px border with no shadow. Content views such as query results and the explain raw JSON view use their border only.
+- When a heading row carries both pickers and display options, let the row wrap as whole controls. Never squeeze a checkbox label into several lines to keep the row on one line; the wrapped row keeps the default 8px row gap.
+
 ## Controls and icons
 
 | Context                            | Height | Input and Select font | Horizontal padding per side |

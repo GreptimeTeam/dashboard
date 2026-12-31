@@ -588,7 +588,7 @@ transform:
       .legend-color {
         width: 12px;
         height: 12px;
-        border-radius: 2px;
+        border-radius: var(--gpt-radius-xs);
         border: 1px solid var(--color-border-3);
 
         &.field {

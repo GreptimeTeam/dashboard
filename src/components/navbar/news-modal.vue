@@ -184,7 +184,7 @@ a-modal.news-modal(
     padding: 16px 20px;
     background: linear-gradient(135deg, rgba(var(--primary-6-rgb), 0.08) 0%, rgba(var(--primary-6-rgb), 0.12) 100%);
     border: 1px solid rgba(var(--primary-6-rgb), 0.2);
-    border-radius: 8px;
+    border-radius: var(--gpt-radius-md);
     cursor: pointer;
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 
