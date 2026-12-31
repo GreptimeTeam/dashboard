@@ -213,6 +213,36 @@ for (const route of ['logs-query', 'traces']) {
   })
 }
 
+test('Custom time range stays reachable after resizing a query workspace', async ({ app }) => {
+  const originalSize = app.viewportSize()
+  if (!originalSize) throw new Error('Expected a resizable viewport')
+  try {
+    await visit(app, '/dashboard/logs-query')
+    await app
+      .locator('.toolbar')
+      .getByRole('button', { name: /Last 10 minutes/ })
+      .click()
+    const popup = app.locator('.time-select-viewport:visible')
+    const custom = popup.getByText('Custom', { exact: true })
+    await app.setViewportSize({ width: 840, height: 480 })
+    await expect(popup).toBeInViewport({ ratio: 1 })
+    await custom.click()
+    const confirmButton = popup.locator('.arco-picker-footer button').last()
+    const checkConfirm = async () => {
+      await expect(popup).toBeInViewport({ ratio: 1 })
+      await confirmButton.scrollIntoViewIfNeeded()
+      await expect(confirmButton).toBeInViewport({ ratio: 1 })
+      await confirmButton.click({ trial: true })
+    }
+    await checkConfirm()
+    await app.setViewportSize({ width: 640, height: 480 })
+    await checkConfirm()
+  } finally {
+    await app.mouse.click(5, 5)
+    await app.setViewportSize(originalSize)
+  }
+})
+
 test('Table Query preserves field names on hover and wraps result actions in narrow panes', async ({ app }) => {
   const originalSize = app.viewportSize()!
   const tree = app.locator('.table-tree-container')

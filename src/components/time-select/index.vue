@@ -4,10 +4,15 @@ a-trigger#time-select(
   trigger="click"
   :position="flexDirection === 'row' ? 'br' : 'bl'"
   :update-at-scroll="updateAtScroll"
-  :popup-offset="4"
+  :popup-offset="popupOffset"
   :click-outside-to-close="true"
 )
-  a-button(:type="buttonType" :class="buttonClass" :size="buttonSize")
+  a-button(
+    ref="triggerButton"
+    :type="buttonType"
+    :class="buttonClass"
+    :size="buttonSize"
+  )
     template(#icon)
       svg.icon-16
         use(href="#time")
@@ -18,34 +23,35 @@ a-trigger#time-select(
         | {{ absoluteTimeLabel }}
       .timezone(v-if="showTimezoneLabel") {{ timezoneLabel }}
   template(#content)
-    a-space.hide
-    a-space(
-      fill
-      align="start"
-      :size="0"
-      :class="flexDirection"
-    )
-      template(#split)
-        div(style="width: 4px")
-      a-range-picker.box-shadow(
-        v-show="rangePickerVisible"
-        hide-trigger
-        format="YYYY-MM-DD HH:mm:ss"
-        position="bl"
-        :model-value="rangePickerModelValue"
-        :show-time="true"
-        :trigger-props="{ 'update-at-scroll': updateAtScroll }"
-        :placeholder="[$t('dashboard.startTime'), $t('dashboard.endTime')]"
-        @ok="selectTimeRange($event)"
+    .time-select-viewport(:style="viewportStyle")
+      a-space(
+        ref="panel"
+        fill
+        align="start"
+        :size="0"
+        :class="flexDirection"
       )
-      a-space.trigger.relative-time-dropdown(fill direction="vertical" :size="2")
-        a-doption(
-          v-for="time of relativeTimeOptions"
-          :value="time.value"
-          :class="isSingleTimeSelected(time.value) ? 'selected' : ''"
-          @click="selectTimeLength(time.value)"
-        ) {{ time.label }}
-        a-doption(:class="{ selected: timeRange.length === 2 }" @click="rangePickerVisible = !rangePickerVisible") {{ t('time-select.custom') }}
+        template(#split)
+          div(style="width: 4px")
+        a-range-picker.box-shadow(
+          v-show="rangePickerVisible"
+          hide-trigger
+          format="YYYY-MM-DD HH:mm:ss"
+          position="bl"
+          :model-value="rangePickerModelValue"
+          :show-time="true"
+          :trigger-props="{ 'update-at-scroll': updateAtScroll }"
+          :placeholder="[$t('dashboard.startTime'), $t('dashboard.endTime')]"
+          @ok="selectTimeRange($event)"
+        )
+        a-space.trigger.relative-time-dropdown(fill direction="vertical" :size="2")
+          a-doption(
+            v-for="time of relativeTimeOptions"
+            :value="time.value"
+            :class="isSingleTimeSelected(time.value) ? 'selected' : ''"
+            @click="selectTimeLength(time.value)"
+          ) {{ time.label }}
+          a-doption(:class="{ selected: timeRange.length === 2 }" @click="rangePickerVisible = !rangePickerVisible") {{ t('time-select.custom') }}
 </template>
 
 <script lang="ts" setup name="TimeSelect">
@@ -54,6 +60,7 @@ a-trigger#time-select(
   import dayjs from 'dayjs'
   import utc from 'dayjs/plugin/utc'
   import timezone from 'dayjs/plugin/timezone'
+  import { useElementBounding, useElementSize, useWindowSize } from '@vueuse/core'
   import { useI18n } from 'vue-i18n'
   import { useAppStore } from '@/store'
   import { useDashboardTimezone } from '@/hooks'
@@ -114,6 +121,22 @@ a-trigger#time-select(
 
   const rangePickerVisible = ref(false)
   const visible = ref(false)
+  const popupOffset = 18
+  const triggerButton = ref()
+  const panel = ref()
+  const { top, bottom, update } = useElementBounding(triggerButton)
+  const { width, height } = useWindowSize()
+  const { width: panelWidth, height: panelHeight } = useElementSize(panel)
+  watch(visible, (open) => {
+    if (open) update()
+  })
+
+  const viewportStyle = computed(() => {
+    // Leave room for the trigger offset on either side and let Arco flip the popup.
+    const available = Math.max(top.value, height.value - bottom.value) - popupOffset - 4
+    if (panelWidth.value <= width.value && panelHeight.value <= available) return {}
+    return { maxWidth: '100vw', maxHeight: `${available}px`, overflow: 'auto' }
+  })
 
   const { offsetDiffAt, timezoneLabel, timezoneFullLabel, showTimezoneLabel, toBrowserTimezoneTimestamp } =
     useDashboardTimezone()
@@ -184,6 +207,10 @@ a-trigger#time-select(
 </script>
 
 <style lang="less" scoped>
+  .time-select-viewport > .arco-space {
+    width: max-content;
+  }
+
   .row {
     flex-direction: row;
   }
