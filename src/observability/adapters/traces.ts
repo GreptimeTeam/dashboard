@@ -650,9 +650,11 @@ ORDER BY ${quoteIdent(tsCol)} ASC`
 const TRACE_SERVICES_CACHE_LIMIT = 50
 
 /**
- * Every service seen in the current time window — the routing key universe for
- * trace → logs auto-association, wider than one page of root spans. Results are
- * cached for the session per (database, table, window).
+ * Every service seen in the traces table — the routing key universe for
+ * trace → logs auto-association, wider than one page of root spans. Reads from
+ * the pipeline's `<traces_table>_services` table when available (cached per
+ * database, table and limit across windows) and falls back to scanning the
+ * traces table for the current window otherwise.
  */
 export async function fetchTraceServices(ctx: DrilldownContext, options?: { limit?: number }): Promise<string[]> {
   const tableName = ctx.semantics.traces.table.value
@@ -660,14 +662,20 @@ export async function fetchTraceServices(ctx: DrilldownContext, options?: { limi
     return []
   }
 
+  const database = boundSignalDatabase(ctx, 'traces')
   const serviceCol = fieldMap(ctx).service || 'service_name'
   const tsCol = timeColumn(ctx)
   const unixRange = ctx.query.unixTimeRange()
   const windowKey = unixRange.length === 2 ? `${unixRange[0]}-${unixRange[1]}` : 'all'
   const limit = options?.limit ?? 200
-  const cacheKey = `${boundSignalDatabase(ctx, 'traces')}\0${tableName}\0${serviceCol}\0${windowKey}\0${limit}`
+  const useServicesTable = serviceCol === 'service_name'
+  const servicesCacheKey = `${database}\0${tableName}\0_services\0${limit}`
+  const fallbackCacheKey = `${database}\0${tableName}\0${serviceCol}\0${windowKey}\0${limit}`
   const traceServicesCache = ctx.session.traceLogs.traceServices
-  const cached = traceServicesCache.get(cacheKey)
+
+  const cached =
+    (useServicesTable ? traceServicesCache.get(servicesCacheKey) : undefined) ??
+    traceServicesCache.get(fallbackCacheKey)
   if (cached) {
     return cached
   }
@@ -681,23 +689,51 @@ export async function fetchTraceServices(ctx: DrilldownContext, options?: { limi
           unixRange[1]
         })`
       : ''
-  const sql = `SELECT DISTINCT ${quoteIdent(serviceCol)}
+  const fallbackSql = `SELECT DISTINCT ${quoteIdent(serviceCol)}
 FROM ${quoteIdent(tableName)}
 ${where}
 ORDER BY 1
 LIMIT ${limit}`
 
+  const runFallback = () =>
+    editorApi
+      .runSQL(fallbackSql, database)
+      .then((response) => {
+        const rows = response?.output?.[0]?.records?.rows ?? []
+        return rows.map((row) => String(row?.[0] ?? '').trim()).filter(Boolean)
+      })
+      .catch((error) => {
+        console.error('Failed to fetch trace services:', error)
+        traceServicesCache.delete(fallbackCacheKey)
+        return []
+      })
+
+  if (!useServicesTable) {
+    const request = runFallback()
+    traceServicesCache.set(fallbackCacheKey, request)
+    return request
+  }
+
+  const servicesSql = `SELECT DISTINCT "service_name"
+FROM ${quoteIdent(`${tableName}_services`)}
+ORDER BY 1
+LIMIT ${limit}`
+
   const request = editorApi
-    .runSQL(sql, boundSignalDatabase(ctx, 'traces'))
+    .runSQL(servicesSql, database, { suppressErrorToast: true })
     .then((response) => {
-      const rows = response?.output?.[0]?.records?.rows ?? []
+      const rows = response?.output?.[0]?.records?.rows
+      if (!Array.isArray(rows)) {
+        throw new Error('Missing trace services records')
+      }
       return rows.map((row) => String(row?.[0] ?? '').trim()).filter(Boolean)
     })
-    .catch((error) => {
-      console.error('Failed to fetch trace services:', error)
-      traceServicesCache.delete(cacheKey)
-      return []
+    .catch(() => {
+      traceServicesCache.delete(servicesCacheKey)
+      const fallback = runFallback()
+      traceServicesCache.set(fallbackCacheKey, fallback)
+      return fallback
     })
-  traceServicesCache.set(cacheKey, request)
+  traceServicesCache.set(servicesCacheKey, request)
   return request
 }
