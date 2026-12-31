@@ -4,6 +4,7 @@ a-card(:bordered="false")
     .gpt-result-heading
       span {{ $t('logsQuery.results') }}
       ResultCount.results-count(
+        v-if="columns.length"
         :count="data.length"
         :total="totalRowCount"
         :partial="hasMore"
@@ -34,6 +35,8 @@ a-card(:bordered="false")
     :load-more-failed="loadMoreFailed"
     :data="data"
     :columns="visibleColumns"
+    :show-header="columns.length > 0"
+    :empty-description="emptyDescription"
     :loading="loading"
     :column-mode="'separate'"
     :displayed-columns="visibleColumnNames"
@@ -125,6 +128,7 @@ a-card(:bordered="false")
     loadingMore: Boolean,
     loadMoreFailed: Boolean,
     preview: Boolean,
+    emptyDescription: String,
     totalRowCount: String,
     loading: {
       type: Boolean,
@@ -188,10 +192,9 @@ a-card(:bordered="false")
   })
   const hiddenColumnCount = computed(() => hiddenColumnCountFor(orderableColumnNames.value))
 
-  // Stable references — inline objects would rebuild DataGrid columns every render.
-  const tsColumn = { name: 'timestamp', data_type: 'TimestampNanosecond' } as const
+  const tsColumn = computed(() => props.columns.find((column) => column.name === 'timestamp') ?? null)
   const pinnedColumnFields = computed(() => {
-    const pinned: string[] = [tsColumn.name]
+    const pinned: string[] = tsColumn.value ? [tsColumn.value.name] : []
     const traceId = columnNames.value.find(isTraceIdColumn)
     if (traceId) {
       pinned.push(traceId)

@@ -13,6 +13,7 @@
     :load-more-failed="loadMoreFailed"
     :size="size"
     :show-header="showHeader"
+    :empty-description="emptyDescription"
     :wrap-line="wrapLine"
     :virtual="virtual"
     :show-context-menu="sqlMode === 'builder'"
@@ -72,6 +73,7 @@
       /** Disable row virtualization (small previews). */
       virtual?: boolean
       showHeader?: boolean
+      emptyDescription?: string
       /** LogDetail drawer mount target (nested drawers need a non-clipped ancestor). */
       detailPopupContainer?: string
       /** When set, this column's values are links that emit traceClick. */

@@ -52,6 +52,7 @@
       :fit-container="true"
       :pagination="true"
       :data="filteredFlows"
+      :show-header="!loadError && schemaColumns.length > 0"
       :load-error="loadError"
       :empty-description="allFlows.length ? $t('common.noResults') : $t('common.noData')"
       :columns="columns"

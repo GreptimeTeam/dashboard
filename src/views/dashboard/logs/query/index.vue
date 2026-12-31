@@ -82,6 +82,7 @@
           span.gpt-result-heading
             span {{ $t('logsQuery.results') }}
             ResultCount.results-count(
+              v-if="columns.length"
               :count="rows.length"
               :total="totalRowCount"
               :preview="limitNotice === 'preview'"
@@ -126,6 +127,7 @@
         :data="rows"
         :columns="columns"
         :show-header="columns.length > 0"
+        :empty-description="!queryState.sql ? $t('dashboard.queryResultsEmpty') : undefined"
         :loading="queryLoading"
         :has-more="hasMore"
         :loading-more="loadingMore"

@@ -44,6 +44,7 @@ test.describe('metrics query', () => {
     const empty = waitProm(app, 'e2e_no_such_metric')
     await visit(app, metricsUrl('e2e_no_such_metric'))
     expect(await promSeries(await empty)).toHaveLength(0)
+    await expect(app.locator('.metrics-result-toolbar .result-count')).toContainText('0 series')
     // No series => no chart canvas at all (previously "canvas visible" passed for empty results).
     await expect(app.locator('.metrics-result-content canvas')).toHaveCount(0)
 
@@ -62,5 +63,6 @@ test.describe('metrics query', () => {
     const values = result.map((s: any) => Number(s.value?.[1])).sort((a, b) => a - b)
     expect(values).toEqual([10, 20, 30])
     await expect(app.locator('.vxe-body--row')).toHaveCount(EXPECT.cpu.series)
+    await expect(app.locator('.metrics-result-toolbar .result-count')).toHaveText(`${EXPECT.cpu.series} series`)
   })
 })

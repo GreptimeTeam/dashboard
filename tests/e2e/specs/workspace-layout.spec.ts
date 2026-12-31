@@ -266,6 +266,7 @@ test('Flow distinguishes pending and failed requests from an empty result', asyn
     release()
     await expect(grid).toHaveAttribute('aria-busy', 'false')
     await expect(grid.getByRole('alert')).toContainText('Flow metadata unavailable')
+    await expect(grid.locator('.vxe-header--column:visible')).toHaveCount(0)
     await expect(grid.locator('.arco-empty')).toBeHidden()
     await expect(app.locator('.flow-filter-toolbar .result-count')).toBeHidden()
   } finally {
@@ -274,12 +275,38 @@ test('Flow distinguishes pending and failed requests from an empty result', asyn
   }
 })
 
+test('Traces only displays headers and a count for the returned schema', async ({ app }) => {
+  await visit(app, '/dashboard/traces')
+  const panel = app.locator('.trace-query-container')
+  const grid = panel.locator('.trace_table')
+  const headers = grid.locator('.vxe-header--column:visible')
+  const empty = grid.locator('.dg-empty:visible')
+  await expect(empty).toContainText('Run a query to see results here')
+  await expect(headers).toHaveCount(0)
+  await expect(panel.locator('.results-count')).toBeHidden()
+
+  await panel.getByText('Code', { exact: true }).click()
+  const editor = panel.locator('.cm-content')
+  await editor.fill("SELECT 'api' AS service_name WHERE 1 = 0")
+  await panel.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(empty).toContainText('No data')
+  await expect(panel.locator('.results-count')).toContainText('0 / 0 rows')
+  await expect(headers).toHaveText(['service_name'])
+
+  await editor.fill('SELECT NOW() AS "timestamp"')
+  await panel.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(headers.first()).toContainText('timestamp')
+  await expect(grid.locator('.vxe-body--row').first()).toBeVisible()
+})
+
 test('Logs keeps the empty message readable in a short results pane', async ({ app }) => {
   const originalSize = app.viewportSize()!
   try {
     await app.setViewportSize({ width: 820, height: 640 })
     await visit(app, '/dashboard/logs-query')
     const empty = app.locator('#log-table-container .dg-empty:visible')
+    await expect(empty).toContainText('Run a query to see results here')
+    await expect(app.locator('.logs-query-container .results-count')).toBeHidden()
     await expect(empty.locator('.arco-empty-description')).toBeInViewport({ ratio: 1 })
     await app.setViewportSize({ width: 1440, height: 900 })
     await expect(empty.locator('.result-icon')).toBeInViewport({ ratio: 1 })

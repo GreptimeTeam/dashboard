@@ -27,7 +27,12 @@ a-layout.new-layout.new-layout--workspace
           @update:model-value="setActiveTab($event === 'chart' ? 'graph' : 'table')"
         )
         a-space
-          ResultCount(series :count="seriesCount" :step="activeTab === 'graph' ? currentStep : undefined")
+          ResultCount(
+            v-if="seriesCount != null"
+            series
+            :count="seriesCount"
+            :step="activeTab === 'graph' ? currentStep : undefined"
+          )
           TableDisplayOptions(v-if="activeTab === 'table'" v-model:compact="compactRows" v-model:wrap="wrap")
 
       .metrics-result-content
@@ -272,12 +277,9 @@ a-layout.new-layout.new-layout--workspace
 
   const promqlEditorRef = ref()
 
-  const seriesCount = computed(() => {
-    if (activeTab.value === 'graph') {
-      return rangeQueryResult.value?.length || 0
-    }
-    return tableResults.value?.length || 0
-  })
+  const seriesCount = computed(
+    () => (activeTab.value === 'graph' ? rangeQueryResult.value : tableResults.value)?.length
+  )
 
   const compactRows = useUiPref('metricsTableCompactRows', false)
   const wrap = useUiPref('metricsTableWrapLines', false)

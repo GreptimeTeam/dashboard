@@ -68,6 +68,7 @@
 
     TraceTable(
       :data="rows"
+      :empty-description="!queryState.sql ? $t('dashboard.queryResultsEmpty') : undefined"
       :has-more="hasMore"
       :loading-more="loadingMore"
       :load-more-failed="loadMoreFailed"
