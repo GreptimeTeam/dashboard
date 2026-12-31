@@ -38,9 +38,9 @@
 .gpt-table-sidebar-header {
   flex-shrink: 0;
   display: grid;
-  // Let the label column follow the longest localized label/count instead of reserving a fixed
-  // 92px. The freed space lets the database selector show its full name at the default width.
-  grid-template-columns: max-content minmax(0, 1fr);
+  // Never shrink the label column below the old 92px design width: a 5-digit table count
+  // (e.g. "12345 tables") must fit unchanged. Larger localized labels can still grow it.
+  grid-template-columns: minmax(92px, max-content) minmax(0, 1fr);
   gap: var(--gpt-gap-sm) var(--gpt-gap-xs);
   padding: var(--gpt-gap-md) var(--gpt-gap-lg);
   border-bottom: 1px solid var(--gpt-border-default);

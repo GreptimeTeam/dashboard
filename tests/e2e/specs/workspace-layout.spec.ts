@@ -135,6 +135,18 @@ test('resource sidebar shows the full database name on the title text line', asy
     }
   })
   expect(Math.abs(insets.label - insets.title)).toBeLessThan(0.5)
+
+  const meta = header.locator('.gpt-table-sidebar-header__meta')
+  const originalCount = (await meta.textContent())?.trim() ?? ''
+  expect(await header.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns))).toBeGreaterThanOrEqual(92)
+  await meta.evaluate((el) => {
+    el.firstElementChild!.textContent = '12345 tables'
+  })
+  await expect.poll(() => meta.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(await header.evaluate((el) => parseFloat(getComputedStyle(el).gridTemplateColumns))).toBeGreaterThanOrEqual(92)
+  await meta.evaluate((el, text) => {
+    el.firstElementChild!.textContent = text
+  }, originalCount)
 })
 
 test('fixed workspace siders use their border, not an overlay shadow', async ({ app }) => {

@@ -129,7 +129,7 @@ a-layout.new-layout.new-layout--workspace
     instantQueryTime,
   } = seriesHook
 
-  const sidebarWidth = useUiPref('metricsSidebarWidth', 228)
+  const sidebarWidth = useUiPref('metricsSidebarWidth', 260)
   const activeTab = ref(route.query.tab || 'table')
   const chartType = ref('line')
   const stepSelectionType = ref('medium')
