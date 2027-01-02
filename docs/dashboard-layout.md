@@ -22,13 +22,21 @@ Choose a layout by the primary task. The application shell owns the navigation a
 - Keep the Logs and Traces results bars white. The divider band above each bar already separates the results from the chart.
 - Reserve `--gpt-table-head-bg` for column headers. Keep existing resize handles and divider bands between independent sections.
 
+## Spacing and alignment
+
+- Align page headers, toolbars and the first table column on a 16px inset. Use 12px inside compact sidebar sections and cards, and 20px horizontally in standard dialogs.
+- Leave 8px between related controls, 12px between groups and 16px between sections within a form. Let the container own the gap. Remove the default form item bottom margin inside padded toolbar rows, including Pipeline Name and Version. Keep normal form spacing elsewhere.
+- A standard single-line header or toolbar has 8px vertical padding around 32px controls. Use 48px without a border or `--gpt-size-region-bar` (49px) including the bottom border. Align adjacent pane headers. Pipeline uses 6px vertical padding around its 36px title and description.
+- Let controls wrap as whole units with an 8px row gap. Allow headers to grow for longer content without clipping text or splitting checkbox labels.
+
 ## Surfaces, strokes and elevation
 
-- Use one 1px line for rows that belong to the same surface (headers, toolbars, grid rows). Use the 6px `.gpt-divider-band` only between independent result regions such as a chart and the result table. Do not pair a band with a border, and do not put a border on both sides of adjacent regions.
-- Page headers and toolbars share the 16px horizontal inset and 8px vertical inset. Sidebar chrome uses the 12px inset.
-- The radius scale is token-driven: `--gpt-radius-xs` (2px) for badges and indicators, `--gpt-radius-sm` (4px) for controls and menus, `--gpt-radius-md` (8px) for cards and popovers, `--gpt-radius-lg` (12px) for dialogs. Full-bleed workspace panes, split panes and result tables stay square.
-- Elevation is reserved for layers that float over content: dropdowns, popovers, dialogs, drawers and controls drawn over a chart or map. Fixed regions — including the main navigation sider and a split-pane sider — use their 1px border with no shadow. Content views such as query results and the explain raw JSON view use their border only.
-- When a heading row carries both pickers and display options, let the row wrap as whole controls. Never squeeze a checkbox label into several lines to keep the row on one line; the wrapped row keeps the default 8px row gap.
+- Use a single 1px line along shared edges. Headers, tabs and toolbars own their bottom border, sidebars own the right border and pagers own the top border. Use `--gpt-border-subtle` (5% opacity) for light internal lines, `--gpt-border-default` (9%) between regions and `--gpt-border-strong` (15%) for boundaries that need more contrast.
+- Keep the grid frame intact so the header has matching top and bottom strokes. Mark the grid or table section with `.gpt-grid-after-toolbar`. When bordered regions touch, overlap their edges with `margin-top: -1px` on the outer layout item. Skip the overlap for charts, intervening notices and legends.
+- The later region must paint an opaque background underneath its border. For a bottom pager, isolate the grid layers so the pager covers the grid edge. Check that translucent strokes do not darken and the top edge is visible outside the scroller.
+- Use one 6px `.gpt-divider-band` between independent regions. Render a conditional section and its leading band together so hiding the chart leaves one band above the results. Use an 8px draggable splitter with a grip for resizable regions. Avoid stacking bands, splitters and borders at the same edge.
+- Keep full-bleed workspace panes, split panes and result tables square. Use `--gpt-radius-xs` (2px) for badges and indicators, `--gpt-radius-sm` (4px) for controls, menus and framed editors, `--gpt-radius-md` (8px) for independent cards and popovers, and `--gpt-radius-lg` (12px) for dialogs.
+- Use borders for fixed navigation, sidebars and content panels. Reserve shadows for floating menus, popovers, dialogs, drawers, chart overlays and small resize grips.
 
 ## Controls and icons
 

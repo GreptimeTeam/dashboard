@@ -110,7 +110,7 @@ a-layout.full-height-layout.pipefile-view
             .legend-label Timestamp
 
       // Table View
-      .output-table(v-if="outputViewMode === 'table'")
+      .output-table.gpt-grid-after-toolbar(v-if="outputViewMode === 'table'")
         DataGrid(
           :data="tableData"
           :columns="tableColumns"
@@ -612,6 +612,7 @@ transform:
   }
 
   .pipeline-form-toolbar-field {
+    margin-bottom: 0;
     padding: var(--gpt-toolbar-padding);
 
     &--name {
@@ -621,8 +622,8 @@ transform:
 
   .light-editor-card :deep(.arco-card-header) {
     height: auto;
-    min-height: 0;
-    padding: var(--gpt-toolbar-padding);
+    min-height: var(--gpt-size-region-bar);
+    padding: var(--gpt-gap-sm) var(--gpt-page-padding-x);
     border-bottom: 1px solid var(--gpt-border-default);
     background: var(--gpt-bg-panel);
   }

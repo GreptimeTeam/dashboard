@@ -48,7 +48,7 @@ a-layout.new-layout.new-layout--workspace
                 @change="syncUrlAndRun"
               )
 
-          .table-section.gpt-table-panel
+          .table-section.gpt-table-panel.gpt-grid-after-toolbar
             DataGrid(
               :data="tableData"
               :empty-description="tableResults == null ? t('dashboard.queryResultsEmpty') : undefined"

@@ -50,19 +50,19 @@
         )
         SqlTextEditor(v-else v-model="textEditor.textEditorState.sql" @update:sql-info="handleSqlInfoUpdate")
 
-    .gpt-divider-band
-
-    a-card(v-if="queryState.sql || textEditor.textEditorState.sql" :bordered="false")
-      template(#title)
-        .chart-header
-          span {{ $t('logsQuery.rowCountOverTime') }}
-          a-button(type="text" size="small" @click="handleChartToggle")
-            template(#icon)
-              icon-down(v-if="chartExpanded")
-              icon-right(v-else)
-      template(v-if="chartExpanded")
-        .chart-content
-          CountChart(ref="countChartRef" :query-state="queryState" @timeRangeUpdate="handleTimeRangeUpdate")
+    template(v-if="queryState.sql || textEditor.textEditorState.sql")
+      .gpt-divider-band
+      a-card(:bordered="false")
+        template(#title)
+          .chart-header
+            span {{ $t('logsQuery.rowCountOverTime') }}
+            a-button(type="text" size="small" @click="handleChartToggle")
+              template(#icon)
+                icon-down(v-if="chartExpanded")
+                icon-right(v-else)
+        template(v-if="chartExpanded")
+          .chart-content
+            CountChart(ref="countChartRef" :query-state="queryState" @timeRangeUpdate="handleTimeRangeUpdate")
 
     .gpt-divider-band
 

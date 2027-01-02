@@ -226,6 +226,13 @@
   padding: 0;
 }
 
+// Overlap touching frames outside the scroll container so the grid keeps its top stroke.
+.gpt-results-toolbar + .gpt-grid-after-toolbar,
+.section-title + .gpt-grid-after-toolbar,
+.arco-card-header + .arco-card-body:has(> .gpt-grid-after-toolbar:first-child) {
+  margin-top: -1px;
+}
+
 // Table inside a height-constrained workspace
 .gpt-table-panel {
   flex: 1;

@@ -963,6 +963,16 @@
       }
     }
 
+    // Keep the grid's positioned layers behind the pager's opaque background.
+    .dg-grid-host:has(+ .dg-pager) {
+      isolation: isolate;
+    }
+
+    .dg-grid-host + .dg-pager {
+      margin-top: -1px;
+      z-index: 0;
+    }
+
     .dg-grid-host {
       position: relative;
       flex: 1;

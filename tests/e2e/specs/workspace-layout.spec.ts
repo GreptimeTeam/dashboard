@@ -20,7 +20,13 @@ test('Flow keeps its pager in the viewport across pages and filtering', async ({
     await visit(app, '/dashboard/flow')
     const pager = app.locator('.flow-table .dg-pager')
     await expect(pager).toBeInViewport({ ratio: 1 })
+    const frame = app.locator('.flow-table .vxe-table--border-line')
+    await expect(frame).toHaveCSS('border-top-width', '1px')
+    const toolbar = await app.locator('.flow-filter-toolbar').boundingBox()
+    const grid = await frame.boundingBox()
+    expect(grid!.y).toBeCloseTo(toolbar!.y + toolbar!.height - 1)
     const top = await pager.evaluate((el) => el.getBoundingClientRect().top)
+    await expect.poll(() => frame.evaluate((el) => el.getBoundingClientRect().bottom)).toBeCloseTo(top + 1)
     await pager.locator('.arco-pagination-item-next').click()
     await expect(app.getByRole('button', { name: 'layout_20' })).toBeInViewport()
     const search = app.locator('.flow-filter-search input')
@@ -34,6 +40,8 @@ test('Flow keeps its pager in the viewport across pages and filtering', async ({
     await expect(pager.locator('.arco-pagination-jumper-input')).toBeInViewport({ ratio: 1 })
     await expect(pager.locator('.arco-pagination-total')).toBeInViewport({ ratio: 1 })
     await search.fill('absent')
+    await expect(pager).toHaveCount(0)
+    await expect(frame).toHaveCSS('border-bottom-width', '1px')
     await expect(app.locator('.flow-table .dg-empty:visible')).toContainText('No results found')
   } finally {
     await app.unroute(sqlEndpoint)
@@ -191,8 +199,17 @@ test('Settings keeps Host and Save reachable on short screens', async ({ app }) 
   }
 })
 
+test('Pipeline editor headers align and toolbar fields have no extra bottom margin', async ({ app }) => {
+  await visit(app, '/dashboard/logs-pipelines?create=1')
+  const headers = app.locator('.light-editor-card .arco-card-header')
+  await expect(headers).toHaveCount(3)
+  for (const header of await headers.all()) await expect(header).toHaveCSS('height', '49px')
+  await expect(app.locator('.pipeline-form-toolbar-field--name')).toHaveCSS('margin-bottom', '0px')
+})
+
 test('Pipeline table form aligns both fields and separates the editor from its actions', async ({ app }) => {
   await visit(app, '/dashboard/logs-pipelines')
+  await expect(app.locator('.pipeline-form-toolbar-field')).toHaveCSS('margin-bottom', '0px')
   await app.getByText('Create Table from Pipeline', { exact: true }).click()
   const modal = app.locator('.arco-modal:visible')
   await expect(modal).toBeInViewport({ ratio: 1 })
@@ -448,6 +465,9 @@ test('Flow distinguishes pending and failed requests from an empty result', asyn
 test('Traces only displays headers and a count for the returned schema', async ({ app }) => {
   await visit(app, '/dashboard/traces')
   const panel = app.locator('.trace-query-container')
+  const bands = panel.locator('.gpt-divider-band')
+  await expect(bands).toHaveCount(1)
+  await expect(bands).toHaveCSS('height', '6px')
   const grid = panel.locator('.trace_table')
   const headers = grid.locator('.vxe-header--column:visible')
   const empty = grid.locator('.dg-empty:visible')
@@ -462,6 +482,7 @@ test('Traces only displays headers and a count for the returned schema', async (
   await expect(empty).toContainText('No data')
   await expect(panel.locator('.results-count')).toContainText('0 / 0 rows')
   await expect(headers).toHaveText(['service_name'])
+  await expect(bands).toHaveCount(2)
 
   await editor.fill('SELECT NOW() AS "timestamp"')
   await panel.getByRole('button', { name: 'Run', exact: true }).click()

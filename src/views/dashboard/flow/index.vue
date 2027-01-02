@@ -47,7 +47,7 @@
           :options="sinkTableOptions"
         )
       ResultCount(v-if="!loadError && !loading" :count="totalResults")
-    DataGrid.flow-table.gpt-table-panel(
+    DataGrid.flow-table.gpt-table-panel.gpt-grid-after-toolbar(
       leftover-strategy="last-column"
       :fit-container="true"
       :pagination="true"

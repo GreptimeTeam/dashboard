@@ -88,7 +88,7 @@ a-tabs.panel-tabs(
             )
 
       a-alert(v-if="result.limitNotice === 'boundary'" type="warning") {{ $t('dashboard.boundaryLimit', { count: result.records.rows.length }) }}
-      .result-content
+      .result-content(:class="{ 'gpt-grid-after-toolbar': getResultView(result) === 'table' }")
         .table-panel(v-if="getResultView(result) === 'table'")
           QueryResultTable(
             :key="result.refreshCount || 0"

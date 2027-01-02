@@ -27,7 +27,7 @@ a-card(:bordered="false")
             )
 
   slot(name="notice")
-  DataGrid(
+  DataGrid.gpt-grid-after-toolbar(
     :size="compactRows ? 'mini' : 'medium'"
     :wrap-line="wrap"
     :has-more="hasMore"

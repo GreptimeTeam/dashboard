@@ -119,7 +119,7 @@
                   @update:visible-names="onPanelVisible"
                 )
       a-alert(v-if="limitNotice" type="warning") {{ $t(limitNotice === 'boundary' ? 'dashboard.boundaryLimit' : 'dashboard.previewLimit', { count: returnedCount }) }}
-      LogTableData(
+      LogTableData.gpt-grid-after-toolbar(
         :key="`${queryState.table}-${columnModeKey}`"
         detail-popup-container=".logs-query-container"
         :wrap-line="wrap"
