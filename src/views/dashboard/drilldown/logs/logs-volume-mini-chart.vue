@@ -401,7 +401,6 @@
   .logs-volume-mini-chart.is-legend-bottom :deep(.logs-volume-mini-chart__chart--bottom) {
     flex: 0 0 auto;
     overflow: hidden;
-    border-radius: var(--gpt-radius-md);
     background: var(--gpt-bg-panel);
   }
 

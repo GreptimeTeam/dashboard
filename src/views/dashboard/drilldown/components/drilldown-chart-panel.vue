@@ -84,6 +84,11 @@
     min-height: 0;
   }
 
+  .drilldown-chart-panel__state,
+  .drilldown-chart-panel__chart {
+    border-radius: var(--gpt-radius-sm);
+  }
+
   .drilldown-chart-panel__state {
     min-height: v-bind(heightStyle);
   }
@@ -95,7 +100,6 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    border-radius: var(--gpt-radius-md);
     background: var(--gpt-bg-panel);
 
     > :deep(.chart-wrap) {

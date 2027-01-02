@@ -112,7 +112,7 @@ a-layout.detail-layout.new-layout.new-layout--workspace(:class="{ 'is-sidebar-re
               a-link.perses-skill-entry(href="#" @click.prevent="showSkillAlert")
                 | {{ $t('dashboard.perses.skill.showEntry') }}
   a-layout-content.layout-content
-    a-card.perses-content(:bordered="false")
+    a-card.perses-content.gpt-workspace-pane(:bordered="false")
       template(v-if="selectedDashboard")
         PersesDashboardIframe(
           ref="persesIframeRef"

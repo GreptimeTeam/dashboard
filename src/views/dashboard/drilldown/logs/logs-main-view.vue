@@ -235,7 +235,7 @@
     margin-bottom: var(--gpt-gap-lg);
     padding: var(--gpt-gap-md) var(--gpt-gap-lg);
     border: 1px solid var(--gpt-border-default);
-    border-radius: var(--gpt-radius-md);
+    border-radius: var(--gpt-radius-sm);
     background: var(--gpt-bg-panel);
   }
 

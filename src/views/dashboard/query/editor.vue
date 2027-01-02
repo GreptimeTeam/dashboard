@@ -1,5 +1,5 @@
 <template lang="pug">
-a-card.editor-card.editor-card--inset.gpt-query-editor-inset(:bordered="false")
+a-card.editor-card.editor-card--inset.gpt-query-editor-inset.gpt-workspace-pane(:bordered="false")
   .editor-toolbar
     .editor-toolbar-main
       QueryToolbarRunButton(

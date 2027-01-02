@@ -10,7 +10,7 @@ a-layout.new-layout.new-layout--workspace
       MetricSidebar(@copyText="handleCopyText" @insertText="handleInsertText")
 
   a-layout-content.layout-content.gpt-query-workspace
-    a-card(:bordered="false")
+    a-card.gpt-workspace-pane(:bordered="false")
       .query-section.gpt-query-strip
         PromQLEditor(
           ref="promqlEditorRef"

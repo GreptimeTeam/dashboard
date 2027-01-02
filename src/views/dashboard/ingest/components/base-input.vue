@@ -11,7 +11,7 @@ a-layout-header
     template(#extra)
       slot(name="extra" :config="config")
 a-layout-content.main-content
-  a-card.editor-card.gpt-light-editor-card(:bordered="false")
+  a-card.editor-card.gpt-light-editor-card.gpt-workspace-pane(:bordered="false")
     .full-width-height-editor.card-editor.gpt-light-editor.gpt-square-editor
       CodeMirror(
         v-model="content"

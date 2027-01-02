@@ -134,11 +134,6 @@
     gap: var(--gpt-gap-md);
   }
 
-  .logs-tab-chart-body :deep(.panel-chart),
-  .logs-tab-chart-body :deep(.panel-state) {
-    border-radius: var(--gpt-radius-md);
-  }
-
   .logs-tab-chart-body :deep(.panel-footer) {
     margin-top: 0;
   }
